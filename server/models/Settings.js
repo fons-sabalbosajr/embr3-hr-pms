@@ -94,6 +94,66 @@ const settingsSchema = new mongoose.Schema({
     // We intentionally do not store password here for now; prefer env EMAIL_PASS
     updatedAt: { type: Date },
   },
+
+  // Timekeeping & Payroll standards (used by payroll computation engine)
+  timekeeping: {
+    // Total required rendered hours per working day (Excel: 600 minutes = 10 hours)
+    requiredHoursPerDay: { type: Number, default: 10, min: 0, max: 24 },
+    // Standard (fixed) working hours — used for late/undertime reference
+    standardStart: { type: String, default: "08:00" },
+    standardEnd: { type: String, default: "17:00" },
+    // Flexi-time window: earliest/latest creditable punch of the day
+    flexiEnabled: { type: Boolean, default: true },
+    flexiWindowStart: { type: String, default: "07:00" },
+    flexiWindowEnd: { type: String, default: "19:00" },
+    // Fixed lunch break (not credited)
+    lunchStart: { type: String, default: "12:00" },
+    lunchEnd: { type: String, default: "13:00" },
+    // Grace period (in minutes) before a late is counted
+    gracePeriodMinutes: { type: Number, default: 0, min: 0, max: 240 },
+    // Working days of the week (0=Sun ... 6=Sat). Default Mon-Fri.
+    workingDays: { type: [Number], default: [1, 2, 3, 4, 5] },
+    // Number of paid working days per month (used to derive daily/hourly rate)
+    workingDaysPerMonth: { type: Number, default: 22, min: 1, max: 31 },
+    // Payroll cut-off scheme (drives how monthly salary is split per cut-off)
+    cutoffType: {
+      type: String,
+      enum: ["semi-monthly", "monthly", "weekly"],
+      default: "semi-monthly",
+    },
+    // Cut-off periods per month (Excel divides monthly salary by 2).
+    // Kept for backward compatibility / manual override; derived from cutoffType when absent.
+    cutoffsPerMonth: { type: Number, default: 2, min: 1, max: 31 },
+    // Withholding tax rate applied to the cut-off salary (Excel: 3%)
+    taxRatePercent: { type: Number, default: 3, min: 0, max: 100 },
+    // When true, a day with fewer than 4 punches is treated as a full-day deduction (absent)
+    incompletePunchAsAbsent: { type: Boolean, default: true },
+    // How holidays (national + local) falling on a working day are handled for deductions
+    holidayHandling: {
+      type: String,
+      enum: ["excused", "deducted"],
+      default: "excused",
+    },
+    // How training days are handled for deductions
+    trainingHandling: {
+      type: String,
+      enum: ["excused", "deducted"],
+      default: "excused",
+    },
+    // How suspension days are handled for deductions
+    suspensionHandling: {
+      type: String,
+      enum: ["excused", "deducted"],
+      default: "excused",
+    },
+    // How Work-From-Home days are handled ("rendered" = counted as a full paid day)
+    wfhHandling: {
+      type: String,
+      enum: ["rendered", "deducted"],
+      default: "rendered",
+    },
+    updatedAt: { type: Date },
+  },
 });
 
 // Method to get or create the settings document

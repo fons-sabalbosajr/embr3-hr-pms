@@ -12,7 +12,7 @@
 | App Directory   | `/var/www/embr3-hr-pms`                           |
 | Branch          | `UAT`                                             |
 | PM2 Process     | `embr3-hr-api`                                    |
-| Live URL        | `https://embr3-onlinesystems.cloud/hrpms`         |
+| Live URL        | `https://embr3-onlinesystems.cloud/dtr-management-system`  |
 | API URL         | `https://embr3-onlinesystems.cloud/api`           |
 
 ---
@@ -127,7 +127,7 @@ pm2 status
 curl -sf http://localhost:5000/api/dev/health
 
 # Check site loads via Nginx
-curl -sI https://embr3-onlinesystems.cloud/hrpms/ | head -5
+curl -sI https://embr3-onlinesystems.cloud/dtr-management-system/ | head -5
 
 # Check recent logs for errors
 pm2 logs embr3-hr-api --lines 20 --nostream
@@ -232,4 +232,4 @@ echo "✅ Rolled back to <commit-hash>"
 
 ---
 
-*Last updated: 2026-02-13*
+| Front-end .env base path  | Set `VITE_BASE_PATH=/dtr-management-system/` on both VPS and dev |

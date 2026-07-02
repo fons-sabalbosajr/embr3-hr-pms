@@ -44,6 +44,7 @@ import {
   generateBatchDTRPdf,
 } from "../../../../../utils/generateDTRpdf";
 import { resolveTimePunches } from "../../../../../utils/resolveTimePunches";
+import { mapTimeRecordsToDtrFields } from "../../../../../utils/mapTimeRecords";
 import "./dtr.css";
 import dayjs from "dayjs";
 import isSameOrBefore from "dayjs/plugin/isSameOrBefore";
@@ -283,6 +284,23 @@ const DTRProcess = ({ currentUser }) => {
   const [autoFillRunning, setAutoFillRunning] = useState(false);
   const [autoFillProgress, setAutoFillProgress] = useState({ current: 0, total: 0, currentName: "", filled: 0, skipped: 0 });
   const autoFillCancelRef = useRef(false);
+
+  // Active Timekeeping settings (drive time-record classification windows).
+  const tkWindowsRef = useRef({});
+  useEffect(() => {
+    let mounted = true;
+    axiosInstance
+      .get("/settings")
+      .then((res) => {
+        if (mounted) tkWindowsRef.current = res.data?.timekeeping || {};
+      })
+      .catch(() => {
+        /* fall back to built-in default windows */
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // ── Cache persistence: save DTR state to encrypted sessionStorage ──
   const cacheTimerRef = useRef(null);
@@ -2051,10 +2069,78 @@ const DTRProcess = ({ currentUser }) => {
     }, "Downloading DTR…");
   };
 
+  // Validate printer-tray items before batch printing: each selected employee
+  // should have Time In + Time Out on every day that has any record.
+  const validateBatchPrint = () => {
+    const employees = [];
+    let ready = 0;
+    let withMissing = 0;
+    for (const item of printerTray) {
+      const emp = item.employee || {};
+      const logs = item.dtrLogs || {};
+      const ids = [emp.empId, ...(emp.alternateEmpIds || [])].filter(Boolean).map(String);
+      const dateKeys = new Set();
+      ids.forEach((id) => {
+        const byDate = logs[id];
+        if (byDate) Object.keys(byDate).forEach((dk) => dateKeys.add(dk));
+      });
+      let missingDays = 0;
+      dateKeys.forEach((dk) => {
+        let ti = false;
+        let to = false;
+        ids.forEach((id) => {
+          const d = logs[id]?.[dk];
+          if (!d) return;
+          const g = (k) => (Array.isArray(d[k]) ? d[k][0] : d[k]);
+          if (isNonEmptyTimeString(g("Time In"))) ti = true;
+          if (isNonEmptyTimeString(g("Time Out"))) to = true;
+        });
+        if (!(ti && to)) missingDays += 1;
+      });
+      if (missingDays > 0) {
+        withMissing += 1;
+        employees.push({ name: emp.name || emp.empId, missingDays });
+      } else {
+        ready += 1;
+      }
+    }
+    return { total: printerTray.length, ready, withMissing, employees };
+  };
+
   const handleDownloadAllDTRs = async () => {
     if (!printerTray.length) {
       swalWarning("Printer tray is empty");
       return;
+    }
+
+    // Pre-print validation: warn (but allow override) when records are incomplete.
+    const validation = validateBatchPrint();
+    if (validation.withMissing > 0) {
+      const proceed = await new Promise((resolve) => {
+        Modal.confirm({
+          title: "Batch Print Validation",
+          icon: <ExclamationCircleOutlined />,
+          width: 480,
+          content: (
+            <div style={{ fontSize: 13 }}>
+              <p style={{ margin: "4px 0" }}>Employees selected: <b>{validation.total}</b></p>
+              <p style={{ margin: "4px 0" }}>Ready for printing: <b style={{ color: "#3f8600" }}>{validation.ready}</b></p>
+              <p style={{ margin: "4px 0" }}>With missing records: <b style={{ color: "#cf1322" }}>{validation.withMissing}</b></p>
+              <ul style={{ maxHeight: 150, overflowY: "auto", paddingLeft: 18, marginTop: 8 }}>
+                {validation.employees.slice(0, 25).map((e, i) => (
+                  <li key={i}>{e.name} — {e.missingDays} day(s) missing Time In/Out</li>
+                ))}
+              </ul>
+              <p style={{ marginTop: 8 }}>Please review flagged records before printing. You may still proceed.</p>
+            </div>
+          ),
+          okText: "Print anyway",
+          cancelText: "Review first",
+          onOk: () => resolve(true),
+          onCancel: () => resolve(false),
+        });
+      });
+      if (!proceed) return;
     }
 
     await withLoading(async ({ updateProgress }) => {
@@ -2153,24 +2239,19 @@ const DTRProcess = ({ currentUser }) => {
   };
 
   // ── Fill Time Records (bulk) ──
+  // Delegates to the centralized mapper so Auto Fill, Flash Fill, Find Time
+  // Record and batch printing classify punches identically (explicit biometric
+  // type first, then Timekeeping-settings time windows).
   const resolveBioPunches = (bioPunches) => {
-    const sorted = [...bioPunches].sort((a, b) => {
-      const ta = dayjs(a.time, "h:mm A");
-      const tb = dayjs(b.time, "h:mm A");
-      return ta.isValid() && tb.isValid() ? (ta.isBefore(tb) ? -1 : 1) : 0;
+    const mapped = mapTimeRecordsToDtrFields({
+      records: bioPunches,
+      timekeepingSettings: tkWindowsRef.current,
     });
-    const checkIn = sorted.filter((p) => /check.?in|c\/i|time.?in/i.test(p.state) || p.state === "0");
-    const checkOut = sorted.filter((p) => /check.?out|c\/o|time.?out/i.test(p.state) || p.state === "1");
     const entry = {};
-    if (checkIn.length > 0) entry.timeIn = dayjs(checkIn[0].time, "h:mm A").format("h:mm A");
-    else if (sorted.length >= 1) entry.timeIn = dayjs(sorted[0].time, "h:mm A").format("h:mm A");
-    if (checkOut.length > 0) {
-      entry.timeOut = dayjs(checkOut[checkOut.length - 1].time, "h:mm A").format("h:mm A");
-      if (checkOut.length > 1) entry.breakOut = dayjs(checkOut[0].time, "h:mm A").format("h:mm A");
-    } else if (sorted.length >= 4) {
-      entry.timeOut = dayjs(sorted[sorted.length - 1].time, "h:mm A").format("h:mm A");
-    }
-    if (checkIn.length > 1) entry.breakIn = dayjs(checkIn[checkIn.length - 1].time, "h:mm A").format("h:mm A");
+    if (mapped.timeIn) entry.timeIn = mapped.timeIn;
+    if (mapped.breakOut) entry.breakOut = mapped.breakOut;
+    if (mapped.breakIn) entry.breakIn = mapped.breakIn;
+    if (mapped.timeOut) entry.timeOut = mapped.timeOut;
     return Object.keys(entry).length > 0 ? entry : null;
   };
 
@@ -2395,6 +2476,11 @@ const DTRProcess = ({ currentUser }) => {
     setAutoFillRunning(false);
     setAutoFillPending(false);
     setAutoFillModalVisible(false);
+
+    // Batch summary
+    swalInfo(
+      `Auto Fill completed.\n\nEmployees processed: ${total}\nFilled from biometrics: ${totalFilled}\nSkipped (already complete or no biometric data): ${totalSkipped}`
+    );
   };
 
   // Show auto-fill chooser modal when logs are loaded and fillWorkDates are available

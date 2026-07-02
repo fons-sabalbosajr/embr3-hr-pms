@@ -1,8 +1,13 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Card, Form, Input, Button, Typography } from 'antd';
+import { Form, Input, Button, Typography } from 'antd';
+import { LockOutlined, CheckCircleOutlined } from '@ant-design/icons';
 import axiosInstance from '../../api/axiosInstance';
 import { swalSuccess, swalError } from "../../utils/swalHelper";
+import emblogo from "../../assets/emblogo.svg";
+import "../ResetPassword/resetpassword.css";
+
+const { Title, Text } = Typography;
 
 const ConfirmPasswordChange = () => {
   const { token } = useParams();
@@ -30,25 +35,33 @@ const ConfirmPasswordChange = () => {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--app-content-bg)' }}>
-      <Card title="Confirm Password Change" className="corp-panel" style={{ width: 420 }}>
-        <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-          Enter your new password to complete the change for your account.
-        </Typography.Paragraph>
-        <Form layout="vertical" size="small" onFinish={onFinish}>
-          <Form.Item label="New Password" name="newPassword" rules={[{ required: true, message: 'Please enter a new password' }]}> 
-            <Input.Password />
+    <div className="rp-root">
+      <div className="rp-card">
+        <div className="rp-logo">
+          <img src={emblogo} alt="EMB" />
+        </div>
+        <Title level={4} className="rp-title">Confirm Password Change</Title>
+        <Text className="rp-subtitle">Enter your new password to complete the update.</Text>
+        <Form layout="vertical" onFinish={onFinish} className="rp-form">
+          <Form.Item
+            label="New Password"
+            name="newPassword"
+            rules={[{ required: true, message: 'Please enter a new password' }]}
+          >
+            <Input.Password prefix={<LockOutlined />} placeholder="New password" size="large" />
           </Form.Item>
-          <Form.Item label="Confirm New Password" name="confirmPassword" rules={[{ required: true, message: 'Please confirm the new password' }]}> 
-            <Input.Password />
+          <Form.Item
+            label="Confirm New Password"
+            name="confirmPassword"
+            rules={[{ required: true, message: 'Please confirm the new password' }]}
+          >
+            <Input.Password prefix={<LockOutlined />} placeholder="Confirm password" size="large" />
           </Form.Item>
-          <Form.Item>
-            <Button type="primary" htmlType="submit" loading={loading} size="small" block>
-              Update Password
-            </Button>
-          </Form.Item>
+          <Button type="primary" htmlType="submit" loading={loading} block size="large" className="rp-btn">
+            <CheckCircleOutlined /> Update Password
+          </Button>
         </Form>
-      </Card>
+      </div>
     </div>
   );
 };

@@ -39,6 +39,7 @@ import {
   BugOutlined,
   LockOutlined,
   PlusOutlined,
+  CalculatorOutlined,
 } from "@ant-design/icons";
 
 import { useNavigate, Routes, Route } from "react-router-dom";
@@ -63,7 +64,8 @@ import DTRProcess from "../DTR/components/DTRProcess/DTRProcess";
 import DTRReports from "../DTR/DTRReports/DTRReports";
 import Holidays from "../Holidays/Holidays";
 import RecordConfigSettings from "../../components/Settings/RecordConfigSettings/RecordConfigSettings";
-import DeveloperSettings from "../../components/Settings/DevSettings/DevSettings";
+import TimekeepingSettings from "../../components/Settings/TimekeepingSettings/TimekeepingSettings";
+import PayrollPage from "../../components/Payroll/PayrollPage";import DeveloperSettings from "../../components/Settings/DevSettings/DevSettings";
 import AnnouncementManager from "../../components/Settings/AnnouncementManager/AnnouncementManager";
 import Notifications from "../Notifications/Notifications";
 import Messaging from "../Messaging/Messaging";
@@ -674,6 +676,12 @@ const HomePage = () => {
         ],
       },
       {
+        key: "/payroll",
+        icon: <CalculatorOutlined />,
+        label: "Payroll",
+        permissions: ["canViewPayroll"],
+      },
+      {
         key: "settings",
         icon: <SettingOutlined />,
         label: "Administration",
@@ -688,6 +696,11 @@ const HomePage = () => {
             key: "/settings/deductions",
             label: "Deductions",
             permissions: ["canChangeDeductions"],
+          },
+          {
+            key: "/settings/timekeeping",
+            label: "Timekeeping & Payroll",
+            permissions: ["canAccessSettings"],
           },
           {
             key: "/settings/access",
@@ -2334,6 +2347,14 @@ const HomePage = () => {
                   }
                 />
                 <Route
+                  path="/payroll"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canViewPayroll"]}>
+                      <PayrollPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="/trainings"
                   element={
                     <ProtectedRoute requiredPermissions={["canViewTrainings"]}>
@@ -2388,6 +2409,14 @@ const HomePage = () => {
                       requiredPermissions={["canChangeDeductions"]}
                     >
                       <DeductionSettings />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/timekeeping"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canAccessSettings"]}>
+                      <TimekeepingSettings />
                     </ProtectedRoute>
                   }
                 />

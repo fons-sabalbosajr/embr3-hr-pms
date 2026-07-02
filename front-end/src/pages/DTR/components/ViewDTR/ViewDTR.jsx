@@ -38,6 +38,7 @@ import {
 import "./viewdtr.css";
 import axiosInstance from "../../../../api/axiosInstance";
 import { generateDTRPdf } from "../../../../../utils/generateDTRpdf";
+import { mapTimeRecordsToDtrFields } from "../../../../../utils/mapTimeRecords";
 
 dayjs.extend(customParseFormat);
 dayjs.extend(utc);
@@ -863,50 +864,15 @@ const ViewDTR = ({
       return;
     }
 
-    // Try to auto-populate from biometric search results
+    // Auto-populate from biometric search results using the centralized mapper
+    // (explicit biometric type first, then configurable time windows).
     const bioPunches = biometricResults[dateKey] || [];
     if (bioPunches.length > 0) {
-      // Group by state-like classification based on time
-      const sorted = [...bioPunches].sort((a, b) => {
-        const ta = dayjs(a.time, "h:mm A");
-        const tb = dayjs(b.time, "h:mm A");
-        return ta.isValid() && tb.isValid() ? (ta.isBefore(tb) ? -1 : 1) : 0;
-      });
-
-      // Find punches by state label
-      const checkIn = sorted.filter((p) => /check.?in|c\/i|time.?in/i.test(p.state) || p.state === "0");
-      const checkOut = sorted.filter((p) => /check.?out|c\/o|time.?out/i.test(p.state) || p.state === "1");
-
-      if (checkIn.length > 0) {
-        setFindTimeIn(dayjs(checkIn[0].time, "h:mm A"));
-      } else if (sorted.length >= 1) {
-        setFindTimeIn(dayjs(sorted[0].time, "h:mm A"));
-      } else {
-        setFindTimeIn(null);
-      }
-
-      if (checkOut.length > 0) {
-        const last = checkOut[checkOut.length - 1];
-        setFindTimeOut(dayjs(last.time, "h:mm A"));
-        // If more than one check-out, first could be break out
-        if (checkOut.length > 1) {
-          setFindBreakOut(dayjs(checkOut[0].time, "h:mm A"));
-        } else {
-          setFindBreakOut(null);
-        }
-      } else if (sorted.length >= 4) {
-        setFindTimeOut(dayjs(sorted[sorted.length - 1].time, "h:mm A"));
-        setFindBreakOut(null);
-      } else {
-        setFindTimeOut(null);
-        setFindBreakOut(null);
-      }
-
-      if (checkIn.length > 1) {
-        setFindBreakIn(dayjs(checkIn[checkIn.length - 1].time, "h:mm A"));
-      } else {
-        setFindBreakIn(null);
-      }
+      const mapped = mapTimeRecordsToDtrFields({ records: bioPunches });
+      setFindTimeIn(mapped.timeIn ? dayjs(mapped.timeIn, "h:mm A") : null);
+      setFindBreakOut(mapped.breakOut ? dayjs(mapped.breakOut, "h:mm A") : null);
+      setFindBreakIn(mapped.breakIn ? dayjs(mapped.breakIn, "h:mm A") : null);
+      setFindTimeOut(mapped.timeOut ? dayjs(mapped.timeOut, "h:mm A") : null);
       setFindWorkStatus("");
     } else {
       // Pre-populate from existing table data

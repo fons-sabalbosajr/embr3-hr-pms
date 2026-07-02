@@ -18,8 +18,10 @@ export const getDeductionTypes = async (req, res) => {
 // @access  Private
 export const createDeductionType = async (req, res) => {
   try {
-    const { name, description, type, calculationType, amount, formula, applicableTo } =
-      req.body;
+    const {
+      name, description, type, calculationType, amount, percentage, formula,
+      category, applicableTo, isDefault, enabled, perCutoff, effectiveDate, endDate,
+    } = req.body;
 
     const deductionType = new DeductionType({
       name,
@@ -27,8 +29,15 @@ export const createDeductionType = async (req, res) => {
       type,
       calculationType,
       amount,
+      percentage,
       formula,
+      category,
       applicableTo,
+      isDefault,
+      enabled,
+      perCutoff,
+      effectiveDate,
+      endDate,
     });
 
     await deductionType.save();
@@ -44,8 +53,10 @@ export const createDeductionType = async (req, res) => {
 // @access  Private
 export const updateDeductionType = async (req, res) => {
   try {
-    const { name, description, type, calculationType, amount, formula, applicableTo } =
-      req.body;
+    const {
+      name, description, type, calculationType, amount, percentage, formula,
+      category, applicableTo, isDefault, enabled, perCutoff, effectiveDate, endDate,
+    } = req.body;
     const deductionType = await DeductionType.findById(req.params.id);
 
     if (!deductionType) {
@@ -57,8 +68,15 @@ export const updateDeductionType = async (req, res) => {
     deductionType.type = type;
     deductionType.calculationType = calculationType;
     deductionType.amount = amount;
-  deductionType.formula = formula;
-  if (applicableTo) deductionType.applicableTo = applicableTo;
+    deductionType.formula = formula;
+    if (percentage !== undefined) deductionType.percentage = percentage;
+    if (category !== undefined) deductionType.category = category;
+    if (applicableTo) deductionType.applicableTo = applicableTo;
+    if (isDefault !== undefined) deductionType.isDefault = isDefault;
+    if (enabled !== undefined) deductionType.enabled = enabled;
+    if (perCutoff !== undefined) deductionType.perCutoff = perCutoff;
+    if (effectiveDate !== undefined) deductionType.effectiveDate = effectiveDate;
+    if (endDate !== undefined) deductionType.endDate = endDate;
 
     await deductionType.save();
     recordAudit('deduction:updated', req, { id: req.params.id, name });

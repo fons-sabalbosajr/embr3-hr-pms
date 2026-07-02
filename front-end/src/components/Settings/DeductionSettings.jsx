@@ -13,6 +13,7 @@ import {
   Card,
   Tag,
   Divider,
+  Switch,
 } from "antd";
 import { PlusOutlined, EditOutlined, DeleteOutlined } from "@ant-design/icons";
 import axiosInstance from "../../api/axiosInstance.js";
@@ -150,8 +151,35 @@ const DeductionSettings = () => {
         if (record.calculationType === "formula") {
           return <code style={{ fontSize: 11 }}>{record.formula}</code>;
         }
-        return <span style={{ fontSize: 12 }}>₱{text.toLocaleString()}</span>;
+        if (record.calculationType === "percentage") {
+          return <span style={{ fontSize: 12 }}>{Number(record.percentage || 0)}% of gross</span>;
+        }
+        return <span style={{ fontSize: 12 }}>₱{Number(text || 0).toLocaleString()}</span>;
       },
+    },
+    {
+      title: "Applies To",
+      dataIndex: "applicableTo",
+      key: "applicableTo",
+      render: (val) => <span style={{ fontSize: 11 }}>{val || "Both"}</span>,
+    },
+    {
+      title: "Payroll",
+      key: "payroll",
+      render: (_, record) => (
+        <Space size={4} wrap>
+          {record.isDefault ? (
+            <Tag color="gold" style={{ fontSize: 10 }}>Mandatory</Tag>
+          ) : (
+            <Tag style={{ fontSize: 10 }}>Optional</Tag>
+          )}
+          {record.enabled === false ? (
+            <Tag color="default" style={{ fontSize: 10 }}>Disabled</Tag>
+          ) : (
+            <Tag color="green" style={{ fontSize: 10 }}>Enabled</Tag>
+          )}
+        </Space>
+      ),
     },
     {
       title: "Description",
@@ -290,6 +318,7 @@ const DeductionSettings = () => {
           >
             <Radio.Group disabled={readOnly && isDemoActive && isDemoUser}>
               <Radio value="fixed">Fixed Amount</Radio>
+              <Radio value="percentage">Percentage</Radio>
               <Radio value="formula">Formula</Radio>
             </Radio.Group>
           </Form.Item>
@@ -299,40 +328,106 @@ const DeductionSettings = () => {
               prevValues.calculationType !== currentValues.calculationType
             }
           >
-            {({ getFieldValue }) =>
-              getFieldValue("calculationType") === "formula" ? (
-                <Form.Item
-                  name="formula"
-                  label="Formula"
-                  rules={[
-                    { required: true, message: "Please enter the formula" },
-                  ]}
-                >
-                  <Input.TextArea
-                    rows={2}
-                    placeholder="e.g., grossIncome * 0.05"
-                    disabled={readOnly && isDemoActive && isDemoUser}
-                    style={{ fontSize: 12 }}
-                  />
-                </Form.Item>
-              ) : (
+            {({ getFieldValue }) => {
+              const ct = getFieldValue("calculationType");
+              if (ct === "formula") {
+                return (
+                  <Form.Item
+                    name="formula"
+                    label="Formula"
+                    rules={[{ required: true, message: "Please enter the formula" }]}
+                  >
+                    <Input.TextArea
+                      rows={2}
+                      placeholder="e.g., grossIncome * 0.05"
+                      disabled={readOnly && isDemoActive && isDemoUser}
+                      style={{ fontSize: 12 }}
+                    />
+                  </Form.Item>
+                );
+              }
+              if (ct === "percentage") {
+                return (
+                  <Form.Item
+                    name="percentage"
+                    label="Percentage of gross cut-off pay"
+                    rules={[{ required: true, message: "Please enter a percentage" }]}
+                  >
+                    <InputNumber
+                      style={{ width: "100%" }}
+                      min={0}
+                      max={100}
+                      step={0.5}
+                      addonAfter="%"
+                      disabled={readOnly && isDemoActive && isDemoUser}
+                      size="small"
+                    />
+                  </Form.Item>
+                );
+              }
+              return (
                 <Form.Item
                   name="amount"
-                  label="Amount"
-                  rules={[
-                    { required: true, message: "Please enter an amount" },
-                  ]}
+                  label="Amount (₱)"
+                  rules={[{ required: true, message: "Please enter an amount" }]}
                 >
                   <InputNumber
                     style={{ width: "100%" }}
                     min={0}
                     disabled={readOnly && isDemoActive && isDemoUser}
                     size="small"
+                    formatter={(v) => `₱ ${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}
+                    parser={(v) => (v || "").replace(/₱\s?|,/g, "")}
                   />
                 </Form.Item>
-              )
-            }
+              );
+            }}
           </Form.Item>
+
+          <Space size={12} style={{ display: "flex", flexWrap: "wrap" }}>
+            <Form.Item name="category" label="Category" initialValue="Other" style={{ minWidth: 160, flex: 1 }}>
+              <Select
+                disabled={readOnly && isDemoActive && isDemoUser}
+                options={[
+                  { label: "SSS", value: "SSS" },
+                  { label: "PhilHealth", value: "PhilHealth" },
+                  { label: "Pag-IBIG", value: "Pag-IBIG" },
+                  { label: "Tax", value: "Tax" },
+                  { label: "Loan", value: "Loan" },
+                  { label: "Other", value: "Other" },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item name="applicableTo" label="Applies To" initialValue="Both" style={{ minWidth: 160, flex: 1 }}>
+              <Select
+                disabled={readOnly && isDemoActive && isDemoUser}
+                options={[
+                  { label: "All employees", value: "Both" },
+                  { label: "Regular only", value: "Regular" },
+                  { label: "Contract of Service only", value: "Contract of Service" },
+                ]}
+              />
+            </Form.Item>
+          </Space>
+
+          <Space size={24} style={{ display: "flex", flexWrap: "wrap", marginBottom: 12 }}>
+            <Form.Item
+              name="isDefault"
+              label="Mandatory (auto-apply in payroll)"
+              valuePropName="checked"
+              initialValue={false}
+              tooltip="When on, this deduction is automatically applied to every eligible employee's payroll."
+              style={{ marginBottom: 0 }}
+            >
+              <Switch disabled={readOnly && isDemoActive && isDemoUser} checkedChildren="Yes" unCheckedChildren="No" />
+            </Form.Item>
+            <Form.Item name="enabled" label="Enabled" valuePropName="checked" initialValue={true} style={{ marginBottom: 0 }}>
+              <Switch disabled={readOnly && isDemoActive && isDemoUser} checkedChildren="On" unCheckedChildren="Off" />
+            </Form.Item>
+            <Form.Item name="perCutoff" label="Amount is per cut-off" valuePropName="checked" initialValue={true} style={{ marginBottom: 0 }}>
+              <Switch disabled={readOnly && isDemoActive && isDemoUser} checkedChildren="Yes" unCheckedChildren="No" />
+            </Form.Item>
+          </Space>
           <Form.Item
             name="description"
             label="Description"

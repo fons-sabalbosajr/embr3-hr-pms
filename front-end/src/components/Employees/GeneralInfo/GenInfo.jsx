@@ -29,6 +29,7 @@ import {
   RollbackOutlined,
   CalendarOutlined,
   InfoCircleOutlined,
+  CalculatorOutlined,
 } from "@ant-design/icons";
 import AddEmployee from "./AddEmployee/AddEmployee";
 import UploadEmployee from "./UploadEmployee/UploadEmployee";
@@ -37,6 +38,7 @@ import useAuth from "../../../hooks/useAuth";
 import axiosInstance from "../../../api/axiosInstance";
 import "./geninfo.css";
 import GenerateReport from "./GenerateReport/GenerateReport";
+import EmployeePayrollModal from "../../Payroll/EmployeePayrollModal";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
@@ -106,6 +108,8 @@ const GenInfo = () => {
   const canRestoreResigned = canMarkAsResigned;
 
   const [resignModalOpen, setResignModalOpen] = useState(false);
+  const [payrollOpen, setPayrollOpen] = useState(false);
+  const [payrollEmployee, setPayrollEmployee] = useState(null);
   const [resignSubmitting, setResignSubmitting] = useState(false);
   const [resignTarget, setResignTarget] = useState(null);
   const [resignReason, setResignReason] = useState("");
@@ -563,6 +567,20 @@ const GenInfo = () => {
             />
           </Tooltip>
 
+          {hasPermission(["canViewPayroll"]) && (
+            <Tooltip title="Payroll">
+              <Button
+                size="small"
+                type="primary"
+                icon={<CalculatorOutlined />}
+                onClick={() => {
+                  setPayrollEmployee(record);
+                  setPayrollOpen(true);
+                }}
+              />
+            </Tooltip>
+          )}
+
           {canMarkAsResigned && (
             <Tooltip title="Mark as resigned">
               <Button
@@ -988,6 +1006,12 @@ const GenInfo = () => {
             />
           )}
         </Modal>
+
+        <EmployeePayrollModal
+          open={payrollOpen}
+          employee={payrollEmployee}
+          onClose={() => setPayrollOpen(false)}
+        />
 
         <Modal
           open={purgeModalOpen}

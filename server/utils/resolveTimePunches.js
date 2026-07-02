@@ -85,5 +85,17 @@ export function resolveTimePunches(logs, opts = {}) {
     }
   }
 
+  // Default break: fill 12:00 / 1:00 PM (on the same day) when In + Out exist but
+  // no lunch punches were recorded. Opt-in via defaultBreak (used by payroll).
+  if (defaultBreak && result.timeIn && result.timeOut && !result.breakOut && !result.breakIn) {
+    const base = dayjs(result.timeIn).tz(LOCAL_TZ);
+    result.breakOut = base.hour(12).minute(0).second(0).millisecond(0).toDate();
+    result.breakIn = base.hour(13).minute(0).second(0).millisecond(0).toDate();
+  }
+
   return result;
 }
+
+// Backwards/explicit alias: the server implementation already returns Date
+// objects, so the "raw" variant is identical.
+export const resolveTimePunchesRaw = resolveTimePunches;

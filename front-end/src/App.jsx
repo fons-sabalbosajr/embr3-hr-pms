@@ -7,6 +7,7 @@ import useAuth from "./hooks/useAuth";
 import NProgress from "nprogress";
 
 // Route-level code splitting
+const LandingPage = lazy(() => import("./pages/Landing/LandingPage"));
 const AuthPage = lazy(() => import("./pages/AuthPage/AuthPage"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword/ResetPassword"));
 const ConfirmPasswordChange = lazy(() => import("./pages/ConfirmPasswordChange/ConfirmPasswordChange"));
@@ -51,6 +52,12 @@ const AppRoutes = () => {
       }
     >
       <Routes>
+      {/* 🏠 Public landing at root — shows for unauthenticated; authenticated users see the app */}
+      <Route
+        path="/"
+        element={isAuthenticated ? <HomePage /> : <LandingPage />}
+      />
+
       {/* 🔑 Auth routes */}
       <Route
         path="/auth"

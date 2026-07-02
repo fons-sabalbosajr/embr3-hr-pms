@@ -35,6 +35,7 @@ import featureRoutes from "./routes/features.js";
 import bugReportRoutes from "./routes/bugReportRoutes.js";
 import messageRoutes from "./routes/messageRoutes.js";
 import dtrResolutionRoutes from "./routes/dtrResolutionRoutes.js";
+import payrollRoutes from "./routes/payrollRoutes.js";
 import demoEnforcement from "./middleware/demoEnforcement.js";
 
 dotenv.config();
@@ -117,6 +118,7 @@ app.use("/api/features", featureRoutes);
 app.use("/api/bug-report", bugReportRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/dtr-resolutions", dtrResolutionRoutes);
+app.use("/api/payroll", payrollRoutes);
 
 // Basic health endpoint for platform probes
 app.get("/healthz", (req, res) => {
