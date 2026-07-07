@@ -1,6 +1,7 @@
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc.js";
 import timezone from "dayjs/plugin/timezone.js";
+import customParseFormat from "dayjs/plugin/customParseFormat.js";
 import mongoose from "mongoose";
 
 import DTRData from "../models/DTRData.js";
@@ -15,6 +16,8 @@ import WfhGroup from "../models/WfhGroup.js";
 import DeductionType from "../models/DeductionType.js";
 import Settings from "../models/Settings.js";
 import PayrollComputation from "../models/PayrollComputation.js";
+import DTRResolution from "../models/DTRResolution.js";
+import EmployeeDeduction from "../models/EmployeeDeduction.js";
 import { resolveTimePunchesRaw } from "../utils/resolveTimePunches.js";
 import {
   resolveTimekeepingSettings,
@@ -23,6 +26,7 @@ import {
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
+dayjs.extend(customParseFormat);
 
 const LOCAL_TZ = "Asia/Manila";
 
@@ -277,9 +281,78 @@ async function buildPayrollRows({ cutoff, filters = {} }) {
     }
   }
 
+  // ── DTR resolutions (manual HR corrections, Flash Fill, blank overrides) ──
+  // These are merged into the biometric punches so the payroll Daily Breakdown
+  // reflects the SAME finalized data as View DTR / the generated form. Data
+  // source priority: manual HR correction > uploaded biometric > Flash Fill >
+  // intentional blank > missing/absent.
+  const resByEmp = new Map(); // empKey -> Map(dateKey -> resolution)
+  try {
+    const empIdStrs = [];
+    for (const emp of employees) {
+      if (emp.empId) empIdStrs.push(String(emp.empId));
+      for (const alt of emp.alternateEmpIds || []) empIdStrs.push(String(alt));
+    }
+    if (empIdStrs.length) {
+      const resolutionDocs = await DTRResolution.find({
+        empId: { $in: [...new Set(empIdStrs)] },
+        dateKey: { $gte: rangeStartKey, $lte: rangeEndKey },
+      }).lean();
+      // Rank so the most authoritative resolution per (employee, date) wins when
+      // duplicates exist across multiple DTR records: manual > blank > Flash Fill.
+      const rankOf = (r) => (r.blank ? 2 : r.source === "manual" ? 3 : 1);
+      for (const r of resolutionDocs) {
+        const emp =
+          employeeByEmpIdStr.get(String(r.empId)) ||
+          employeeByAcNo.get(normalizeAcNo(r.empId));
+        if (!emp) continue;
+        const k = String(emp._id);
+        if (!resByEmp.has(k)) resByEmp.set(k, new Map());
+        const cur = resByEmp.get(k).get(r.dateKey);
+        if (!cur || rankOf(r) >= rankOf(cur)) resByEmp.get(k).set(r.dateKey, r);
+      }
+    }
+  } catch (e) {
+    console.warn("payroll: failed to merge DTR resolutions", e?.message);
+  }
+
+  // Parse a resolution time string ("h:mm A") into a Date on the given day.
+  const parseResolutionTime = (dateKey, timeStr) => {
+    if (!timeStr) return null;
+    const dt = dayjs.tz(`${dateKey} ${String(timeStr).trim()}`, "YYYY-MM-DD h:mm A", LOCAL_TZ);
+    return dt.isValid() ? dt.toDate() : null;
+  };
+  const punchesFromResolution = (dateKey, r) => ({
+    timeIn: parseResolutionTime(dateKey, r.timeIn),
+    breakOut: parseResolutionTime(dateKey, r.breakOut),
+    breakIn: parseResolutionTime(dateKey, r.breakIn),
+    timeOut: parseResolutionTime(dateKey, r.timeOut),
+  });
+  const hasAnyPunch = (p) => !!(p && (p.timeIn || p.breakOut || p.breakIn || p.timeOut));
+
   // ── Deduction rules (default/mandatory system deductions + employee-specific) ──
   const deductionTypes = await DeductionType.find({ type: "deduction" }).lean();
-  const buildDeductionRules = (salary) => {
+
+  // ── Per-employee configured deductions (e.g. individual SSS) ──
+  // Only ACTIVE records whose effective date has passed (or is unset) apply, so
+  // historical/future entries never affect the current run. Grouped by employee.
+  const empDeductionsByEmp = new Map(); // empKey -> [EmployeeDeduction]
+  try {
+    const empDeds = await EmployeeDeduction.find({
+      employeeId: { $in: employees.map((e) => e._id) },
+      active: { $ne: false },
+    }).lean();
+    for (const d of empDeds) {
+      if (d.effectiveDate && new Date(d.effectiveDate) > rangeEnd) continue; // not yet effective
+      const k = String(d.employeeId);
+      if (!empDeductionsByEmp.has(k)) empDeductionsByEmp.set(k, []);
+      empDeductionsByEmp.get(k).push(d);
+    }
+  } catch (e) {
+    console.warn("payroll: failed to load per-employee deductions", e?.message);
+  }
+
+  const buildDeductionRules = (salary, emp) => {
     const rules = [];
     for (const dt of deductionTypes) {
       if (dt.enabled === false) continue;
@@ -295,6 +368,18 @@ async function buildPayrollRows({ cutoff, filters = {} }) {
         source: "system",
       });
     }
+    // Per-employee configured deductions (individual SSS, cash advances, etc.).
+    for (const d of empDeductionsByEmp.get(String(emp?._id)) || []) {
+      rules.push({
+        name: d.name,
+        category: d.category || "Employee",
+        method: d.calculationType === "percentage" ? "percentage" : "fixed",
+        amount: Number(d.amount) || 0,
+        percentage: Number(d.percentage) || 0,
+        source: "employee",
+      });
+    }
+    // Legacy simple per-salary deductions (name + amount).
     for (const d of salary?.deductions || []) {
       if (d && d.name) rules.push({ name: d.name, category: "Employee", method: "fixed", amount: Number(d.amount) || 0, source: "employee" });
     }
@@ -308,6 +393,30 @@ async function buildPayrollRows({ cutoff, filters = {} }) {
     const punchesByDate = new Map();
     for (const [dk, dayLogs] of byDate.entries()) {
       punchesByDate.set(dk, resolveTimePunchesRaw(dayLogs, { defaultBreak: true }));
+    }
+
+    // Merge saved resolutions over the biometric punches, honouring the data
+    // source priority (manual correction > uploaded biometric > Flash Fill >
+    // intentional blank). Uploaded biometric always wins over Flash Fill/blank.
+    const empRes = resByEmp.get(empKey);
+    if (empRes) {
+      for (const [dk, r] of empRes) {
+        if (!inRange(dk)) continue;
+        const hasBiometric = hasAnyPunch(punchesByDate.get(dk));
+        if (r.source === "manual" && !r.blank) {
+          // Manual HR correction: overrides biometric.
+          punchesByDate.set(dk, punchesFromResolution(dk, r));
+        } else if (!hasBiometric) {
+          // No uploaded biometric for this day → fall back to Flash Fill; a blank
+          // override just leaves the day empty (treated as absent by payroll).
+          punchesByDate.set(
+            dk,
+            r.blank
+              ? { timeIn: null, breakOut: null, breakIn: null, timeOut: null }
+              : punchesFromResolution(dk, r)
+          );
+        }
+      }
     }
 
     // Build per-employee special-day map (global + overlays, respecting priority).
@@ -324,7 +433,7 @@ async function buildPayrollRows({ cutoff, filters = {} }) {
       specialByDate,
       tk,
       cutoff,
-      deductionRules: buildDeductionRules(salary),
+      deductionRules: buildDeductionRules(salary, emp),
     });
   });
 

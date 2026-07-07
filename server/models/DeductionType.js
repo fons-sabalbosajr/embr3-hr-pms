@@ -10,9 +10,22 @@ const DeductionTypeSchema = new mongoose.Schema({
     type: String,
   },
   type: {
+    // 'deduction'/'incentive' affect payroll; 'leaveCredit' is a configurable
+    // leave / wellness credit type (catalog entry, measured in days).
     type: String,
-    enum: ['deduction', 'incentive'],
+    enum: ['deduction', 'incentive', 'leaveCredit'],
     required: true,
+  },
+  // Default number of days granted for a leave / wellness credit type.
+  creditDays: {
+    type: Number,
+    default: 0,
+    min: 0,
+  },
+  // Unit for credit types (informational; defaults to days).
+  unit: {
+    type: String,
+    default: 'days',
   },
   calculationType: {
     type: String,

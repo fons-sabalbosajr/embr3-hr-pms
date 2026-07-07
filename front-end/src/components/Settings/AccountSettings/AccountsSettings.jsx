@@ -14,13 +14,21 @@ import {
   Modal,
   Upload,
   Slider,
+  Tabs,
 } from "antd";
 import axiosInstance from "../../../api/axiosInstance";
 import { useTheme } from "../../../context/ThemeContext";
 import "./accountsettings.css";
 import useAuth from "../../../hooks/useAuth";
 import useDemoMode from "../../../hooks/useDemoMode";
-import { UploadOutlined, UserOutlined, ZoomInOutlined, ZoomOutOutlined } from "@ant-design/icons";
+import {
+  UploadOutlined,
+  UserOutlined,
+  ZoomInOutlined,
+  ZoomOutOutlined,
+  LockOutlined,
+  BgColorsOutlined,
+} from "@ant-design/icons";
 import UserAvatar from "../../common/UserAvatar";
 import Cropper from 'react-easy-crop';
 import { swalSuccess, swalError, swalInfo } from "../../../utils/swalHelper";
@@ -214,11 +222,10 @@ const AccountsSettings = () => {
     lime: '#a0d911',
   };
 
-  return (
-    <Spin spinning={loading}>
-      <Row gutter={[16, 16]}>
-        {/* Profile Information Card */}
-        <Col xs={24} md={isDemoActive && isDemoUser ? 24 : 12}>
+  const profileTab = (
+    <Row gutter={[16, 16]}>
+      {/* Profile Information Card */}
+      <Col xs={24} md={24}>
           <Card title="Profile Information" className="account-settings-panel corp-panel compact-table">
             <Space align="start" size={16} style={{ width: '100%', marginBottom: 8 }}>
               <UserAvatar
@@ -258,10 +265,14 @@ const AccountsSettings = () => {
             </Form>
           </Card>
         </Col>
+    </Row>
+  );
 
+  const securityTab = (
+    <Row gutter={[16, 16]}>
         {/* Change Password Card (hidden in demo mode) */}
-        {!(isDemoActive && isDemoUser) && (
-          <Col xs={24} md={12}>
+        {!(isDemoActive && isDemoUser) ? (
+          <Col xs={24} md={16}>
             <Card title="Change Password" className="account-settings-panel corp-panel compact-table">
               <Form form={passwordForm} layout="vertical" size="small" onFinish={handlePasswordChange}>
                 <Form.Item name="oldPassword" label="Old Password" rules={[{ required: true }]}>
@@ -286,8 +297,18 @@ const AccountsSettings = () => {
               </Form>
             </Card>
           </Col>
+        ) : (
+          <Col xs={24}>
+            <Typography.Paragraph type="secondary">
+              Password changes are disabled in demo mode.
+            </Typography.Paragraph>
+          </Col>
         )}
+    </Row>
+  );
 
+  const displayTab = (
+    <Row gutter={[16, 16]}>
         {/* Theme Preferences (User-level, fixed presets) */}
         <Col xs={24}>
           <Card title="Theme Preferences" className="theme-preferences-card account-settings-panel corp-panel compact-table">
@@ -358,7 +379,32 @@ const AccountsSettings = () => {
             </Row>
           </Card>
         </Col>
-      </Row>
+    </Row>
+  );
+
+  const tabItems = [
+    {
+      key: "profile",
+      label: (<span><UserOutlined /> Profile Preferences</span>),
+      children: profileTab,
+    },
+    {
+      key: "security",
+      label: (<span><LockOutlined /> Account Security</span>),
+      children: securityTab,
+    },
+    {
+      key: "display",
+      label: (<span><BgColorsOutlined /> Display Preferences</span>),
+      children: displayTab,
+    },
+  ];
+
+  return (
+    <Spin spinning={loading}>
+      <Card className="corp-panel" styles={{ body: { paddingTop: 8 } }}>
+        <Tabs defaultActiveKey="profile" items={tabItems} />
+      </Card>
 
       <Modal
         title="Confirm Password Change"

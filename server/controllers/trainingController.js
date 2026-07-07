@@ -70,7 +70,9 @@ export const getAllTrainings = async (req, res) => {
       };
     }
 
-    const trainings = await Training.find(filter).sort({ trainingDate: -1 });
+    // Most recently ENCODED training first (createdAt), falling back to the
+    // training date for legacy records without timestamps.
+    const trainings = await Training.find(filter).sort({ createdAt: -1, trainingDate: -1 });
     // Role detection
     let isDev = false;
     try {
@@ -235,12 +237,27 @@ export const getTrainingsByEmployeePublic = async (req, res) => {
     const { empId } = req.params;
     if (!empId) return res.status(400).json({ message: "empId is required" });
 
-    // Return only fields needed by public DTR preview
+    // Return only fields needed by public DTR preview. We also surface the
+    // requesting employee's own `attendanceDates` so multi-day trainings only
+    // mark the exact days that this employee attended (partial attendance).
     const trainings = await Training.find({ "participants.empId": empId })
-      .select("name trainingDate iisTransaction")
+      .select("name trainingDate iisTransaction participants.empId participants.attendanceDates")
       .lean();
 
-    return res.json({ data: trainings || [] });
+    const shaped = (trainings || []).map((t) => {
+      const mine = (t.participants || []).find((p) => p.empId === empId);
+      return {
+        _id: t._id,
+        name: t.name,
+        trainingDate: t.trainingDate,
+        iisTransaction: t.iisTransaction,
+        // Exact dates this employee attended within the training range (may be
+        // empty for legacy records, in which case the full range is assumed).
+        attendanceDates: mine?.attendanceDates || [],
+      };
+    });
+
+    return res.json({ data: shaped });
   } catch (err) {
     console.error("Failed to fetch trainings by employee (public):", err);
     return res.status(500).json({ message: "Failed to fetch trainings" });

@@ -6,9 +6,12 @@ import path from "path";
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd());
 
-  // In dev we keep base as '/'. In production, allow overriding via VITE_BASE_PATH (ensure it ends with a slash).
-  const isProd = mode === "production";
-  const rawBase = env.VITE_BASE_PATH || "/";
+  // Fixed application base route. The HR-PMS app is served under
+  // `/dtr-management-system` in both development and production so that all
+  // routes (including the public request page at `/dtr-management-system/requests`)
+  // resolve consistently and survive a browser refresh. Override only when a
+  // specific deployment needs a different sub-path via VITE_BASE_PATH.
+  const rawBase = env.VITE_BASE_PATH || "/dtr-management-system/";
   const normalizedBase = rawBase.endsWith("/") ? rawBase : rawBase + "/";
 
   return {

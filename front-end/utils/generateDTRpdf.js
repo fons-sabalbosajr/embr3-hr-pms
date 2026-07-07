@@ -105,12 +105,84 @@ async function fetchEmployeeTrainings(empId) {
   }
 }
 
+/**
+ * Fetch the saved DTR resolutions (manual "Find Time Record" edits, Flash Fill
+ * results and intentional blank-day overrides) for an employee + DTR record.
+ * The generated DTR form applies these with OVERRIDE semantics so the printed
+ * form matches exactly what HR sees in "View Daily Time Record". Requires an
+ * authenticated (HR) session; returns {} for the public/unauthenticated preview.
+ * @returns {Promise<Object>} map: dateKey -> { timeIn, breakOut, breakIn, timeOut, workStatus, blank }
+ */
+async function fetchDtrResolutions(empId, recordId) {
+  try {
+    const hasToken = !!(secureSessionGet("token") || secureRetrieve("token"));
+    if (!hasToken || !empId || !recordId) return {};
+    const res = await axiosInstance.get(`/dtr-resolutions`, {
+      params: { empId, recordId },
+    });
+    return res.data?.data || {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Apply a saved resolution to the four resolved time strings for a day. Manual
+ * edits override biometric; a blank override clears the day so the employee can
+ * hand-write it. Returns the possibly-updated times plus any manual work status.
+ */
+function applyResolutionToDay(resolution, times) {
+  if (!resolution) return times;
+  if (resolution.blank) {
+    return { amIn: "", amOut: "", pmIn: "", pmOut: "", workStatus: resolution.workStatus || "", blank: true };
+  }
+  return {
+    amIn: resolution.timeIn ? formatResolutionTime(resolution.timeIn) : times.amIn,
+    amOut: resolution.breakOut ? formatResolutionTime(resolution.breakOut) : times.amOut,
+    pmIn: resolution.breakIn ? formatResolutionTime(resolution.breakIn) : times.pmIn,
+    pmOut: resolution.timeOut ? formatResolutionTime(resolution.timeOut) : times.pmOut,
+    workStatus: resolution.workStatus || times.workStatus || "",
+    blank: false,
+  };
+}
+
+/** Normalize a resolution time (stored "h:mm A") to the form's "h:mm" display. */
+function formatResolutionTime(v) {
+  const d = dayjs(String(v), ["h:mm A", "hh:mm A", "HH:mm", "H:mm"]);
+  return d.isValid() ? d.format("h:mm") : String(v);
+}
+
+/**
+ * Fetch the configurable DTR-form signatory settings (immediate supervisor
+ * label + optional higher-level / Regional Director signatory). Public endpoint
+ * so it also works in the unauthenticated employee preview.
+ */
+async function fetchDtrFormSettings() {
+  try {
+    const res = await axiosInstance.get(`/public/dtr-form-settings`);
+    return res.data || {};
+  } catch {
+    return {
+      showRegionalDirector: false,
+      regionalDirectorName: "",
+      regionalDirectorTitle: "Regional Director",
+      supervisorLabel: "Section Incharge/Supervisor",
+    };
+  }
+}
+
 function getTrainingOnDay(trainings, dateKey) {
+  const day = dayjs(dateKey);
   return trainings.find((t) => {
+    // Prefer the employee's exact attendance dates so a multi-day training only
+    // marks the days they actually attended. Fall back to the full training
+    // date range only when no attendanceDates are recorded (legacy records).
+    if (Array.isArray(t.attendanceDates) && t.attendanceDates.length) {
+      return t.attendanceDates.some((ad) => dayjs(ad).isSame(day, "day"));
+    }
     if (!t.trainingDate || t.trainingDate.length < 2) return false;
     const start = dayjs(t.trainingDate[0]);
     const end = dayjs(t.trainingDate[1]);
-    const day = dayjs(dateKey);
     return day.isSameOrAfter(start, "day") && day.isSameOrBefore(end, "day");
   });
 }
@@ -254,6 +326,10 @@ export async function generateDTRPdf({
   const year = start.year();
   const holidaysPH = await fetchPhilippineHolidays(year);
   const trainings = await fetchEmployeeTrainings(employee.empId);
+  // Saved resolutions (manual edits / Flash Fill / blank overrides) so the
+  // generated form matches "View Daily Time Record" exactly.
+  const resolutions = await fetchDtrResolutions(employee.empId, selectedRecord?._id);
+  const dtrFormSettings = await fetchDtrFormSettings();
   const signatoriesRes = await getSignatoryEmployees();
   const signatories = signatoriesRes.data;
 
@@ -415,10 +491,16 @@ export async function generateDTRPdf({
     const rawAmOut = getDayLogValue(dayLogs, "Break Out");
     const rawPmIn = getDayLogValue(dayLogs, "Break In");
 
-    const amIn = formatTimeForPdf(rawAmIn, dateKey) || "";
-    const pmOut = formatTimeForPdf(rawPmOut, dateKey) || "";
-    const amOut = formatTimeForPdf(rawAmOut, dateKey) || (isInCutOff && amIn ? "12:00" : "");
-    const pmIn = formatTimeForPdf(rawPmIn, dateKey) || (isInCutOff && pmOut ? "1:00" : "");
+    let amIn = formatTimeForPdf(rawAmIn, dateKey) || "";
+    let pmOut = formatTimeForPdf(rawPmOut, dateKey) || "";
+    let amOut = formatTimeForPdf(rawAmOut, dateKey) || (isInCutOff && amIn ? "12:00" : "");
+    let pmIn = formatTimeForPdf(rawPmIn, dateKey) || (isInCutOff && pmOut ? "1:00" : "");
+
+    // Apply saved resolution (manual edit / Flash Fill / blank override) so the
+    // printed form matches View Daily Time Record exactly.
+    const resolved = applyResolutionToDay(resolutions[dateKey], { amIn, amOut, pmIn, pmOut, workStatus: "" });
+    amIn = resolved.amIn; amOut = resolved.amOut; pmIn = resolved.pmIn; pmOut = resolved.pmOut;
+    if (resolved.workStatus && !training && !holiday) status = resolved.workStatus;
 
     const hasLogs = !!(amIn || amOut || pmIn || pmOut);
 
@@ -461,8 +543,11 @@ export async function generateDTRPdf({
     body: rows.map((row) => columns.map((col) => row[col.dataKey])),
     styles: {
       font: "times",
-      fontSize: 9,
-      cellPadding: 1,
+      // Larger, black table text for readability on the printed slip. Time
+      // values are short ("h:mm") so the 6 columns still fit the 90mm width.
+      fontSize: 10,
+      cellPadding: 1.3,
+      minCellHeight: 6,
       textColor: 0,
       lineColor: 0,
       lineWidth: 0.3,
@@ -473,7 +558,7 @@ export async function generateDTRPdf({
       fillColor: [220, 220, 220],
       textColor: 0,
       fontStyle: "bold",
-      fontSize: 7.5,
+      fontSize: 8.5,
       halign: "center",
       valign: "middle",
       overflow: "linebreak",
@@ -485,12 +570,12 @@ export async function generateDTRPdf({
     didParseCell: function (data) {
       if (data.section === "body") {
         const row = rows[data.row.index];
-        const SPECIAL_FONT_SIZE = 8; // emphasize weekends/holidays/suspensions
+        const SPECIAL_FONT_SIZE = 9; // emphasize weekends/holidays/suspensions
         const statusColIndex = columns.findIndex((c) => c.dataKey === "status");
 
-        // Default: use a smaller font for work status values so the cells don't overflow
+        // Work-status text wraps, so keep it a touch smaller than the time cells.
         if (data.column.index === statusColIndex) {
-          data.cell.styles.fontSize = 7;
+          data.cell.styles.fontSize = 8;
         }
 
         // Vertical merge for training blocks: keep Day unmerged, merge time/status
@@ -504,10 +589,10 @@ export async function generateDTRPdf({
               data.cell.colSpan = columns.length - 1;
               data.cell.styles.halign = "center";
               data.cell.styles.valign = "middle";
-              data.cell.styles.fontSize = 7;
-              data.cell.styles.cellPadding = 1;
+              data.cell.styles.fontSize = 9;
+              data.cell.styles.cellPadding = 1.3;
               data.cell.styles.overflow = "linebreak";
-              data.cell.styles.minCellHeight = 7;
+              data.cell.styles.minCellHeight = 8;
               data.cell.text = [block.text.replace(/\s+/g, " ")];
               data.cell.styles.fillColor = [230, 230, 230];
             } else {
@@ -521,16 +606,16 @@ export async function generateDTRPdf({
           }
           return;
         }
-        const mergeRowText = (text, fontSize = 7) => {
+        const mergeRowText = (text, fontSize = 9) => {
           const normalizedText = text.replace(/\s+/g, " "); // remove extra spaces
           if (data.column.index === 1) {
             data.cell.colSpan = columns.length - 1; // span all remaining columns
             data.cell.styles.halign = "center";
             data.cell.styles.valign = "middle";
             data.cell.styles.fontSize = fontSize; // size according to row type
-            data.cell.styles.cellPadding = 1; // minimal padding
+            data.cell.styles.cellPadding = 1.3; // minimal padding
             data.cell.styles.overflow = "linebreak"; // wrap text
-            data.cell.styles.minCellHeight = 7; // adjust row height slightly taller
+            data.cell.styles.minCellHeight = 8; // adjust row height slightly taller
             data.cell.text = [normalizedText]; // wrap text properly
           } else if (data.column.index > 1) {
             data.cell.text = "";
@@ -600,6 +685,7 @@ export async function generateDTRPdf({
   );
 
   const supervisorName = signatory ? signatory.name : "";
+  const supervisorLabel = dtrFormSettings.supervisorLabel || "Section Incharge/Supervisor";
 
   doc.text("_______________________________", centerX, supervisorY, {
     align: "center",
@@ -611,9 +697,23 @@ export async function generateDTRPdf({
   });
   doc.setFont("Times", "normal");
 
-  doc.text("Section Incharge/Supervisor", centerX, supervisorY + 4, {
+  doc.text(supervisorLabel, centerX, supervisorY + 4, {
     align: "center",
   });
+
+  // ── Optional higher-level signatory (Regional Director), configurable ──
+  if (dtrFormSettings.showRegionalDirector && dtrFormSettings.regionalDirectorName) {
+    const rdY = supervisorY + 15;
+    doc.text("_______________________________", centerX, rdY, { align: "center" });
+    doc.setFont("Times", "bold");
+    doc.text(reformatName(dtrFormSettings.regionalDirectorName) || "", centerX, rdY, {
+      align: "center",
+    });
+    doc.setFont("Times", "normal");
+    doc.text(dtrFormSettings.regionalDirectorTitle || "Regional Director", centerX, rdY + 4, {
+      align: "center",
+    });
+  }
 
   doc.setFontSize(7);
   doc.text("EMBR3 DTR Management System", 3, 295);
@@ -641,6 +741,7 @@ export async function generateBatchDTRPdf(printerTray) {
 
   const signatoriesRes = await getSignatoryEmployees();
   const signatories = signatoriesRes.data;
+  const dtrFormSettings = await fetchDtrFormSettings();
 
   // Filter out tray items with missing selectedRecord
   const validTray = printerTray.filter(
@@ -756,6 +857,7 @@ export async function generateBatchDTRPdf(printerTray) {
     const year = start.year();
     const holidaysPH = await fetchPhilippineHolidays(year);
     const trainings = await fetchEmployeeTrainings(employee.empId);
+    const resolutions = await fetchDtrResolutions(employee.empId, selectedRecord?._id);
 
     const rows = [];
     const referenceDate = parseCutoffBatch(selectedRecord.DTR_Cut_Off.start);
@@ -896,10 +998,16 @@ export async function generateBatchDTRPdf(printerTray) {
       const rawAmOut = getDayLogValue(dayLogs, "Break Out");
       const rawPmIn = getDayLogValue(dayLogs, "Break In");
 
-      const amIn = formatTimeForPdf(rawAmIn, dateKey) || "";
-      const pmOut = formatTimeForPdf(rawPmOut, dateKey) || "";
-      const amOut = formatTimeForPdf(rawAmOut, dateKey) || (isInCutOff && amIn ? "12:00" : "");
-      const pmIn = formatTimeForPdf(rawPmIn, dateKey) || (isInCutOff && pmOut ? "1:00" : "");
+      let amIn = formatTimeForPdf(rawAmIn, dateKey) || "";
+      let pmOut = formatTimeForPdf(rawPmOut, dateKey) || "";
+      let amOut = formatTimeForPdf(rawAmOut, dateKey) || (isInCutOff && amIn ? "12:00" : "");
+      let pmIn = formatTimeForPdf(rawPmIn, dateKey) || (isInCutOff && pmOut ? "1:00" : "");
+
+      // Apply saved resolution (manual edit / Flash Fill / blank override) so the
+      // batch-generated form matches View Daily Time Record exactly.
+      const resolved = applyResolutionToDay(resolutions[dateKey], { amIn, amOut, pmIn, pmOut, workStatus: "" });
+      amIn = resolved.amIn; amOut = resolved.amOut; pmIn = resolved.pmIn; pmOut = resolved.pmOut;
+      if (resolved.workStatus && !training && !holiday) status = resolved.workStatus;
 
       const hasLogs = !!(amIn || amOut || pmIn || pmOut);
 
@@ -942,8 +1050,11 @@ export async function generateBatchDTRPdf(printerTray) {
       body: rows.map((row) => columns.map((col) => row[col.dataKey])),
       styles: {
         font: "times",
-        fontSize: 7,
-        cellPadding: 0.8,
+        // Larger, black text — each batch DTR spans ~95mm so the columns still
+        // fit comfortably while being far more readable when printed.
+        fontSize: 8.5,
+        cellPadding: 1.1,
+        minCellHeight: 6,
         textColor: 0,
         lineColor: 0,
         lineWidth: 0.2,
@@ -954,7 +1065,7 @@ export async function generateBatchDTRPdf(printerTray) {
         fillColor: [220, 220, 220],
         textColor: 0,
         fontStyle: "bold",
-        fontSize: 6,
+        fontSize: 7.5,
         halign: "center",
         valign: "middle",
         overflow: "linebreak",
@@ -967,12 +1078,12 @@ export async function generateBatchDTRPdf(printerTray) {
         if (data.section === "body") {
           const row = rows[data.row.index];
           if (!row) return;
-          const SPECIAL_FONT_SIZE = 7;
+          const SPECIAL_FONT_SIZE = 8;
           const statusColIndex = columns.findIndex(
             (c) => c.dataKey === "status"
           );
           if (data.column.index === statusColIndex) {
-            data.cell.styles.fontSize = 5.5;
+            data.cell.styles.fontSize = 7;
           }
 
           // Vertical merge for training blocks
@@ -986,10 +1097,10 @@ export async function generateBatchDTRPdf(printerTray) {
                 data.cell.colSpan = columns.length - 1;
                 data.cell.styles.halign = "center";
                 data.cell.styles.valign = "middle";
-                data.cell.styles.fontSize = 5.5;
-                data.cell.styles.cellPadding = 0.8;
+                data.cell.styles.fontSize = 7;
+                data.cell.styles.cellPadding = 1.1;
                 data.cell.styles.overflow = "linebreak";
-                data.cell.styles.minCellHeight = 5;
+                data.cell.styles.minCellHeight = 6;
                 data.cell.text = [block.text.replace(/\s+/g, " ")];
                 data.cell.styles.fillColor = [230, 230, 230];
               } else {
@@ -1004,16 +1115,16 @@ export async function generateBatchDTRPdf(printerTray) {
             return;
           }
 
-          const mergeRowText = (text, fontSize = 5.5) => {
+          const mergeRowText = (text, fontSize = 7) => {
             const normalizedText = text.replace(/\s+/g, " ");
             if (data.column.index === 1) {
               data.cell.colSpan = columns.length - 1;
               data.cell.styles.halign = "center";
               data.cell.styles.valign = "middle";
               data.cell.styles.fontSize = fontSize;
-              data.cell.styles.cellPadding = 0.8;
+              data.cell.styles.cellPadding = 1.1;
               data.cell.styles.overflow = "linebreak";
-              data.cell.styles.minCellHeight = 5;
+              data.cell.styles.minCellHeight = 6;
               data.cell.text = [normalizedText];
             } else if (data.column.index > 1) {
               data.cell.text = "";
@@ -1092,9 +1203,21 @@ export async function generateBatchDTRPdf(printerTray) {
     doc.setFont("Times", "normal");
     doc.setFontSize(6.5);
 
-    doc.text("Section Incharge/Supervisor", centerX, supervisorY + 3, {
+    doc.text(dtrFormSettings.supervisorLabel || "Section Incharge/Supervisor", centerX, supervisorY + 3, {
       align: "center",
     });
+
+    // Optional higher-level signatory (Regional Director), configurable.
+    if (dtrFormSettings.showRegionalDirector && dtrFormSettings.regionalDirectorName) {
+      const rdY = supervisorY + 11;
+      doc.text("_______________________________", centerX, rdY, { align: "center" });
+      doc.setFont("Times", "bold");
+      doc.setFontSize(7);
+      doc.text(reformatName(dtrFormSettings.regionalDirectorName) || "", centerX, rdY, { align: "center" });
+      doc.setFont("Times", "normal");
+      doc.setFontSize(6.5);
+      doc.text(dtrFormSettings.regionalDirectorTitle || "Regional Director", centerX, rdY + 3, { align: "center" });
+    }
 
     doc.setFontSize(5.5);
     doc.text("EMBR3 DTR Management System", leftMargin, 295);

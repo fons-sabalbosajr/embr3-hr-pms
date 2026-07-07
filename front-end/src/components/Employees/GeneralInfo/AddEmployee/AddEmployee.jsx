@@ -321,6 +321,22 @@ const AddEmployee = ({ onClose, onEmpNoChange }) => {
           </Select>
         </Form.Item>
 
+        {/* Payroll identifiers (optional) */}
+        <Form.Item
+          name="tin"
+          label="TIN No."
+          normalize={(v) => (typeof v === "string" ? v.trim() : v)}
+        >
+          <Input placeholder="Tax Identification No. (optional)" allowClear />
+        </Form.Item>
+        <Form.Item
+          name="sss"
+          label="SSS No."
+          normalize={(v) => (typeof v === "string" ? v.trim() : v)}
+        >
+          <Input placeholder="SSS No. (optional)" allowClear />
+        </Form.Item>
+
         {/* Submit */}
         <Form.Item>
           <Button type="primary" htmlType="submit" block>

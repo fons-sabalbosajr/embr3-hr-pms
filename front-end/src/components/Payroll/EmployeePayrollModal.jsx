@@ -178,7 +178,15 @@ export default function EmployeePayrollModal({ open, onClose, employee }) {
       open={open}
       onCancel={onClose}
       width={1200}
-      title={`Payroll — ${employee?.name || ""}`}
+      style={{ top: 20 }}
+      classNames={{ body: "payroll-modal-body" }}
+      styles={{ body: { maxHeight: "calc(100vh - 180px)", overflowY: "auto", overflowX: "hidden", paddingRight: 4 } }}
+      title={
+        <Space size={8} align="center">
+          <CalculatorOutlined />
+          <span style={{ fontWeight: 600 }}>Payroll — {employee?.name || ""}</span>
+        </Space>
+      }
       footer={[
         <Button key="close" onClick={onClose}>
           Close

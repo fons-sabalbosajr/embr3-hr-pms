@@ -9,60 +9,83 @@ import { buildPayslipEmail, buildRequestAcknowledgmentEmail } from "../utils/ema
 
 export const createPayslipRequest = async (req, res) => {
   try {
-    const { employeeId, period, email } = req.body;
+    const { employeeId, email } = req.body;
 
-    if (!employeeId || !period || !email) {
-      return res.status(400).json({ success: false, message: "employeeId, period, and email are required" });
+    // Accept either a single `period` (back-compat) or a `periods` array so an
+    // employee can request multiple payslip months in one submission.
+    const rawPeriods = Array.isArray(req.body.periods)
+      ? req.body.periods
+      : req.body.period
+      ? [req.body.period]
+      : [];
+    // Normalize + de-duplicate the requested YYYY-MM periods.
+    const periods = [
+      ...new Set(
+        rawPeriods
+          .map((p) => (typeof p === "string" ? p.trim() : ""))
+          .filter((p) => /^\d{4}-\d{2}$/.test(p))
+      ),
+    ];
+
+    if (!employeeId || !periods.length || !email) {
+      return res.status(400).json({ success: false, message: "employeeId, period(s), and email are required" });
     }
 
-    // Idempotency: if there's already a request for the same employee and period, return the latest one
-    try {
-      // Prefer a pending request to continue the flow
+    // A shared batch id groups the months from this single submission so the
+    // admin panel can present them as one request.
+    const batchId = `PSB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    const created = [];
+    const reused = [];
+    let pendingBlocked = false;
+
+    for (const period of periods) {
+      // Idempotency: reuse an existing (non-rejected) request for this period.
       let existing = await PayslipRequest.findOne({ employeeId, period, status: 'pending' });
-      // If no pending request, reuse the latest non-rejected request for this period
       if (!existing) {
         existing = await PayslipRequest.findOne({ employeeId, period, status: { $ne: 'rejected' } }).sort({ createdAt: -1 });
       }
-      if (existing) return res.status(200).json({ success: true, data: existing, reused: true });
-    } catch (findErr) {
-      console.warn('Failed to check existing payslip request', { employeeId, period, err: findErr });
-    }
+      if (existing) {
+        reused.push(existing);
+        continue;
+      }
 
-    // 🔒 Rate limit: max 3 pending requests per employee+period group to prevent spam
-    try {
+      // 🔒 Rate limit: max 3 pending requests per employee+period to prevent spam
       const pendingCount = await PayslipRequest.countDocuments({ employeeId, period, status: 'pending' });
       if (pendingCount >= 3) {
-        return res.status(429).json({
-          success: false,
-          code: 'REQUEST_LIMIT_REACHED',
-          message: 'You already have 3 pending payslip requests for this period. Please wait for HR to verify before submitting another.',
-          pendingCount
-        });
+        pendingBlocked = true;
+        continue;
       }
-    } catch (countErr) {
-      console.warn('Failed to count pending payslip requests', { employeeId, err: countErr });
-      // Non-fatal: allow request to proceed
+
+      const doc = await PayslipRequest.create({ employeeId, period, email, batchId });
+      created.push(doc);
     }
 
-    const newRequest = await PayslipRequest.create({ employeeId, period, email });
+    // Nothing new could be created because every period hit the pending limit.
+    if (!created.length && !reused.length && pendingBlocked) {
+      return res.status(429).json({
+        success: false,
+        code: 'REQUEST_LIMIT_REACHED',
+        message: 'You already have pending payslip requests for the selected period(s). Please wait for HR to verify before submitting again.',
+      });
+    }
 
-    if (newRequest) {
-      const io = getSocketInstance();
-      if (io) {
-        // Emit document shape with a type field for client consumption
-        const payload = { ...newRequest.toObject(), type: "PayslipRequest" };
-        io.emit("newNotification", payload);
+    // Emit a realtime notification for each newly-created request.
+    const io = getSocketInstance();
+    if (io) {
+      for (const doc of created) {
+        io.emit("newNotification", { ...doc.toObject(), type: "PayslipRequest" });
       }
     }
 
-    // Send acknowledgment email (fire-and-forget, non-blocking, Gmail only)
+    // Single acknowledgment email listing all requested months (Gmail only).
     try {
       const isGmail = /^[^\s@]+@gmail\.com$/i.test(email);
-      if (isGmail) {
+      if (isGmail && created.length) {
         const html = buildRequestAcknowledgmentEmail({
           requestType: 'Payslip',
           employeeId,
-          period,
+          period: created.map((d) => d.period).join(', '),
         });
         sendRequestAcknowledgmentEmail({
           to: email,
@@ -74,7 +97,16 @@ export const createPayslipRequest = async (req, res) => {
       console.warn('[Payslip] Could not queue acknowledgment email:', ackErr?.message);
     }
 
-    res.status(201).json({ success: true, data: newRequest });
+    const all = [...created, ...reused];
+    return res.status(created.length ? 201 : 200).json({
+      success: true,
+      data: all,
+      batchId,
+      createdCount: created.length,
+      reusedCount: reused.length,
+      // Back-compat: some callers expect a single `data` object.
+      request: all[0] || null,
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: "Failed to create payslip request" });

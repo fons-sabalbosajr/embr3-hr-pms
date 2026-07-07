@@ -3,7 +3,14 @@
    ═══════════════════════════════════════════════════ */
 .pr-root {
   min-height: 100vh;
-  background: linear-gradient(150deg, #001529 0%, #003d6b 55%, #005080 100%);
+  /* EMB building photo behind a deep navy overlay — brand-consistent with the
+     landing page while keeping the portal clean, formal and readable. */
+  background:
+    linear-gradient(150deg, rgba(0, 21, 41, 0.94) 0%, rgba(0, 61, 107, 0.9) 55%, rgba(0, 80, 128, 0.88) 100%),
+    url('../../assets/bgemb.webp');
+  background-size: cover, cover;
+  background-position: center, center;
+  background-repeat: no-repeat, no-repeat;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -53,7 +60,7 @@
 }
 .pr-title {
   color: #001529 !important;
-  font-weight: 800 !important;
+  font-weight: 700 !important; /* corporate, not ultra-bold */
   margin: 0 0 2px !important;
 }
 .pr-sub {

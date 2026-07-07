@@ -14,7 +14,7 @@ dayjs.extend(timezone);
 const LOCAL_TZ = "Asia/Manila";
 
 const parseInLocalTz = (value) => {
-  if (!value) return dayjs.invalid();
+  if (!value) return dayjs(NaN); // invalid dayjs instance (dayjs.invalid() is not a valid API)
   if (value instanceof Date || typeof value === "number") return dayjs(value).tz(LOCAL_TZ);
   const s = String(value);
   const hasZone = /([zZ]|[+-]\d{2}:\d{2})$/.test(s);

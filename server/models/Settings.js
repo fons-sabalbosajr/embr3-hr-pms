@@ -154,6 +154,18 @@ const settingsSchema = new mongoose.Schema({
     },
     updatedAt: { type: Date },
   },
+
+  // ── Generated DTR form configuration ──
+  // The DTR form always shows the employee's immediate section supervisor. It
+  // may ALSO show a higher-level signatory (typically the Regional Director).
+  // These are configurable so the name/title are never hard-coded.
+  dtrForm: {
+    showRegionalDirector: { type: Boolean, default: false },
+    regionalDirectorName: { type: String, default: "" },
+    regionalDirectorTitle: { type: String, default: "Regional Director" },
+    // Label under the immediate supervisor signature line.
+    supervisorLabel: { type: String, default: "Section Incharge/Supervisor" },
+  },
 });
 
 // Method to get or create the settings document

@@ -10,6 +10,10 @@ const dtrResolutionSchema = new mongoose.Schema(
     breakIn: { type: String, default: "" },
     timeOut: { type: String, default: "" },
     workStatus: { type: String, default: "" },
+    // When true, HR intentionally left this day blank so the employee can write
+    // their time in by hand on the printed/generated DTR form. A blank day must
+    // NOT be auto-filled from biometrics or flagged as a missing/error day.
+    blank: { type: Boolean, default: false },
     source: { type: String, enum: ["biometric", "manual"], default: "manual" },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },

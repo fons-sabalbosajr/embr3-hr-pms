@@ -130,14 +130,34 @@ const PayslipRequest = () => {
       const rawEmpId = (values.employeeId || "").split("\u2014")[0].trim();
       const employeeId = rawEmpId || values.employeeId;
 
+      // Support one or many selected months → submit as a `periods` array.
+      const selectedMonths = Array.isArray(values.months)
+        ? values.months
+        : values.months
+        ? [values.months]
+        : [];
+      const periods = selectedMonths
+        .filter((m) => m && dayjs(m).isValid())
+        .map((m) => dayjs(m).format("YYYY-MM"));
+
+      if (!periods.length) {
+        swalWarning("Please select at least one payslip month.");
+        setSubmitting(false);
+        return;
+      }
+
       const response = await axiosInstance.post("/payslip-requests", {
         employeeId: employeeId,
-        period: values.month.format("YYYY-MM"),
+        periods,
         email: values.email,
       });
 
       if (response.data?.success) {
-        swalSuccess("Payslip request submitted! A confirmation email has been sent to your inbox.");
+        const count = response.data?.createdCount ?? periods.length;
+        swalSuccess(
+          `Payslip request submitted for ${count} month${count !== 1 ? "s" : ""}! ` +
+            "A confirmation email has been sent to your inbox."
+        );
         form.resetFields();
       } else {
         // Handle limit reached or general failure
@@ -238,7 +258,8 @@ const PayslipRequest = () => {
             Payslip Request
           </Title>
           <Text>
-            Please fill out the form below to securely request your payslip.
+            Fill out the form below to securely request your payslip. You may
+            select one or more months in a single request.
           </Text>
 
           <Form
@@ -267,18 +288,19 @@ const PayslipRequest = () => {
             </Form.Item>
 
             <Form.Item
-              label="Payslip Month"
-              name="month"
-              rules={[{ required: true, message: "Please select a month" }]}
+              label="Payslip Month(s)"
+              name="months"
+              rules={[{ required: true, message: "Please select at least one month" }]}
               className="responsive-month-picker-item"
+              tooltip="You can request more than one month in a single submission."
             >
               <DatePicker
                 picker="month"
+                multiple
+                maxTagCount="responsive"
                 style={{ width: "100%" }}
                 allowClear
-                placeholder="Select payslip month"
-                // getPopupContainer={(trigger) => trigger.parentNode}
-                // popupClassName="mobile-friendly-month-picker"
+                placeholder="Select one or more payslip months"
                 placement="bottomLeft"
                 inputReadOnly
               />

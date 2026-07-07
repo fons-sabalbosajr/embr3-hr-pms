@@ -36,6 +36,10 @@ const employeeSchema = new mongoose.Schema(
     sectionOrUnit: { type: String },
     emails: { type: [String], default: [] },
     acNo: { type: String },
+    // Payroll identifiers (shown in the Payroll worksheet "Payroll IDs" column).
+    // Optional — blank is allowed for employees without an encoded TIN/SSS.
+    tin: { type: String, trim: true, default: "" }, // Tax Identification Number
+    sss: { type: String, trim: true, default: "" }, // SSS Number
     // Employment status
     isResigned: { type: Boolean, default: false, index: true },
     resignedAt: { type: Date },

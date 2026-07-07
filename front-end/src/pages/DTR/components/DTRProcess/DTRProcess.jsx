@@ -45,6 +45,11 @@ import {
 } from "../../../../../utils/generateDTRpdf";
 import { resolveTimePunches } from "../../../../../utils/resolveTimePunches";
 import { mapTimeRecordsToDtrFields } from "../../../../../utils/mapTimeRecords";
+import {
+  isFlashFillDone,
+  markFlashFillDone,
+  clearFlashFillDone,
+} from "../../../../../utils/flashFillCache";
 import "./dtr.css";
 import dayjs from "dayjs";
 import isSameOrBefore from "dayjs/plugin/isSameOrBefore";
@@ -75,7 +80,7 @@ dayjs.extend(timezone);
 const LOCAL_TZ = "Asia/Manila";
 
 const parseInLocalTz = (value) => {
-  if (!value) return dayjs.invalid();
+  if (!value) return dayjs(NaN); // invalid dayjs instance (dayjs.invalid() is not a valid API)
   if (dayjs.isDayjs && dayjs.isDayjs(value)) return value.tz(LOCAL_TZ);
   if (value instanceof Date || typeof value === "number")
     return dayjs(value).tz(LOCAL_TZ);
@@ -1065,6 +1070,16 @@ const DTRProcess = ({ currentUser }) => {
           if (!data || !Object.keys(data).length) continue;
           if (!logsByEmpDay[eid]) logsByEmpDay[eid] = {};
           for (const [dateKey, r] of Object.entries(data)) {
+            // Intentional blank override: force the whole day empty so it prints
+            // blank on the generated/batch DTR form (overriding any biometric).
+            if (r.blank) {
+              logsByEmpDay[eid][dateKey] = {
+                "Time In": [], "Break Out": [], "Break In": [],
+                "Time Out": [], "OT In": [], "OT Out": [],
+                __blank: true,
+              };
+              continue;
+            }
             if (!logsByEmpDay[eid][dateKey]) {
               logsByEmpDay[eid][dateKey] = {
                 "Time In": [], "Break Out": [], "Break In": [],
@@ -2337,6 +2352,10 @@ const DTRProcess = ({ currentUser }) => {
   );
 
   const openFillSetup = () => {
+    // Opening the manual Flash Fill tool is an explicit "refresh/re-run" action,
+    // so clear any cached "already filled" marker for this record/cut-off.
+    const ctx = buildFlashFillCtx();
+    if (ctx) clearFlashFillDone(ctx);
     setFillDivisionFilter(null);
     setFillSectionFilter(null);
     setFillEmpTypeFilter(null);
@@ -2360,6 +2379,23 @@ const DTRProcess = ({ currentUser }) => {
     }
     return { regular, cos, total: regular + cos };
   }, [employees, fillWorkDates, getEmployeeMissingCount]);
+
+  // Cache context for Flash Fill — scoped by record + cut-off range so a marker
+  // can never be re-used across a different record, date range or cut-off.
+  const buildFlashFillCtx = useCallback(() => {
+    if (!selectedRecord?._id) return null;
+    const start = selectedRecord?.DTR_Cut_Off?.start
+      ? dayjs(selectedRecord.DTR_Cut_Off.start).isValid()
+        ? dayjs(selectedRecord.DTR_Cut_Off.start).format("YYYY-MM-DD")
+        : ""
+      : "";
+    const end = selectedRecord?.DTR_Cut_Off?.end
+      ? dayjs(selectedRecord.DTR_Cut_Off.end).isValid()
+        ? dayjs(selectedRecord.DTR_Cut_Off.end).format("YYYY-MM-DD")
+        : ""
+      : "";
+    return { recordId: String(selectedRecord._id), start, end };
+  }, [selectedRecord]);
 
   const runAutoFill = async (empTypeFilter) => {
     if (!selectedRecord || autoFillRunning) return;
@@ -2477,18 +2513,30 @@ const DTRProcess = ({ currentUser }) => {
     setAutoFillPending(false);
     setAutoFillModalVisible(false);
 
+    // Remember that this record/cut-off has been Flash-Filled so the automatic
+    // chooser does not pop up again on re-selection.
+    const ctx = buildFlashFillCtx();
+    if (ctx) markFlashFillDone(ctx, { filled: totalFilled, processed: total });
+
     // Batch summary
     swalInfo(
       `Auto Fill completed.\n\nEmployees processed: ${total}\nFilled from biometrics: ${totalFilled}\nSkipped (already complete or no biometric data): ${totalSkipped}`
     );
   };
 
-  // Show auto-fill chooser modal when logs are loaded and fillWorkDates are available
+  // Show auto-fill chooser modal when logs are loaded and fillWorkDates are available.
+  // Skip the automatic popup if this record/cut-off was already Flash-Filled
+  // (cached) — HR can still re-run manually via the toolbar Auto-fill button.
   useEffect(() => {
     if (autoFillPending && !dtrLogsLoading && !autoFillRunning && fillWorkDates.length > 0 && employees.length > 0) {
+      const ctx = buildFlashFillCtx();
+      if (ctx && isFlashFillDone(ctx)) {
+        setAutoFillPending(false);
+        return;
+      }
       setAutoFillModalVisible(true);
     }
-  }, [autoFillPending, dtrLogsLoading, autoFillRunning, fillWorkDates, employees]);
+  }, [autoFillPending, dtrLogsLoading, autoFillRunning, fillWorkDates, employees, buildFlashFillCtx]);
 
   const startFill = async () => {
     if (!selectedRecord) return;
@@ -2593,7 +2641,11 @@ const DTRProcess = ({ currentUser }) => {
     });
 
     setFillRunning(false);
+    // A completed manual Flash Fill also satisfies the cache so the automatic
+    // chooser won't re-prompt for this record/cut-off.
     if (!fillCancelRef.current) {
+      const ctx = buildFlashFillCtx();
+      if (ctx) markFlashFillDone(ctx, { filled: totalFilled, manual: true });
       swalSuccess(
         `Done! Filled time records for ${totalFilled} employee${totalFilled !== 1 ? "s" : ""}.` +
           (totalSkipped > 0 ? ` ${totalSkipped} skipped.` : "")

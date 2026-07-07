@@ -217,6 +217,14 @@ const EditEmployee = ({ employee, onClose, onUpdated }) => {
         <Input />
       </Form.Item>
 
+      {/* Payroll identifiers (optional) */}
+      <Form.Item name="tin" label="TIN No." normalize={(v) => (typeof v === "string" ? v.trim() : v)}>
+        <Input placeholder="Tax Identification No. (optional)" allowClear />
+      </Form.Item>
+      <Form.Item name="sss" label="SSS No." normalize={(v) => (typeof v === "string" ? v.trim() : v)}>
+        <Input placeholder="SSS No. (optional)" allowClear />
+      </Form.Item>
+
       {/* Section/Unit Dropdown (single select with "Add new") */}
       <Form.Item name="sectionOrUnit" label="Section/Unit">
         <Select

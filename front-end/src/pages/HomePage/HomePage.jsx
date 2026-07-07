@@ -15,6 +15,7 @@ import {
   Skeleton,
   Collapse,
   Avatar,
+  Space,
 } from "antd";
 import {
   swalSuccess,
@@ -40,6 +41,9 @@ import {
   LockOutlined,
   PlusOutlined,
   CalculatorOutlined,
+  ControlOutlined,
+  FileTextOutlined,
+  CalendarOutlined,
 } from "@ant-design/icons";
 
 import { useNavigate, Routes, Route } from "react-router-dom";
@@ -342,6 +346,7 @@ const HomePage = () => {
             read: !!d.read,
             hidden: !!d.hidden,
             period: d.period,
+            batchId: d.batchId || null,
             title: `Payslip Request - ${d.employeeId}`,
           };
         } else if (type === "DTRRequest" || (d.startDate && d.endDate)) {
@@ -515,6 +520,7 @@ const HomePage = () => {
           read: !!d.read,
           hidden: !!d.hidden,
           period: d.period,
+          batchId: d.batchId || null, // groups multi-month requests
           title: `Payslip Request - ${d.employeeId}`,
         }));
         const dtr = dtrRaw.map((d) => ({
@@ -681,11 +687,13 @@ const HomePage = () => {
         label: "Payroll",
         permissions: ["canViewPayroll"],
       },
+      // ── Settings group (self-service + payroll/timekeeping configuration) ──
+      // The parent has no explicit permission; it is shown automatically when at
+      // least one child the user is permitted to access survives filtering.
       {
         key: "settings",
         icon: <SettingOutlined />,
-        label: "Administration",
-        permissions: ["canAccessSettings"],
+        label: "Settings",
         children: [
           {
             key: "/settings/account",
@@ -702,11 +710,6 @@ const HomePage = () => {
             label: "Timekeeping & Payroll",
             permissions: ["canAccessSettings"],
           },
-          {
-            key: "/settings/access",
-            label: "User Accounts",
-            permissions: ["canManageUsers"],
-          },
           // {
           //   key: "/settings/record-config",
           //   label: "Record Configuration Settings",
@@ -717,11 +720,14 @@ const HomePage = () => {
             label: "Backup",
             permissions: ["canPerformBackup"],
           },
-          {
-            key: "/notifications",
-            label: "Notifications",
-            permissions: ["canManageNotifications"],
-          },
+        ],
+      },
+      // ── Administrator group (notices, developer tools, accounts & access) ──
+      {
+        key: "administrator",
+        icon: <ControlOutlined />,
+        label: "Administrator",
+        children: [
           {
             key: "/settings/announcements",
             label: "Announcements",
@@ -732,6 +738,21 @@ const HomePage = () => {
             label: "Developer Settings",
             className: "developer-menu-item", // 👈 custom class
             permissions: ["canAccessDeveloper"],
+          },
+          {
+            key: "/settings/access",
+            label: "User Accounts",
+            permissions: ["canManageUsers"],
+          },
+          {
+            key: "/settings/manage-access",
+            label: "Manage Access",
+            permissions: ["canManageUsers"],
+          },
+          {
+            key: "/notifications",
+            label: "Notifications",
+            permissions: ["canManageNotifications"],
           },
         ],
       },
@@ -1182,42 +1203,98 @@ const HomePage = () => {
             return tb - ta;
           });
 
-          return merged.map((n) => (
-            <div
-              key={n.id}
-              style={{
-                padding: "8px 12px",
-                borderBottom: "1px solid var(--app-border-color, #f0f0f0)",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                opacity: n.read ? 0.6 : 1,
-              }}
-            >
-              <div>
-                <Text strong>
-                  {n.title ||
-                    `Notification${n.employeeId ? " - " + n.employeeId : ""}`}
-                </Text>
-                <br />
-                <Text type="secondary" style={{ fontSize: "12px" }}>
-                  {n.createdAt ? new Date(n.createdAt).toLocaleString() : ""}
-                </Text>
+          // Group multi-month payslip requests (same batchId) into one card so
+          // the admin sees all requested months together instead of N rows.
+          const grouped = [];
+          const batchIndex = new Map();
+          for (const n of merged) {
+            if (n.type === "PayslipRequest" && n.batchId) {
+              if (batchIndex.has(n.batchId)) {
+                const g = grouped[batchIndex.get(n.batchId)];
+                if (n.period) g.periods.push(n.period);
+                if (!n.read) g.read = false;
+                continue;
+              }
+              batchIndex.set(n.batchId, grouped.length);
+              grouped.push({ ...n, periods: n.period ? [n.period] : [] });
+            } else {
+              grouped.push({ ...n, periods: n.period ? [n.period] : [] });
+            }
+          }
+
+          const fmtMonth = (p) => {
+            const d = dayjs(`${p}-01`);
+            return d.isValid() ? d.format("MMM YYYY") : p;
+          };
+
+          return grouped.map((n) => {
+            const isPayslip = n.type === "PayslipRequest";
+            const isDtr = n.type === "DTRRequest";
+            const typeIcon = isPayslip ? (
+              <FileTextOutlined style={{ color: "#1677ff" }} />
+            ) : isDtr ? (
+              <FieldTimeOutlined style={{ color: "#52c41a" }} />
+            ) : (
+              <BellOutlined style={{ color: "#8c8c8c" }} />
+            );
+            const typeLabel = isPayslip ? "Payslip" : isDtr ? "DTR" : "Notice";
+            const uniquePeriods = [...new Set(n.periods || [])].sort();
+            return (
+              <div
+                key={n.id}
+                style={{
+                  padding: "10px 12px",
+                  borderBottom: "1px solid var(--app-border-color, #f0f0f0)",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: 8,
+                  opacity: n.read ? 0.6 : 1,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <Space size={6} align="center" style={{ marginBottom: 2 }}>
+                    {typeIcon}
+                    <Text strong style={{ fontSize: 13 }}>
+                      {n.employeeId || n.title || "Notification"}
+                    </Text>
+                    <Tag color={isPayslip ? "blue" : isDtr ? "green" : "default"} style={{ fontSize: 10, marginInlineEnd: 0 }}>
+                      {typeLabel}
+                    </Tag>
+                    {!n.read && <Tag color="volcano" style={{ fontSize: 10, marginInlineEnd: 0 }}>New</Tag>}
+                  </Space>
+                  {uniquePeriods.length > 0 && (
+                    <div style={{ margin: "2px 0", display: "flex", flexWrap: "wrap", gap: 4 }}>
+                      <CalendarOutlined style={{ fontSize: 11, color: "#8c8c8c" }} />
+                      {uniquePeriods.map((p) => (
+                        <Tag key={p} style={{ fontSize: 10, marginInlineEnd: 0 }}>{fmtMonth(p)}</Tag>
+                      ))}
+                    </div>
+                  )}
+                  {isDtr && n.body && (
+                    <Text type="secondary" style={{ fontSize: 11 }}>{n.body}</Text>
+                  )}
+                  <div>
+                    <Text type="secondary" style={{ fontSize: 11 }}>
+                      {n.createdAt ? new Date(n.createdAt).toLocaleString() : ""}
+                    </Text>
+                  </div>
+                </div>
+                {!(isDemoActive && isDemoUser) && (
+                  <Button
+                    size="small"
+                    type="link"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openNotificationModal(n);
+                    }}
+                  >
+                    View
+                  </Button>
+                )}
               </div>
-              {!(isDemoActive && isDemoUser) && (
-                <Button
-                  size="small"
-                  type="link"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openNotificationModal(n);
-                  }}
-                >
-                  View
-                </Button>
-              )}
-            </div>
-          ));
+            );
+          });
         })()
       )}
       <div
@@ -2383,6 +2460,14 @@ const HomePage = () => {
                   element={
                     <ProtectedRoute requiredPermissions={["canManageUsers"]}>
                       <UserAccess />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/manage-access"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canManageUsers"]}>
+                      <UserAccess variant="access" />
                     </ProtectedRoute>
                   }
                 />

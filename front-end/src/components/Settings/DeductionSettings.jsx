@@ -14,8 +14,12 @@ import {
   Tag,
   Divider,
   Switch,
+  Tabs,
+  DatePicker,
 } from "antd";
 import { PlusOutlined, EditOutlined, DeleteOutlined } from "@ant-design/icons";
+import dayjs from "dayjs";
+import EmployeeDeductionsPanel from "./EmployeeDeductionsPanel.jsx";
 import axiosInstance from "../../api/axiosInstance.js";
 import { swalSuccess, swalError, swalWarning, swalConfirm } from "../../utils/swalHelper";
 import useDemoMode from "../../hooks/useDemoMode";
@@ -43,15 +47,29 @@ const DeductionSettings = () => {
     fetchDeductionTypes();
   }, []);
 
-  const handleAdd = () => {
+  // Split the catalog into payroll deductions/incentives and leave/credit types.
+  const deductionsList = useMemo(
+    () => deductionTypes.filter((d) => d.type !== "leaveCredit"),
+    [deductionTypes],
+  );
+  const leaveList = useMemo(
+    () => deductionTypes.filter((d) => d.type === "leaveCredit"),
+    [deductionTypes],
+  );
+
+  const handleAdd = (presetType = "deduction") => {
     setEditingDeduction(null);
     form.resetFields();
+    form.setFieldsValue({ type: presetType });
     setIsModalOpen(true);
   };
 
   const handleEdit = (record) => {
     setEditingDeduction(record);
-    form.setFieldsValue(record);
+    form.setFieldsValue({
+      ...record,
+      effectiveDate: record.effectiveDate ? dayjs(record.effectiveDate) : null,
+    });
     setIsModalOpen(true);
   };
 
@@ -66,20 +84,30 @@ const DeductionSettings = () => {
   };
 
   const handleOk = async () => {
+    let values;
     try {
-      const values = await form.validateFields();
+      values = await form.validateFields();
+    } catch {
+      swalError("Please check the form fields.");
+      return;
+    }
+    // Normalize the effectivity date to an ISO string for the API.
+    const payload = {
+      ...values,
+      effectiveDate:
+        values.effectiveDate && dayjs(values.effectiveDate).isValid()
+          ? dayjs(values.effectiveDate).toISOString()
+          : undefined,
+    };
+    const isLeave = values.type === "leaveCredit";
+    const label = isLeave ? "Leave / credit type" : "Deduction type";
+    try {
       if (editingDeduction) {
-        // Update existing deduction
-        await axiosInstance.put(
-          `/deduction-types/${editingDeduction._id}`,
-          values,
-        );
-        swalSuccess("Deduction type updated successfully");
+        await axiosInstance.put(`/deduction-types/${editingDeduction._id}`, payload);
+        swalSuccess(`${label} updated successfully`);
       } else {
-        // Create new deduction
-        const { data } = await axiosInstance.post("/deduction-types", values);
-        swalSuccess("Deduction type added successfully");
-        // Track as newly added for this session (allow delete even in demo)
+        const { data } = await axiosInstance.post("/deduction-types", payload);
+        swalSuccess(`${label} added successfully`);
         if (data && (data._id || data.id)) {
           setNewlyAddedIds(
             (prev) => new Set([...Array.from(prev), data._id || data.id]),
@@ -90,7 +118,8 @@ const DeductionSettings = () => {
       setIsModalOpen(false);
       form.resetFields();
     } catch (error) {
-      swalError("Please check the form fields.");
+      // Surface the backend validation message (e.g. negative percentage).
+      swalError(error?.response?.data?.message || "Failed to save. Please check the form fields.");
     }
   };
 
@@ -225,6 +254,86 @@ const DeductionSettings = () => {
     },
   ];
 
+  // Columns for the Leave & Credit Types table.
+  const leaveColumns = [
+    {
+      title: "Name",
+      dataIndex: "name",
+      key: "name",
+      render: (text) => <span style={{ fontSize: 12, fontWeight: 500 }}>{text}</span>,
+    },
+    {
+      title: "Default Credit",
+      dataIndex: "creditDays",
+      key: "creditDays",
+      render: (v, r) => (
+        <span style={{ fontSize: 12 }}>
+          {Number(v || 0)} {r.unit || "days"}
+        </span>
+      ),
+    },
+    {
+      title: "Applies To",
+      dataIndex: "applicableTo",
+      key: "applicableTo",
+      render: (val) => <span style={{ fontSize: 11 }}>{val || "Both"}</span>,
+    },
+    {
+      title: "Status",
+      key: "status",
+      render: (_, record) =>
+        record.enabled === false ? (
+          <Tag color="default" style={{ fontSize: 10 }}>Inactive</Tag>
+        ) : (
+          <Tag color="green" style={{ fontSize: 10 }}>Active</Tag>
+        ),
+    },
+    {
+      title: "Description",
+      dataIndex: "description",
+      key: "description",
+      render: (val) => <span style={{ fontSize: 11, color: "#aaa" }}>{val}</span>,
+    },
+    {
+      title: "Actions",
+      key: "actions",
+      render: (_, record) => (
+        <Space size={4} wrap>
+          <Button
+            size="small"
+            icon={<EditOutlined />}
+            onClick={() => handleEdit(record)}
+            disabled={readOnly && isDemoActive && isDemoUser}
+          >
+            Edit
+          </Button>
+          <Button
+            size="small"
+            icon={<DeleteOutlined />}
+            danger
+            disabled={!canDelete(record)}
+            onClick={async () => {
+              const result = await swalConfirm({
+                title: "Delete this leave / credit type?",
+                text: "This action cannot be undone.",
+                confirmText: "Yes",
+                cancelText: "No",
+                dangerMode: true,
+              });
+              if (result.isConfirmed) handleDelete(record._id);
+            }}
+          >
+            Delete
+          </Button>
+        </Space>
+      ),
+    },
+  ];
+
+  const demoTag = isDemoActive && isDemoUser && (
+    <Tag color="gold" style={{ fontSize: 11 }}>Demo Mode: edits restricted</Tag>
+  );
+
   return (
     <Card
       title={
@@ -233,51 +342,101 @@ const DeductionSettings = () => {
             level={4}
             style={{ margin: 0, fontSize: 18, fontWeight: 600 }}
           >
-            Payroll Deductions & Incentives
+            Deductions & Credit Settings
           </Typography.Title>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            Configure standardized deduction and incentive types used in payslip
-            calculations.
+            Configure payroll deductions/incentives and leave &amp; wellness credit types.
           </Typography.Text>
         </Space>
       }
-      extra={
-        <Button
-          type="primary"
-          size="small"
-          icon={<PlusOutlined />}
-          onClick={handleAdd}
-          disabled={readOnly && isDemoActive && isDemoUser}
-        >
-          New Type
-        </Button>
-      }
     >
-      <div className="corp-toolbar">
-        <Tag color="blue" style={{ fontSize: 11 }}>
-          Total: {deductionTypes.length}
-        </Tag>
-        {isDemoActive && isDemoUser && (
-          <Tag color="gold" style={{ fontSize: 11 }}>
-            Demo Mode: edits restricted
-          </Tag>
-        )}
-      </div>
-      <Table
-        columns={columns}
-        dataSource={deductionTypes}
-        rowKey="_id"
-        size="small"
-        className="compact-table"
-        pagination={{
-          pageSize: 10,
-          showSizeChanger: true,
-          pageSizeOptions: [5, 10, 20, 50],
-        }}
+      <Tabs
+        defaultActiveKey="deductions"
+        items={[
+          {
+            key: "deductions",
+            label: "Deductions & Incentives",
+            children: (
+              <>
+                <div className="corp-toolbar" style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+                  <Space>
+                    <Tag color="blue" style={{ fontSize: 11 }}>Total: {deductionsList.length}</Tag>
+                    {demoTag}
+                  </Space>
+                  <Button
+                    type="primary"
+                    size="small"
+                    icon={<PlusOutlined />}
+                    onClick={() => handleAdd("deduction")}
+                    disabled={readOnly && isDemoActive && isDemoUser}
+                  >
+                    New Deduction
+                  </Button>
+                </div>
+                <Table
+                  columns={columns}
+                  dataSource={deductionsList}
+                  rowKey="_id"
+                  size="small"
+                  className="compact-table"
+                  scroll={{ x: "max-content" }}
+                  pagination={{ pageSize: 10, showSizeChanger: true, pageSizeOptions: [5, 10, 20, 50] }}
+                />
+              </>
+            ),
+          },
+          {
+            key: "leave",
+            label: "Leave & Credit Types",
+            children: (
+              <>
+                <div className="corp-toolbar" style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+                  <Space>
+                    <Tag color="blue" style={{ fontSize: 11 }}>Total: {leaveList.length}</Tag>
+                    {demoTag}
+                  </Space>
+                  <Button
+                    type="primary"
+                    size="small"
+                    icon={<PlusOutlined />}
+                    onClick={() => handleAdd("leaveCredit")}
+                    disabled={readOnly && isDemoActive && isDemoUser}
+                  >
+                    New Leave / Credit Type
+                  </Button>
+                </div>
+                <Table
+                  columns={leaveColumns}
+                  dataSource={leaveList}
+                  rowKey="_id"
+                  size="small"
+                  className="compact-table"
+                  scroll={{ x: "max-content" }}
+                  locale={{ emptyText: "No leave / wellness credit types configured yet." }}
+                  pagination={{ pageSize: 10, showSizeChanger: true, pageSizeOptions: [5, 10, 20, 50] }}
+                />
+              </>
+            ),
+          },
+          {
+            key: "cos",
+            label: "COS Employee Deductions",
+            children: <EmployeeDeductionsPanel employeeType="Contract of Service" />,
+          },
+          {
+            key: "regular",
+            label: "Regular Employee Deductions",
+            children: <EmployeeDeductionsPanel employeeType="Regular" />,
+          },
+        ]}
       />
 
       <Modal
-        title={editingDeduction ? "Edit Deduction Type" : "Add Deduction Type"}
+        title={
+          editingDeduction
+            ? "Edit Type"
+            : "Add Type"
+        }
         open={isModalOpen}
         onOk={handleOk}
         onCancel={handleCancel}
@@ -306,8 +465,44 @@ const DeductionSettings = () => {
             >
               <Option value="deduction">Deduction</Option>
               <Option value="incentive">Incentive</Option>
+              <Option value="leaveCredit">Leave / Wellness Credit</Option>
             </Select>
           </Form.Item>
+
+          {/* Leave / credit types capture default days instead of an amount. */}
+          <Form.Item noStyle shouldUpdate={(p, c) => p.type !== c.type}>
+            {({ getFieldValue }) =>
+              getFieldValue("type") === "leaveCredit" ? (
+                <Space size={12} style={{ display: "flex", flexWrap: "wrap" }}>
+                  <Form.Item
+                    name="creditDays"
+                    label="Default credit (days)"
+                    initialValue={0}
+                    rules={[{ required: true, message: "Enter the default number of days" }]}
+                    style={{ minWidth: 160, flex: 1 }}
+                  >
+                    <InputNumber
+                      style={{ width: "100%" }}
+                      min={0}
+                      step={0.5}
+                      addonAfter="days"
+                      size="small"
+                      disabled={readOnly && isDemoActive && isDemoUser}
+                    />
+                  </Form.Item>
+                  <Form.Item name="effectiveDate" label="Effective date (optional)" style={{ minWidth: 160, flex: 1 }}>
+                    <DatePicker style={{ width: "100%" }} size="small" disabled={readOnly && isDemoActive && isDemoUser} />
+                  </Form.Item>
+                </Space>
+              ) : null
+            }
+          </Form.Item>
+
+          {/* Payroll deduction/incentive fields (hidden for leave credits). */}
+          <Form.Item noStyle shouldUpdate={(p, c) => p.type !== c.type}>
+            {({ getFieldValue }) =>
+              getFieldValue("type") === "leaveCredit" ? null : (
+                <>
           <Form.Item
             name="calculationType"
             label="Calculation Type"
@@ -428,6 +623,34 @@ const DeductionSettings = () => {
               <Switch disabled={readOnly && isDemoActive && isDemoUser} checkedChildren="Yes" unCheckedChildren="No" />
             </Form.Item>
           </Space>
+                </>
+              )
+            }
+          </Form.Item>
+
+          {/* Leave / credit: applies-to + active toggle. */}
+          <Form.Item noStyle shouldUpdate={(p, c) => p.type !== c.type}>
+            {({ getFieldValue }) =>
+              getFieldValue("type") === "leaveCredit" ? (
+                <Space size={24} style={{ display: "flex", flexWrap: "wrap", marginBottom: 12 }}>
+                  <Form.Item name="applicableTo" label="Applies To" initialValue="Both" style={{ minWidth: 180 }}>
+                    <Select
+                      disabled={readOnly && isDemoActive && isDemoUser}
+                      options={[
+                        { label: "All employees", value: "Both" },
+                        { label: "Regular only", value: "Regular" },
+                        { label: "Contract of Service only", value: "Contract of Service" },
+                      ]}
+                    />
+                  </Form.Item>
+                  <Form.Item name="enabled" label="Active" valuePropName="checked" initialValue={true} style={{ marginBottom: 0 }}>
+                    <Switch disabled={readOnly && isDemoActive && isDemoUser} checkedChildren="On" unCheckedChildren="Off" />
+                  </Form.Item>
+                </Space>
+              ) : null
+            }
+          </Form.Item>
+
           <Form.Item
             name="description"
             label="Description"

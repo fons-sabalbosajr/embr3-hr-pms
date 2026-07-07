@@ -15,6 +15,10 @@ import {
   Popconfirm,
   Tooltip,
   Segmented,
+  Modal,
+  Form,
+  Input,
+  InputNumber,
 } from "antd";
 import {
   CalculatorOutlined,
@@ -23,8 +27,7 @@ import {
   EyeOutlined,
   ReloadOutlined,
   WarningOutlined,
-  StopOutlined,
-  ClockCircleOutlined,
+  PlusOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 
@@ -61,7 +64,7 @@ const toAcronym = (str) => {
 
 export default function PayrollPage({ embedded = false }) {
   const { message } = useNotify();
-  const { hasPermission } = useAuth();
+  const { hasPermission, user } = useAuth();
   const canProcess = hasPermission ? hasPermission(["canProcessDTR"]) : false;
 
   const [cutoffs, setCutoffs] = useState([]);
@@ -84,6 +87,43 @@ export default function PayrollPage({ embedded = false }) {
 
   const [detailRow, setDetailRow] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
+
+  // Custom payroll/deduction/adjustment columns (UI + data structure only; the
+  // computation for these is intentionally NOT wired into net pay yet).
+  const [customCols, setCustomCols] = useState([]); // { key, title, type }
+  const [customVals, setCustomVals] = useState({}); // { [employeeId]: { [colKey]: amount } }
+  const [colModalOpen, setColModalOpen] = useState(false);
+  const [colForm] = Form.useForm();
+
+  const addCustomColumn = async () => {
+    let v;
+    try {
+      v = await colForm.validateFields();
+    } catch {
+      return;
+    }
+    const key = `custom_${Date.now()}`;
+    setCustomCols((prev) => [...prev, { key, title: v.title.trim(), type: v.type }]);
+    setColModalOpen(false);
+    colForm.resetFields();
+  };
+
+  const removeCustomColumn = (key) => {
+    setCustomCols((prev) => prev.filter((c) => c.key !== key));
+    setCustomVals((prev) => {
+      const next = { ...prev };
+      for (const empId of Object.keys(next)) {
+        if (next[empId]) delete next[empId][key];
+      }
+      return next;
+    });
+  };
+
+  // Sum this employee's configured SSS deduction(s) from the computed row.
+  const sssOf = (r) =>
+    (r.deductions || [])
+      .filter((d) => /sss/i.test(`${d.category || ""} ${d.name || ""}`))
+      .reduce((s, d) => s + (d.appliedAmount || 0), 0);
 
   useEffect(() => {
     (async () => {
@@ -213,7 +253,10 @@ export default function PayrollPage({ embedded = false }) {
 
   const handleExport = () => {
     if (!rows.length) return;
-    exportPayrollToExcel(rows, meta);
+    exportPayrollToExcel(rows, meta, {
+      generatedBy: user?.name || user?.username,
+      office: divisionFilter || undefined,
+    });
     message.success("Payroll report exported.");
   };
 
@@ -224,38 +267,87 @@ export default function PayrollPage({ embedded = false }) {
 
   const disabledCount = rows.filter((r) => r.disabled).length;
 
+  // Dynamic custom columns (Premium / custom deduction / adjustment). Values are
+  // entered per employee and held in local state only for now.
+  const customColumns = customCols.map((col) => ({
+    title: (
+      <Tooltip title={`Remove "${col.title}"`}>
+        <span
+          style={{ cursor: canProcess ? "pointer" : "default" }}
+          onClick={() => canProcess && removeCustomColumn(col.key)}
+        >
+          {col.title}
+          <Text type="secondary" style={{ fontSize: 9, marginLeft: 4 }}>({col.type})</Text>
+        </span>
+      </Tooltip>
+    ),
+    key: col.key,
+    width: 120,
+    align: "right",
+    render: (_, r) =>
+      r.disabled ? (
+        <Text type="secondary">—</Text>
+      ) : (
+        <InputNumber
+          size="small"
+          style={{ width: "100%" }}
+          min={0}
+          controls={false}
+          value={customVals[r.employeeId]?.[col.key] ?? undefined}
+          placeholder="0.00"
+          formatter={(v) => (v === undefined || v === "" ? "" : `₱ ${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ","))}
+          parser={(v) => (v || "").replace(/₱\s?|,/g, "")}
+          onChange={(val) =>
+            setCustomVals((prev) => ({
+              ...prev,
+              [r.employeeId]: { ...(prev[r.employeeId] || {}), [col.key]: val },
+            }))
+          }
+        />
+      ),
+  }));
+
   const columns = [
     {
-      title: "Employee",
+      title: "Employee Name",
       key: "employee",
       fixed: "left",
-      width: 200,
+      width: 190,
       render: (_, r) => (
-        <div>
-          <Text strong style={{ fontSize: 12 }}>{r.name}</Text>
+        <div style={{ whiteSpace: "normal" }}>
+          <Text style={{ fontSize: 12 }}>{r.name}</Text>
           <br />
-          <Text type="secondary" style={{ fontSize: 11 }}>
-            {r.empNo || r.empId}
-          </Text>
+          <Text type="secondary" style={{ fontSize: 11 }}>{r.empNo || r.empId}</Text>
         </div>
       ),
     },
     {
-      title: "Office",
-      key: "office",
-      width: 110,
-      render: (_, r) => {
-        const sec = toAcronym(r.sectionOrUnit);
-        const div = toAcronym(r.division);
-        return (
-          <div style={{ fontSize: 11 }}>
-            {sec ? <Tooltip title={r.sectionOrUnit}><div>{sec}</div></Tooltip> : null}
-            {div ? <Tooltip title={r.division}><Text type="secondary" style={{ fontSize: 10 }}>{div}</Text></Tooltip> : null}
-          </div>
-        );
-      },
+      title: "Position / Designation",
+      key: "position",
+      width: 150,
+      render: (_, r) => (
+        <span style={{ fontSize: 11, whiteSpace: "normal", wordBreak: "break-word" }}>
+          {r.position || r.designation || "—"}
+        </span>
+      ),
     },
-    { title: "Type", dataIndex: "salaryType", key: "salaryType", width: 60, render: (v) => <span style={{ fontSize: 11 }}>{v || "—"}</span> },
+    {
+      title: "Type",
+      key: "type",
+      width: 90,
+      render: (_, r) => <Tag style={{ fontSize: 10 }}>{r.empType || r.salaryType || "—"}</Tag>,
+    },
+    {
+      title: "Payroll IDs",
+      key: "ids",
+      width: 150,
+      render: (_, r) => (
+        <div style={{ fontSize: 11, lineHeight: 1.5 }}>
+          <div><Text type="secondary">TIN</Text> {r.tin || "—"}</div>
+          <div><Text type="secondary">SSS</Text> {r.sss || "—"}</div>
+        </div>
+      ),
+    },
     {
       title: "Monthly Rate",
       dataIndex: "monthlyRate",
@@ -264,74 +356,85 @@ export default function PayrollPage({ embedded = false }) {
       align: "right",
       render: (v, r) => (r.disabled ? <Tag color="warning" style={{ fontSize: 10 }}>Not set</Tag> : <span style={{ fontSize: 12 }}>{peso(v)}</span>),
     },
-    { title: "Days", dataIndex: "numWorkingDays", key: "numWorkingDays", width: 48, align: "center", render: (v) => <span style={{ fontSize: 12 }}>{v}</span> },
-    { title: "Rendered", dataIndex: "totalRenderedMinutes", key: "rendered", width: 82, align: "right", render: (m) => <span style={{ fontSize: 12 }}>{minutesToHM(m)}</span> },
     {
-      title: "Deduction",
-      dataIndex: "totalDeductionMinutes",
-      key: "deduction",
-      width: 88,
+      title: "Cut-off Rate",
+      dataIndex: "grossCutOffPay",
+      key: "cutoffRate",
+      width: 110,
       align: "right",
-      render: (m) => (m > 0 ? <Text type="danger" style={{ fontSize: 12 }}>{minutesToHM(m)}</Text> : <span style={{ fontSize: 12 }}>{minutesToHM(m)}</span>),
+      render: (v, r) => (r.disabled ? "—" : <span style={{ fontSize: 12 }}>{peso(v)}</span>),
     },
     {
-      title: "Issues",
-      key: "issues",
-      width: 80,
-      align: "center",
-      render: (_, r) => {
-        const absent = r.absentDays || 0;
-        const late = Math.round((r.lateMinutes || 0));
-        if (!absent && !late) return <Text type="secondary" style={{ fontSize: 11 }}>None</Text>;
-        return (
-          <div className="issues-cell" style={{ fontSize: 11, lineHeight: 1.5 }}>
-            {absent > 0 && (
-              <Tooltip title="Absent days"><div><StopOutlined style={{ color: "#cf1322" }} /> {absent}</div></Tooltip>
-            )}
-            {late > 0 && (
-              <Tooltip title="Late (minutes)"><div><ClockCircleOutlined style={{ color: "#faad14" }} /> {late}m</div></Tooltip>
-            )}
-          </div>
-        );
-      },
-    },
-    {
-      title: "Pay",
-      key: "pay",
-      width: 118,
+      title: "Absents",
+      key: "absents",
+      width: 112,
       align: "right",
-      render: (_, r) => {
-        if (r.disabled) return <Text type="secondary" style={{ fontSize: 11 }}>—</Text>;
-        return (
-          <div className="pay-cell" style={{ fontSize: 11, lineHeight: 1.5 }}>
-            <Tooltip title="Gross cut-off pay">
-              <div><Text type="secondary">G</Text> {peso(r.grossCutoffSalary ?? r.earnedGross)}</div>
-            </Tooltip>
-            <Tooltip title="Net cut-off pay">
-              <div><Text style={{ color: "#3f8600" }}>N</Text> <Text strong style={{ color: "#3f8600" }}>{peso(r.netPay ?? r.netCutoffSalary)}</Text></div>
-            </Tooltip>
-          </div>
-        );
-      },
-    },
-    {
-      title: "Status",
-      key: "status",
-      width: 90,
       render: (_, r) =>
+        r.disabled ? "—" : (
+          <div style={{ fontSize: 11, lineHeight: 1.4 }}>
+            <div>{r.absentDays || 0} day{(r.absentDays || 0) === 1 ? "" : "s"}</div>
+            <Text type="danger">{peso(r.absenceDeduction || 0)}</Text>
+          </div>
+        ),
+    },
+    {
+      title: "Late",
+      key: "late",
+      width: 112,
+      align: "right",
+      render: (_, r) =>
+        r.disabled ? "—" : (
+          <div style={{ fontSize: 11, lineHeight: 1.4 }}>
+            <div>{Math.round(r.lateMinutes || 0)} mins</div>
+            <Text type="danger">{peso(r.lateUndertimeDeduction || 0)}</Text>
+          </div>
+        ),
+    },
+    ...customColumns,
+    {
+      title: "Total Rate for Period",
+      dataIndex: "totalRateForPeriod",
+      key: "totalRate",
+      width: 120,
+      align: "right",
+      render: (v, r) => (r.disabled ? "—" : <span style={{ fontSize: 12 }}>{peso(v ?? r.grossCutoffSalary)}</span>),
+    },
+    {
+      title: "Tax",
+      dataIndex: "taxAmount",
+      key: "tax",
+      width: 96,
+      align: "right",
+      render: (v, r) => (r.disabled ? "—" : <Text type="danger" style={{ fontSize: 12 }}>{peso(v || 0)}</Text>),
+    },
+    {
+      title: "SSS",
+      key: "sss",
+      width: 96,
+      align: "right",
+      render: (_, r) => (r.disabled ? "—" : <Text type="danger" style={{ fontSize: 12 }}>{peso(sssOf(r))}</Text>),
+    },
+    {
+      title: "Net Pay",
+      dataIndex: "netPay",
+      key: "net",
+      width: 116,
+      align: "right",
+      fixed: "right",
+      render: (v, r) =>
         r.disabled ? (
           <Tooltip title={r.reason}>
             <Tag icon={<WarningOutlined />} color="error" style={{ fontSize: 10 }}>No rate</Tag>
           </Tooltip>
         ) : (
-          <Tag color="success" style={{ fontSize: 10 }}>Ready</Tag>
+          <Text strong style={{ color: "#3f8600", fontSize: 12 }}>{peso(v ?? r.netCutoffSalary)}</Text>
         ),
     },
     {
       title: "",
       key: "action",
       fixed: "right",
-      width: 42,
+      width: 44,
       render: (_, r) => (
         <Tooltip title="View breakdown">
           <Button size="small" icon={<EyeOutlined />} onClick={() => openDetail(r)} />
@@ -342,22 +445,34 @@ export default function PayrollPage({ embedded = false }) {
 
   const summary = () => {
     if (!rows.length) return null;
-    const totNet = rows.reduce((s, r) => s + (r.netPay ?? r.netCutoffSalary ?? 0), 0);
-    const totDed = rows.reduce((s, r) => s + (r.totalDeductionMinutes || 0), 0);
+    const active = rows.filter((r) => !r.disabled);
+    const sum = (fn) => active.reduce((s, r) => s + (fn(r) || 0), 0);
+    const totTotalRate = sum((r) => r.totalRateForPeriod ?? r.grossCutoffSalary);
+    const totTax = sum((r) => r.taxAmount);
+    const totSss = sum((r) => sssOf(r));
+    const totNet = sum((r) => r.netPay ?? r.netCutoffSalary);
+    // Columns before "Total Rate for Period": 8 fixed + N custom.
+    const leadSpan = 8 + customCols.length;
+    let idx = 0;
     return (
       <Table.Summary fixed>
         <Table.Summary.Row>
-          <Table.Summary.Cell index={0} colSpan={6}>
-            <Text strong style={{ fontSize: 12 }}>Totals ({rows.length} employees)</Text>
+          <Table.Summary.Cell index={idx++} colSpan={leadSpan}>
+            <Text strong style={{ fontSize: 12 }}>Totals ({active.length} employees)</Text>
           </Table.Summary.Cell>
-          <Table.Summary.Cell index={6} align="right">
-            <Text strong type="danger" style={{ fontSize: 12 }}>{minutesToHM(totDed)}</Text>
+          <Table.Summary.Cell index={idx++} align="right">
+            <Text strong style={{ fontSize: 12 }}>{peso(totTotalRate)}</Text>
           </Table.Summary.Cell>
-          <Table.Summary.Cell index={7} />
-          <Table.Summary.Cell index={8} align="right">
+          <Table.Summary.Cell index={idx++} align="right">
+            <Text strong type="danger" style={{ fontSize: 12 }}>{peso(totTax)}</Text>
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={idx++} align="right">
+            <Text strong type="danger" style={{ fontSize: 12 }}>{peso(totSss)}</Text>
+          </Table.Summary.Cell>
+          <Table.Summary.Cell index={idx++} align="right">
             <Text strong style={{ color: "#3f8600", fontSize: 12 }}>{peso(totNet)}</Text>
           </Table.Summary.Cell>
-          <Table.Summary.Cell index={9} colSpan={2} />
+          <Table.Summary.Cell index={idx++} />
         </Table.Summary.Row>
       </Table.Summary>
     );
@@ -511,6 +626,13 @@ export default function PayrollPage({ embedded = false }) {
                   <Button size="small" icon={<ReloadOutlined />} onClick={handleCompute} disabled={loading} />
                 </Tooltip>
               )}
+              {canProcess && computed && (
+                <Tooltip title="Add a custom payroll / deduction / adjustment column">
+                  <Button size="small" icon={<PlusOutlined />} onClick={() => setColModalOpen(true)}>
+                    Add Column
+                  </Button>
+                </Tooltip>
+              )}
             </Space>
           </Col>
         </Row>
@@ -552,7 +674,9 @@ export default function PayrollPage({ embedded = false }) {
             dataSource={rows}
             loading={loading}
             size="small"
-            className="payroll-summary-table payroll-page-table"
+            bordered
+            sticky
+            className="payroll-summary-table payroll-page-table payroll-worksheet"
             scroll={{ x: "max-content" }}
             pagination={{ pageSize: 20, showSizeChanger: true, size: "small" }}
             rowClassName={(r) => (r.disabled ? "payroll-row--disabled" : "")}
@@ -568,6 +692,39 @@ export default function PayrollPage({ embedded = false }) {
         row={detailRow}
         meta={meta}
       />
+
+      {/* Add custom payroll column (Premium / deduction / adjustment) */}
+      <Modal
+        title="Add Payroll Column"
+        open={colModalOpen}
+        onOk={addCustomColumn}
+        onCancel={() => setColModalOpen(false)}
+        okText="Add Column"
+        width={420}
+      >
+        <Form form={colForm} layout="vertical" size="small">
+          <Form.Item
+            name="title"
+            label="Column name"
+            rules={[{ required: true, message: "Enter a column name" }]}
+          >
+            <Input placeholder="e.g. Premium, Cash Advance, Adjustment" allowClear />
+          </Form.Item>
+          <Form.Item name="type" label="Column type" initialValue="deduction">
+            <Select
+              options={[
+                { label: "Premium", value: "premium" },
+                { label: "Deduction", value: "deduction" },
+                { label: "Adjustment", value: "adjustment" },
+              ]}
+            />
+          </Form.Item>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            You can enter an amount per employee. The computation for custom columns
+            will be wired into net pay later.
+          </Text>
+        </Form>
+      </Modal>
     </div>
   );
 }

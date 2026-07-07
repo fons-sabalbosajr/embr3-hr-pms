@@ -8,6 +8,7 @@ import {
   DashboardOutlined, SettingOutlined, BellOutlined, MenuOutlined,
 } from "@ant-design/icons";
 import emblogo from "../../assets/emblogo.svg";
+import heroBg from "../../assets/bgemb.webp";
 import "./landing.css";
 
 const { Title } = Typography;
@@ -273,7 +274,11 @@ const LandingPage = () => {
       </Drawer>
 
       {/* ── HERO ── */}
-      <section id="hero" className="land-hero">
+      <section
+        id="hero"
+        className="land-hero land-hero--photo"
+        style={{ "--hero-bg": `url(${heroBg})` }}
+      >
         <div className="land-hero-orbs">
           <div className="land-hero-orb land-hero-orb--1" />
           <div className="land-hero-orb land-hero-orb--2" />

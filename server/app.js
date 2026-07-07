@@ -19,6 +19,7 @@ import employeeDocRoutes from "./routes/employeeDocRoutes.js";
 import employeeSalaryRoutes from "./routes/employeeSalaryRoutes.js";
 import settingsRoutes from "./routes/settingsRoutes.js";
 import deductionTypeRoutes from "./routes/deductionTypeRoutes.js";
+import employeeDeductionRoutes from "./routes/employeeDeductionRoutes.js";
 import payslipRequestRoutes from "./routes/payslipRequestRoutes.js";
 import dtrRequestRoutes from "./routes/dtrRequestRoutes.js";
 import dtrGenerationLogRoutes from "./routes/dtrGenerationLogRoutes.js";
@@ -103,6 +104,7 @@ app.use("/api/employee-docs", employeeDocRoutes);
 app.use("/api/employee-salaries", employeeSalaryRoutes);
 app.use("/api/settings", settingsRoutes);
 app.use("/api/deduction-types", deductionTypeRoutes);
+app.use("/api/employee-deductions", employeeDeductionRoutes);
 app.use("/api/payslip-requests", payslipRequestRoutes);
 app.use("/api/dtr-requests", dtrRequestRoutes);
 // Mount developer routes (protected via auth + role checks inside the routes/controllers)

@@ -12,7 +12,10 @@ import {
   Form,
   Tooltip,
   Grid,
+  Tabs,
 } from "antd";
+import { TeamOutlined, CrownOutlined } from "@ant-design/icons";
+import RegionalDirectorSignatory from "./components/RegionalDirectorSignatory";
 import {
   getEmployees,
   getSignatoryEmployees,
@@ -484,8 +487,8 @@ const Signatory = () => {
     },
   ];
 
-  return (
-    <Card title="DTR Signatories" variant={false} className="compact-table">
+  const signatoriesTab = (
+    <Card variant={false} className="compact-table">
       <Button
         type="primary"
         onClick={showAddModal}
@@ -520,6 +523,24 @@ const Signatory = () => {
         readOnly={readOnly && isDemoActive && isDemoUser}
       />
     </Card>
+  );
+
+  return (
+    <Tabs
+      defaultActiveKey="signatories"
+      items={[
+        {
+          key: "signatories",
+          label: (<span><TeamOutlined /> DTR Signatories</span>),
+          children: signatoriesTab,
+        },
+        {
+          key: "regional-director",
+          label: (<span><CrownOutlined /> Regional Director Signatory</span>),
+          children: <RegionalDirectorSignatory />,
+        },
+      ]}
+    />
   );
 };
 

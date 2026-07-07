@@ -46,7 +46,7 @@ dayjs.extend(timezone);
 const LOCAL_TZ = "Asia/Manila";
 
 const parseInLocalTz = (value) => {
-  if (!value) return dayjs.invalid();
+  if (!value) return dayjs(NaN); // invalid dayjs instance (dayjs.invalid() is not a valid API)
   if (dayjs.isDayjs && dayjs.isDayjs(value)) return value.tz(LOCAL_TZ);
   if (value instanceof Date || typeof value === "number") return dayjs(value).tz(LOCAL_TZ);
   const s = String(value);
@@ -72,8 +72,12 @@ const ViewDTR = ({
 }) => {
   const { readOnly, isDemoActive, isDemoUser, shouldHideInDemo } = useDemoMode();
 
-  const startDate = selectedRecord ? parseInLocalTz(selectedRecord.DTR_Cut_Off.start) : dayjs.invalid();
-  const endDate = selectedRecord ? parseInLocalTz(selectedRecord.DTR_Cut_Off.end) : dayjs.invalid();
+  const startDate = selectedRecord?.DTR_Cut_Off?.start
+    ? parseInLocalTz(selectedRecord.DTR_Cut_Off.start)
+    : dayjs(NaN);
+  const endDate = selectedRecord?.DTR_Cut_Off?.end
+    ? parseInLocalTz(selectedRecord.DTR_Cut_Off.end)
+    : dayjs(NaN);
   const dateRangeStr = startDate.isValid() && endDate.isValid()
     ? `${startDate.format("MMMM D, YYYY")} - ${endDate.format("MMMM D, YYYY")}`
     : "";
@@ -199,17 +203,31 @@ const ViewDTR = ({
     const rows = [];
     let current = startDate.clone();
     const getTrainingLabelForDay = (dateKey) => {
+      const d = dayjs(dateKey);
       const found = (trainings || []).filter((t) => {
+        // Prefer this employee's per-participant attendance dates so that a
+        // multi-day training only marks the exact days they actually attended.
+        // Only when no attendanceDates are recorded (legacy data / full
+        // attendance) do we fall back to the whole training date range.
+        const participant = (t.participants || []).find(
+          (p) => p.empId === employee.empId,
+        );
+        if (participant?.attendanceDates?.length) {
+          return participant.attendanceDates.some((ad) =>
+            dayjs(ad).isSame(d, 'day'),
+          );
+        }
         const s = dayjs(t?.trainingDate?.[0]);
         const e = dayjs(t?.trainingDate?.[1]);
         if (!s.isValid() || !e.isValid()) return false;
-        const d = dayjs(dateKey);
         return d.isSameOrAfter(s, 'day') && d.isSameOrBefore(e, 'day');
       });
       if (!found.length) return null;
-      return found
-        .map((t) => `${t.name}${t.iisTransaction ? ` (${t.iisTransaction})` : ''}`)
-        .join(', ');
+      // De-duplicate identical training labels on the same day.
+      const labels = found.map(
+        (t) => `${t.name}${t.iisTransaction ? ` (${t.iisTransaction})` : ''}`,
+      );
+      return [...new Set(labels)].join(', ');
     };
     while (current.isBefore(endDate) || current.isSame(endDate, "day")) {
       const dateKey = current.tz(LOCAL_TZ).format("YYYY-MM-DD");
@@ -452,7 +470,18 @@ const ViewDTR = ({
       // Apply manual entries from "Find Time Record" tool
       const manual = manualEntries[dateKey];
       let isManualEntry = false;
-      if (manual) {
+      let isBlankEntry = false;
+      if (manual?.blank) {
+        // Intentional blank override: clear every time field so the row prints
+        // empty for the employee to hand-write. Never treat this as an error.
+        timeIn = "";
+        breakOut = "";
+        breakIn = "";
+        timeOut = "";
+        rowStatus = manual.workStatus || "";
+        isManualEntry = true;
+        isBlankEntry = true;
+      } else if (manual) {
         if (manual.timeIn) { timeIn = manual.timeIn; isManualEntry = true; }
         if (manual.breakOut) { breakOut = manual.breakOut; isManualEntry = true; }
         if (manual.breakIn) { breakIn = manual.breakIn; isManualEntry = true; }
@@ -475,6 +504,7 @@ const ViewDTR = ({
         isTraining,
         trainingLabel,
         isManualEntry,
+        isBlankEntry,
       });
 
       current = current.add(1, "day");
@@ -695,7 +725,7 @@ const ViewDTR = ({
     // Derive dates with missing time parts (non-weekend/holiday/training)
     return (tableData || [])
       .filter(
-        (r) => !r.isWeekend && !r.isHoliday && !r.isTraining && (
+        (r) => !r.isWeekend && !r.isHoliday && !r.isTraining && !r.isBlankEntry && (
           !r.timeIn || !r.breakOut || !r.breakIn || !r.timeOut
         )
       )
@@ -893,14 +923,28 @@ const ViewDTR = ({
     if (findBreakIn?.isValid()) entry.breakIn = findBreakIn.format("h:mm A");
     if (findTimeOut?.isValid()) entry.timeOut = findTimeOut.format("h:mm A");
     const workStatusVal = findWorkStatus?.trim() || "";
+
+    // Nothing entered: offer to intentionally leave the day BLANK so the
+    // employee can hand-write their time on the printed DTR form. This is a
+    // deliberate override — not an error — and is never auto-filled.
+    let blank = false;
     if (Object.keys(entry).length === 0 && !workStatusVal) {
-      swalWarning("Please enter at least one time value or work status.");
-      return;
+      const result = await swalConfirm({
+        title: "Leave this day blank?",
+        text: `No time values were entered for ${dayjs(findSelectedDate).format(
+          "MM/DD/YYYY"
+        )}. Keep it blank on the generated DTR form for the employee to fill in by hand?`,
+        icon: "question",
+        confirmText: "Yes, leave blank",
+        cancelText: "Cancel",
+      });
+      if (!result?.isConfirmed) return;
+      blank = true;
     }
 
     // Determine source: biometric if punches were found from DTR Data search
     const hasBiometric = (biometricResults[findSelectedDate] || []).length > 0;
-    const source = hasBiometric ? "biometric" : "manual";
+    const source = blank ? "manual" : hasBiometric ? "biometric" : "manual";
 
     // Save to backend
     try {
@@ -910,10 +954,20 @@ const ViewDTR = ({
         dateKey: findSelectedDate,
         ...entry,
         workStatus: workStatusVal,
+        blank,
         source,
       });
-      setManualEntries((prev) => ({ ...prev, [findSelectedDate]: { ...entry, workStatus: workStatusVal, source } }));
-      swalSuccess(`Time record saved for ${dayjs(findSelectedDate).format("MM/DD/YYYY")}`);
+      setManualEntries((prev) => ({
+        ...prev,
+        [findSelectedDate]: { ...entry, workStatus: workStatusVal, blank, source },
+      }));
+      swalSuccess(
+        blank
+          ? `${dayjs(findSelectedDate).format(
+              "MM/DD/YYYY"
+            )} will be left blank for manual entry.`
+          : `Time record saved for ${dayjs(findSelectedDate).format("MM/DD/YYYY")}`
+      );
       setFindTimeModalOpen(false);
     } catch {
       swalError("Failed to save time record");

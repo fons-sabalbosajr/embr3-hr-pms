@@ -11,6 +11,8 @@ import {
   Typography,
   Empty,
   Descriptions,
+  Card,
+  Statistic,
 } from "antd";
 import {
   WarningOutlined,
@@ -23,6 +25,10 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   ExclamationCircleOutlined,
+  UnorderedListOutlined,
+  MinusCircleOutlined,
+  ScheduleOutlined,
+  FileTextOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { minutesToHM, peso } from "../../../utils/exportPayroll";
@@ -90,6 +96,92 @@ function TypeTag({ record }) {
   );
 }
 
+// Attendance-cube status → corporate (muted) colour + label. Training is a
+// distinct colour so it never reads as an ordinary present day.
+const CUBE_STATUS = {
+  present: { label: "Present", color: "#4c9a2a" },
+  training: { label: "Training", color: "#2f54eb" },
+  wfh: { label: "Work-from-home", color: "#08979c" },
+  holiday: { label: "Holiday", color: "#d4a017" },
+  suspension: { label: "Suspension", color: "#b34700" },
+  absent: { label: "Absent", color: "#cf1322" },
+  incomplete: { label: "Incomplete", color: "#d46b08" },
+  rest: { label: "Rest day", color: "var(--payroll-cube-rest, #e0e0e0)" },
+};
+
+const cubeStatusOf = (d) => {
+  switch (d.type) {
+    case "training":
+      return "training";
+    case "wfh":
+      return "wfh";
+    case "nationalHoliday":
+    case "localHoliday":
+      return "holiday";
+    case "suspension":
+      return "suspension";
+    case "restDay":
+      return "rest";
+    case "absent":
+      return "absent";
+    case "incomplete":
+      return "incomplete";
+    default:
+      return "present";
+  }
+};
+
+/**
+ * Compact attendance calendar. Cubes flow left-to-right and wrap to use the full
+ * modal width (no horizontal scroll), giving HR a fast visual read of present /
+ * training / absent / rest days within the selected payroll period.
+ */
+function AttendanceCalendar({ days = [] }) {
+  if (!days.length) return null;
+
+  // Only show legend entries actually present in this period.
+  const present = new Set(days.map(cubeStatusOf));
+  const legend = Object.entries(CUBE_STATUS).filter(([k]) => present.has(k));
+
+  return (
+    <div className="payroll-cal">
+      <div className="payroll-cal__grid">
+        {days.map((d) => {
+          const st = cubeStatusOf(d);
+          const meta = CUBE_STATUS[st];
+          const times = [d.timeIn, d.timeOut].filter(Boolean).join(" – ");
+          const tip = (
+            <div style={{ fontSize: 12 }}>
+              <div><strong>{dayjs(d.date).format("MMM D, YYYY")}</strong> ({d.weekdayShort || d.weekday})</div>
+              <div>Status: {meta.label}{d.label ? ` — ${d.label}` : ""}</div>
+              {times ? <div>Time: {times}</div> : null}
+              {Number(d.deductionAmount) > 0 ? <div>Deduction: {peso(d.deductionAmount)}</div> : null}
+              {d.remarks ? <div>{d.remarks}</div> : null}
+            </div>
+          );
+          return (
+            <Tooltip key={d.date} title={tip}>
+              <span
+                className="payroll-cube"
+                style={{ background: meta.color }}
+                aria-label={`${d.date} ${meta.label}`}
+              />
+            </Tooltip>
+          );
+        })}
+      </div>
+      <div className="payroll-cal__legend">
+        {legend.map(([k, m]) => (
+          <span key={k} className="payroll-cal__legend-item">
+            <span className="payroll-cube payroll-cube--sm" style={{ background: m.color }} />
+            <Text type="secondary" style={{ fontSize: 11 }}>{m.label}</Text>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Compact, tabbed payroll breakdown (no modal wrapper). Reused by the payroll
  * page detail modal and the employee-profile payroll modal.
@@ -136,6 +228,8 @@ export default function PayrollDetailContent({ row, meta }) {
     );
   }
 
+  const netPay = row.netPay ?? row.netCutoffSalary;
+
   const summaryTab = (
     <>
       {/* ── Compact cut-off tag inside Summary ── */}
@@ -149,6 +243,39 @@ export default function PayrollDetailContent({ row, meta }) {
           </Tag>
         ) : null}
       </div>
+
+      {/* ── Corporate pay-at-a-glance header (Gross → Deductions → Net) ── */}
+      <Card size="small" className="payroll-stat-card" style={{ marginBottom: 12 }}>
+        <Row gutter={[12, 8]} align="middle">
+          <Col xs={12} sm={8}>
+            <Statistic
+              title="Gross Cut-off Pay"
+              value={gross || 0}
+              precision={2}
+              prefix="₱"
+              valueStyle={{ fontSize: 18 }}
+            />
+          </Col>
+          <Col xs={12} sm={8}>
+            <Statistic
+              title="Total Deductions"
+              value={row.totalDeductions || 0}
+              precision={2}
+              prefix="₱"
+              valueStyle={{ fontSize: 18, color: "#cf1322" }}
+            />
+          </Col>
+          <Col xs={24} sm={8}>
+            <Statistic
+              title="Net Cut-off Pay"
+              value={netPay || 0}
+              precision={2}
+              prefix="₱"
+              valueStyle={{ fontSize: 20, color: "#3f8600", fontWeight: 600 }}
+            />
+          </Col>
+        </Row>
+      </Card>
 
       {/* ── Compact summary table ── */}
       <Descriptions
@@ -205,8 +332,24 @@ export default function PayrollDetailContent({ row, meta }) {
         </Col>
       </Row>
 
-      {/* ── Net Pay Breakdown ── */}
-      <Descriptions size="small" column={1} bordered title="Net Pay Breakdown">
+      {/* ── Attendance calendar (GitHub-style cubes) ── */}
+      {(row.days || []).length ? (
+        <div style={{ marginBottom: 12 }}>
+          <Text style={{ fontSize: 11 }}>Attendance overview</Text>
+          <AttendanceCalendar days={row.days} />
+        </div>
+      ) : null}
+
+      {/* ── Net Pay Breakdown (constrained width, right-aligned amounts) ── */}
+      <Descriptions
+        size="small"
+        column={1}
+        bordered
+        title="Net Pay Breakdown"
+        className="payroll-netpay"
+        labelStyle={{ width: "60%" }}
+        contentStyle={{ textAlign: "right", whiteSpace: "nowrap" }}
+      >
         <Descriptions.Item label="Gross Cut-off Pay">
           {peso(gross)}
         </Descriptions.Item>
@@ -230,7 +373,7 @@ export default function PayrollDetailContent({ row, meta }) {
         ))}
         <Descriptions.Item label="Net Cut-off Pay">
           <Text strong style={{ color: "#3f8600", fontSize: 13 }}>
-            {peso(row.netPay ?? row.netCutoffSalary)}
+            {peso(netPay)}
           </Text>
         </Descriptions.Item>
       </Descriptions>
@@ -255,7 +398,7 @@ export default function PayrollDetailContent({ row, meta }) {
     {
       title: "Type",
       key: "type",
-      width: 140,
+      width: 100,
       render: (_, r) => <TypeTag record={r} />,
     },
     {
@@ -298,7 +441,7 @@ export default function PayrollDetailContent({ row, meta }) {
       title: "Deduction",
       dataIndex: "deductionMinutes",
       key: "deduction",
-      width: 90,
+      width: 84,
       align: "right",
       render: (m) =>
         m > 0 ? (
@@ -308,6 +451,23 @@ export default function PayrollDetailContent({ row, meta }) {
         ) : (
           <span style={cellStyle}>{minutesToHM(m)}</span>
         ),
+    },
+    {
+      title: "Amount of Deductions",
+      dataIndex: "deductionAmount",
+      key: "deductionAmount",
+      width: 108,
+      align: "right",
+      render: (amt) => {
+        const val = Number(amt) || 0;
+        return val > 0 ? (
+          <Text type="danger" style={cellStyle}>
+            {peso(val)}
+          </Text>
+        ) : (
+          <span style={cellStyle}>{peso(0)}</span>
+        );
+      },
     },
   ];
 
@@ -319,7 +479,7 @@ export default function PayrollDetailContent({ row, meta }) {
       columns={dayColumns}
       dataSource={row.days || []}
       pagination={false}
-      scroll={{ x: "max-content", y: 360 }}
+      scroll={{ x: "max-content", y: 460 }}
       locale={{ emptyText: "No daily records in this cut-off." }}
     />
   );
@@ -327,6 +487,7 @@ export default function PayrollDetailContent({ row, meta }) {
   const deductionsTab = row.deductions?.length ? (
     <Table
       size="small"
+      className="payroll-detail-table"
       rowKey={(_, i) => i}
       pagination={false}
       dataSource={row.deductions}
@@ -440,7 +601,7 @@ export default function PayrollDetailContent({ row, meta }) {
           title: "Treatment",
           dataIndex: "remarks",
           key: "remarks",
-          width: 160,
+          // width: 160,
           render: (v) => <span style={cellStyle}>{v || "—"}</span>,
         },
       ]}
@@ -491,18 +652,42 @@ export default function PayrollDetailContent({ row, meta }) {
           ),
           children: summaryTab,
         },
-        { key: "daily", label: "Daily Breakdown", children: dailyTab },
+        {
+          key: "daily",
+          label: (
+            <span>
+              <UnorderedListOutlined /> Daily Breakdown
+            </span>
+          ),
+          children: dailyTab,
+        },
         {
           key: "deductions",
-          label: `Deductions (${row.deductions?.length || 0})`,
+          label: (
+            <span>
+              <MinusCircleOutlined /> Deductions ({row.deductions?.length || 0})
+            </span>
+          ),
           children: deductionsTab,
         },
         {
           key: "special",
-          label: `Special Days (${specialDays.length})`,
+          label: (
+            <span>
+              <ScheduleOutlined /> Special Days ({specialDays.length})
+            </span>
+          ),
           children: specialTab,
         },
-        { key: "remarks", label: "Remarks", children: remarksTab },
+        {
+          key: "remarks",
+          label: (
+            <span>
+              <FileTextOutlined /> Remarks
+            </span>
+          ),
+          children: remarksTab,
+        },
       ]}
     />
   );

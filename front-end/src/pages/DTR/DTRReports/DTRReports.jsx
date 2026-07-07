@@ -4,7 +4,6 @@ import { useLocation } from "react-router-dom";
 import Payslip from "../DTRReports/Payslip/Payslip";
 import Signatory from "./Signatory/Signatory";
 import SystemReports from "./SystemReports/SystemReport"
-import PayrollPage from "../../../components/Payroll/PayrollPage";
 
 const { TabPane } = Tabs;
 const { Title } = Typography;
@@ -43,10 +42,6 @@ const DTRReports = () => {
 
         <TabPane tab="Generate Payslip" key="4">
           <Payslip />
-        </TabPane>
-
-        <TabPane tab="Payroll Reports" key="5">
-          <PayrollPage embedded />
         </TabPane>
       </Tabs>
     </div>

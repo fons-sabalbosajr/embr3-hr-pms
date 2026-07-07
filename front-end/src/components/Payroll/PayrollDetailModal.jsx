@@ -1,5 +1,5 @@
-import { Modal, Button } from "antd";
-import { FileExcelOutlined } from "@ant-design/icons";
+import { Modal, Button, Space } from "antd";
+import { FileExcelOutlined, WalletOutlined } from "@ant-design/icons";
 import PayrollDetailContent from "./PayrollDetailContent";
 import { exportEmployeePayrollToExcel } from "../../../utils/exportPayroll";
 
@@ -9,7 +9,17 @@ export default function PayrollDetailModal({ open, onClose, row, meta, loading }
       open={open}
       onCancel={onClose}
       width={1200}
-      title={row ? `Payroll Summary — ${row.name}` : "Payroll Details"}
+      style={{ top: 20 }}
+      classNames={{ body: "payroll-modal-body" }}
+      styles={{ body: { maxHeight: "calc(100vh - 170px)", overflowY: "auto", overflowX: "hidden", paddingRight: 4 } }}
+      title={
+        <Space size={8} align="center">
+          <WalletOutlined />
+          <span style={{ fontWeight: 600 }}>
+            {row ? `Payroll Summary — ${row.name}` : "Payroll Details"}
+          </span>
+        </Space>
+      }
       loading={loading}
       footer={[
         <Button key="close" onClick={onClose}>

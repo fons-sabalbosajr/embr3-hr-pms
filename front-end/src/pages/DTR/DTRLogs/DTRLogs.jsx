@@ -37,7 +37,7 @@ const { useBreakpoint } = Grid;
 const LOCAL_TZ = "Asia/Manila";
 
 const parseInLocalTz = (value) => {
-  if (!value) return dayjs.invalid();
+  if (!value) return dayjs(NaN); // invalid dayjs instance (dayjs.invalid() is not a valid API)
   if (dayjs.isDayjs && dayjs.isDayjs(value)) return value.tz(LOCAL_TZ);
   if (value instanceof Date || typeof value === "number") return dayjs(value).tz(LOCAL_TZ);
   const s = String(value);

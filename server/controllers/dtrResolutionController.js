@@ -11,7 +11,7 @@ dayjs.extend(timezone);
 const LOCAL_TZ = "Asia/Manila";
 
 const parseInLocalTz = (value) => {
-  if (!value) return dayjs.invalid();
+  if (!value) return dayjs(NaN); // invalid dayjs instance (dayjs.invalid() is not a valid API)
   if (value instanceof Date || typeof value === "number") return dayjs(value).tz(LOCAL_TZ);
   const s = String(value);
   const hasZone = /([zZ]|[+-]\d{2}:\d{2})$/.test(s);
@@ -122,6 +122,7 @@ export const getResolutions = async (req, res) => {
         breakIn: r.breakIn || "",
         timeOut: r.timeOut || "",
         workStatus: r.workStatus || "",
+        blank: !!r.blank,
         source: r.source,
       };
     }
@@ -140,21 +141,24 @@ export const getResolutions = async (req, res) => {
  */
 export const saveResolution = async (req, res) => {
   try {
-    const { empId, recordId, dateKey, timeIn, breakOut, breakIn, timeOut, workStatus, source } = req.body;
+    const { empId, recordId, dateKey, timeIn, breakOut, breakIn, timeOut, workStatus, source, blank } = req.body;
     if (!empId || !recordId || !dateKey) {
       return res.status(400).json({ success: false, message: "empId, recordId, and dateKey are required" });
     }
 
     const callerId = req.user?.id || req.user?._id;
+    const isBlank = !!blank;
 
     const resolution = await DTRResolution.findOneAndUpdate(
       { empId, recordId, dateKey },
       {
-        timeIn: timeIn || "",
-        breakOut: breakOut || "",
-        breakIn: breakIn || "",
-        timeOut: timeOut || "",
+        // A blank override never carries time values.
+        timeIn: isBlank ? "" : timeIn || "",
+        breakOut: isBlank ? "" : breakOut || "",
+        breakIn: isBlank ? "" : breakIn || "",
+        timeOut: isBlank ? "" : timeOut || "",
         workStatus: workStatus || "",
+        blank: isBlank,
         source: source || "manual",
         createdBy: callerId,
       },

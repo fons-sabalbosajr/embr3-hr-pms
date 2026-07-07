@@ -212,6 +212,67 @@ export const getPublicSecuritySettings = async (req, res) => {
   }
 };
 
+// @desc    Update the DTR-form signatory config (immediate supervisor label +
+//          optional Regional Director signatory). Kept separate from the main
+//          settings PUT so HR signatory managers can update it too.
+// @route   PUT /api/settings/dtr-form
+// @access  Private (canEditEmployees OR canAccessSettings)
+export const updateDtrFormSettings = async (req, res) => {
+  try {
+    const s = await Settings.getSingleton();
+    const cur = s.dtrForm || {};
+    const b = req.body || {};
+    const next = {
+      showRegionalDirector:
+        b.showRegionalDirector !== undefined ? Boolean(b.showRegionalDirector) : !!cur.showRegionalDirector,
+      regionalDirectorName:
+        b.regionalDirectorName !== undefined ? String(b.regionalDirectorName || "").trim() : cur.regionalDirectorName || "",
+      regionalDirectorTitle:
+        b.regionalDirectorTitle !== undefined
+          ? String(b.regionalDirectorTitle || "Regional Director").trim()
+          : cur.regionalDirectorTitle || "Regional Director",
+      supervisorLabel:
+        b.supervisorLabel !== undefined
+          ? String(b.supervisorLabel || "Section Incharge/Supervisor").trim()
+          : cur.supervisorLabel || "Section Incharge/Supervisor",
+    };
+    const updated = await Settings.findOneAndUpdate(
+      { singleton: "singleton" },
+      { $set: { dtrForm: next } },
+      { new: true, upsert: true, runValidators: true }
+    );
+    try { setSettings(updated); } catch (_) {}
+    res.json({ success: true, data: updated.dtrForm });
+  } catch (error) {
+    console.error("updateDtrFormSettings error:", error);
+    res.status(500).json({ success: false, message: "Failed to update DTR form settings" });
+  }
+};
+
+// @desc    Public DTR-form signatory config (used by generated DTR forms,
+//          including the public employee preview). Names are not sensitive.
+// @route   GET /api/public/dtr-form-settings
+// @access  Public
+export const getPublicDtrFormSettings = async (req, res) => {
+  try {
+    const s = await Settings.getSingleton();
+    const f = s?.dtrForm || {};
+    res.status(200).json({
+      showRegionalDirector: Boolean(f.showRegionalDirector),
+      regionalDirectorName: f.regionalDirectorName || "",
+      regionalDirectorTitle: f.regionalDirectorTitle || "Regional Director",
+      supervisorLabel: f.supervisorLabel || "Section Incharge/Supervisor",
+    });
+  } catch (error) {
+    res.status(200).json({
+      showRegionalDirector: false,
+      regionalDirectorName: "",
+      regionalDirectorTitle: "Regional Director",
+      supervisorLabel: "Section Incharge/Supervisor",
+    });
+  }
+};
+
 // @desc    Public demo mode info (no credentials)
 // @route   GET /api/public/demo-info
 // @access  Public

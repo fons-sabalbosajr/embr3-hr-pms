@@ -140,7 +140,18 @@ const Trainings = () => {
   const fetchTrainings = async () => {
     try {
       const res = await axiosInstance.get("/trainings");
-      setTrainings(res.data);
+      const list = Array.isArray(res.data) ? res.data : [];
+      // Most recently encoded first: prefer createdAt, fall back to the latest
+      // training date, then _id — never break sorting on missing fields.
+      const ts = (t) => {
+        const c = t?.createdAt ? new Date(t.createdAt).getTime() : NaN;
+        if (Number.isFinite(c)) return c;
+        const d = Array.isArray(t?.trainingDate) ? t.trainingDate[t.trainingDate.length - 1] : t?.trainingDate;
+        const dt = d ? new Date(d).getTime() : NaN;
+        return Number.isFinite(dt) ? dt : 0;
+      };
+      list.sort((a, b) => ts(b) - ts(a));
+      setTrainings(list);
     } catch (err) {
       console.error("Failed to fetch trainings", err);
     }
@@ -232,18 +243,39 @@ const Trainings = () => {
         trainingDatePayload = [dateField.toISOString()];
       }
 
-      // Participants payload
-      const participantsPayload = selectedParticipants.map((empId) => {
-        const emp = employees.find((e) => e.empId === empId);
-        const empData = emp ? { ...emp } : { empId };
-        // Attach attendance dates if any
-        if (participantDates[empId]?.length) {
-          empData.attendanceDates = participantDates[empId].map((d) => dayjs(d).toISOString());
-        } else {
-          empData.attendanceDates = [];
+      // Build the explicit list of calendar days spanned by a range training so
+      // we can persist each participant's EXACT attendance dates (rather than an
+      // ambiguous empty array). This guarantees multi-day trainings only mark the
+      // days a participant actually attended.
+      const rangeDays = [];
+      if (useDateRange && Array.isArray(dateField) && dateField.length >= 2) {
+        let cursor = dayjs(dateField[0]).startOf("day");
+        const last = dayjs(dateField[1]).startOf("day");
+        while (cursor.isSameOrBefore(last, "day")) {
+          rangeDays.push(cursor.format("YYYY-MM-DD"));
+          cursor = cursor.add(1, "day");
         }
-        return empData;
-      });
+      }
+
+      // Participants payload
+      const participantsPayload = selectedParticipants
+        .map((empId) => {
+          const emp = employees.find((e) => e.empId === empId);
+          const empData = emp ? { ...emp } : { empId };
+          if (useDateRange && rangeDays.length) {
+            // Default to all days when HR did not customize this participant;
+            // otherwise honour the exact days they left checked.
+            const resolved = participantDates[empId] ?? rangeDays;
+            empData.attendanceDates = resolved.map((d) => dayjs(d).toISOString());
+          } else {
+            // Single-day training: attendance is the training day itself.
+            empData.attendanceDates = trainingDatePayload.slice(0, 1);
+          }
+          return empData;
+        })
+        // Drop participants explicitly marked as attending zero days so no
+        // training is recorded for someone who did not attend.
+        .filter((p) => Array.isArray(p.attendanceDates) && p.attendanceDates.length > 0);
 
       const payload = {
         ...values,
@@ -431,9 +463,19 @@ const Trainings = () => {
       dataIndex: "name",
       key: "name",
       align: "center",
-      width: isMobile ? 160 : 250,
+      width: isMobile ? 180 : 340,
       render: (text) => (
-        <div style={{ textAlign: "left", fontSize: "12px" }}>{text}</div>
+        <div
+          style={{
+            textAlign: "left",
+            fontSize: "12px",
+            whiteSpace: "normal",
+            wordBreak: "break-word",
+            lineHeight: 1.35,
+          }}
+        >
+          {text}
+        </div>
       ),
     },
     // On mobile, merge Host and Venue into Training Name area via hidden columns
@@ -488,6 +530,7 @@ const Trainings = () => {
       dataIndex: "participants",
       key: "participants",
       align: "center",
+      width: isMobile ? 120 : 180,
       render: (participants) => {
         if (!participants) return null;
 
@@ -701,6 +744,13 @@ const Trainings = () => {
           rowKey="_id"
           size="small"
           scroll={{ x: isMobile ? 500 : isTablet ? 800 : 1000 }}
+          pagination={{
+            pageSize: 10,
+            showSizeChanger: true,
+            pageSizeOptions: [10, 20, 50, 100],
+            defaultPageSize: 10,
+            showTotal: (total, range) => `${range[0]}-${range[1]} of ${total} trainings`,
+          }}
         />
       </div>
       {isModalOpen && (

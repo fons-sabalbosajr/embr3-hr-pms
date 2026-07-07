@@ -145,7 +145,21 @@ export function computeDay(punches, tk) {
 }
 
 /**
- * Resolve the applicable monthly salary rate for an employee's salary record.
+ * Resolve the applicable **monthly** salary rate for an employee's salary record.
+ *
+ * SALARY BASIS CONTRACT
+ * ---------------------
+ * Across this system the salary value stored on an EmployeeSalary document is
+ * ALWAYS a full monthly rate:
+ *   • Regular            -> `basicSalary`   (entered in the "Rate per Month" field)
+ *   • Contract of Service-> `ratePerMonth`
+ * The "Cut off Rate" shown in the salary form is a *derived* preview
+ * (monthlyRate / 2) and is intentionally NOT persisted to the schema, so it can
+ * never be mistaken for the stored basis. Because the stored figure is monthly,
+ * the per-cut-off equivalent is obtained by dividing by the number of cut-offs
+ * per month EXACTLY ONCE (see `resolveCutoffBasis`). Never divide a value that
+ * is already per-cut-off.
+ *
  * @returns {{rate:number, source:string}|null} null when no usable rate exists.
  */
 export function resolveMonthlyRate(salary) {
@@ -154,14 +168,54 @@ export function resolveMonthlyRate(salary) {
   const basic = Number(salary.basicSalary) || 0;
   const perMonth = Number(salary.ratePerMonth) || 0;
 
-  if (type === "Regular" && basic > 0) return { rate: basic, source: "basicSalary" };
-  if (type === "Contract of Service" && perMonth > 0)
+  // Guard against negative / non-finite figures that would corrupt payroll.
+  const safe = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
+
+  if (type === "Regular" && safe(basic)) return { rate: basic, source: "basicSalary" };
+  if (type === "Contract of Service" && safe(perMonth))
     return { rate: perMonth, source: "ratePerMonth" };
 
   // Fallbacks when salaryType is missing but a figure exists
-  if (basic > 0) return { rate: basic, source: "basicSalary" };
-  if (perMonth > 0) return { rate: perMonth, source: "ratePerMonth" };
+  if (safe(basic)) return { rate: basic, source: "basicSalary" };
+  if (safe(perMonth)) return { rate: perMonth, source: "ratePerMonth" };
   return null;
+}
+
+/**
+ * Derive the canonical set of pay rates for a cut-off from the stored (monthly)
+ * salary. This is the SINGLE place the monthly -> per-cut-off conversion lives,
+ * guaranteeing the division by `cutoffsPerMonth` happens exactly once and cannot
+ * be applied twice elsewhere in the module.
+ *
+ * @param {object|null} salary  EmployeeSalary doc
+ * @param {object} tk           resolved timekeeping settings
+ * @returns {{monthlyRate:number, grossCutOffPay:number, dailyRate:number,
+ *            hourlyRate:number, cutoffsPerMonth:number, workingDaysPerMonth:number,
+ *            source:string}|null}
+ */
+export function resolveCutoffBasis(salary, tk) {
+  const info = resolveMonthlyRate(salary);
+  if (!info) return null;
+
+  const monthlyRate = info.rate; // stored basis is MONTHLY (see contract above)
+  const cutoffsPerMonth = resolveCutoffsPerMonth(tk); // e.g. 2 for semi-monthly
+  const workingDaysPerMonth = Number(tk.workingDaysPerMonth) || 22;
+  const requiredHoursPerDay = Number(tk.requiredHoursPerDay) || 1;
+
+  // Per-cut-off gross = monthly / cut-offs-per-month. ONE division only.
+  const grossCutOffPay = monthlyRate / cutoffsPerMonth;
+  const dailyRate = monthlyRate / workingDaysPerMonth;
+  const hourlyRate = dailyRate / requiredHoursPerDay;
+
+  return {
+    monthlyRate,
+    grossCutOffPay,
+    dailyRate,
+    hourlyRate,
+    cutoffsPerMonth,
+    workingDaysPerMonth,
+    source: info.source,
+  };
 }
 
 /** Round to 2 decimals. */
@@ -199,6 +253,10 @@ export function computeEmployeePayroll({
 
   const days = [];
   let countedDays = 0;
+  // Working days the employee is paid for WITHOUT an attendance requirement
+  // (excused holidays/training/suspension that fall on a working day). These are
+  // paid in full and are NOT subject to the attendance factor.
+  let paidExcusedDays = 0;
   let totalRenderedMinutes = 0;
   let totalDeductionMinutes = 0;
   let lateMinutes = 0;
@@ -269,9 +327,12 @@ export function computeEmployeePayroll({
       remarks = "Rest day";
     } else if (day.presentPunches === 0) {
       type = "absent";
+      rendered = 0; // no attendance → no creditable rendered minutes
       remarks = "No biometric record";
     } else if (day.incomplete) {
       type = "incomplete";
+      // When incomplete punches count as a full-day absence, nothing is credited.
+      if (tk.incompletePunchAsAbsent) rendered = 0;
       remarks = "Incomplete DTR punches";
     } else {
       type = "regular";
@@ -286,6 +347,10 @@ export function computeEmployeePayroll({
       overtimeMinutes += day.overtimeMinutes;
       if (type === "absent") absentDays += 1;
       else if (type === "incomplete") incompleteDays += 1;
+    } else if (excused && isWorkingDay) {
+      // Excused day on a working day (holiday/training/suspension) — full pay,
+      // no attendance requirement.
+      paidExcusedDays += 1;
     }
 
     days.push({
@@ -306,13 +371,17 @@ export function computeEmployeePayroll({
       requiredMinutes: counted ? requiredMinutes : 0,
       renderedMinutes: rendered,
       deductionMinutes: deduction,
+      deductionAmount: 0, // peso value, filled once the daily rate is known
       presentPunches: day.presentPunches,
       incomplete: day.incomplete,
       lateMinutes: day.lateMinutes,
     });
   }
 
-  const salaryInfo = resolveMonthlyRate(salary);
+  // Resolve all pay rates from the single source of truth. `basis` is null when
+  // no usable monthly rate is encoded, which disables money computation below.
+  const basis = resolveCutoffBasis(salary, tk);
+  const salaryInfo = basis ? { rate: basis.monthlyRate, source: basis.source } : null;
   const cutoffsPerMonth = resolveCutoffsPerMonth(tk);
   const workingDaysPerMonth = Number(tk.workingDaysPerMonth) || 22;
   const taxRatePercent = Number(tk.taxRatePercent) || 0;
@@ -323,8 +392,13 @@ export function computeEmployeePayroll({
     empNo: employee.empNo,
     name: employee.name,
     position: employee.position || "",
+    designation: employee.designation || "",
+    empType: employee.empType || "",
     division: employee.division || "",
     sectionOrUnit: employee.sectionOrUnit || "",
+    // Payroll identifiers for the worksheet "Payroll IDs" column.
+    tin: employee.tin || "",
+    sss: employee.sss || "",
     salaryType: salary?.salaryType || null,
     numWorkingDays: countedDays,
     workingDaysPerMonth,
@@ -373,26 +447,69 @@ export function computeEmployeePayroll({
     };
   }
 
-  // ── Money model (Excel-consistent attendance factor + configurable deductions) ──
-  const monthlyRate = salaryInfo.rate;
-  const dailyRate = monthlyRate / workingDaysPerMonth;
-  const hourlyRate = dailyRate / (Number(tk.requiredHoursPerDay) || 1);
-  const grossCutOffPay = monthlyRate / cutoffsPerMonth;
+  // ── Money model (range-agnostic, daily-proportional + attendance factor) ──
+  // Rates come from `resolveCutoffBasis` (stored salary is MONTHLY). Gross pay is
+  // proportional to the actual working days in the SELECTED range, so the result
+  // is correct whether the range is one cut-off, a full month, or a custom span:
+  //   • one semi-monthly cut-off (~11 working days) ≈ monthlyRate / 2
+  //   • a full month (~22 working days)             = monthlyRate
+  // This replaces the previous fixed monthlyRate / cutoffsPerMonth, which
+  // under-paid full-month ranges (paid only half) and mis-scaled custom ranges.
+  const monthlyRate = basis.monthlyRate;
+  const dailyRate = basis.dailyRate;
+  const hourlyRate = basis.hourlyRate;
+
+  // Days the employee is due pay for = attendance days + excused-but-paid days.
+  const paidWorkingDays = countedDays + paidExcusedDays;
+  const grossForRange = dailyRate * paidWorkingDays;
 
   const totalRequired = requiredMinutes * countedDays;
-  // When every day in the cut-off is excused (e.g., whole-cutoff holiday), pay in full.
+  // Attendance factor applies ONLY to the counted (attendance-required) days.
   const factor = totalRequired > 0 ? (totalRequired - totalDeductionMinutes) / totalRequired : 1;
   const safeFactor = Math.max(0, factor);
-  const earnedGross = safeFactor * grossCutOffPay;
-  const attendanceDeduction = grossCutOffPay - earnedGross; // peso lost to late/undertime/absence
-  const taxAmount = earnedGross * (taxRatePercent / 100);
 
-  // Configured deductions (SSS, PhilHealth, etc.) applied against the gross cut-off pay.
+  // Per-day peso deduction = dailyRate × (dayDeductionMinutes / requiredMinutes).
+  // Summed across counted days this equals the total attendanceDeduction, so the
+  // daily column stays consistent with the Net Pay Breakdown and payroll totals.
+  let absencePesoRaw = 0; // peso lost to full-day absences/incomplete days
+  if (requiredMinutes > 0) {
+    for (const dd of days) {
+      dd.deductionAmount = dd.counted
+        ? money(dailyRate * (dd.deductionMinutes / requiredMinutes))
+        : 0;
+      if (dd.counted && (dd.type === "absent" || dd.type === "incomplete")) {
+        absencePesoRaw += dailyRate * (dd.deductionMinutes / requiredMinutes);
+      }
+    }
+  }
+  // ── Single payroll pipeline ──────────────────────────────────────────────
+  // Every surface (Payroll Summary, Daily Breakdown, Net Pay Breakdown and the
+  // Excel export) consumes this exact result. Business-critical formulas:
+  //   grossPay            = full pay due for the working days in the range
+  //   attendanceDeduction = peso lost to absence / late / undertime
+  //   taxAmount           = grossPay × taxRate   (tax on the PERIOD GROSS)
+  //   configured          = SSS / PhilHealth / other configured deductions
+  //   totalDeductions     = attendanceDeduction + taxAmount + configured
+  //   netPay              = grossPay − totalDeductions   (tax NOT subtracted twice)
+  // Example: gross ₱20,000, no late/absent, 3% tax → tax ₱600, net ₱19,400.
+  const grossPay = grossForRange;
+  // Excused working days are paid in full; counted days are scaled by attendance.
+  const earnedGross = dailyRate * (paidExcusedDays + countedDays * safeFactor);
+  const attendanceDeduction = money(grossPay - earnedGross);
+  const taxAmount = money(grossPay * (taxRatePercent / 100));
+
+  // Split the attendance deduction into absence vs late/undertime peso so the
+  // Payroll worksheet can show "Absents" and "Late" columns that still sum back
+  // to the single attendanceDeduction figure (no double counting).
+  const absenceDeduction = money(absencePesoRaw);
+  const lateUndertimeDeduction = money(attendanceDeduction - absenceDeduction);
+
+  // Configured deductions (SSS, PhilHealth, etc.) applied against the period gross.
   const deductions = deductionRules.map((r) => {
     const method = r.method === "percentage" ? "percentage" : "fixed";
     const applied =
       method === "percentage"
-        ? grossCutOffPay * ((Number(r.percentage) || 0) / 100)
+        ? grossPay * ((Number(r.percentage) || 0) / 100)
         : Number(r.amount) || 0;
     return {
       name: r.name,
@@ -403,35 +520,43 @@ export function computeEmployeePayroll({
       source: r.source || "system",
     };
   });
-  const totalConfiguredDeductions = deductions.reduce((s, x) => s + x.appliedAmount, 0);
-  const totalDeductions = attendanceDeduction + taxAmount + totalConfiguredDeductions;
-  const netPay = earnedGross - taxAmount - totalConfiguredDeductions;
+  const totalConfiguredDeductions = money(deductions.reduce((s, x) => s + x.appliedAmount, 0));
+  const totalDeductions = money(attendanceDeduction + taxAmount + totalConfiguredDeductions);
+  const netPay = money(grossPay - totalDeductions);
+
+  // "Ready" whenever the employee is due any pay in the range (attendance days
+  // OR excused-but-paid days like a whole-cut-off holiday).
+  const noPay = paidWorkingDays === 0;
 
   return {
     ...base,
+    paidWorkingDays,
     disabled: false,
-    status: countedDays === 0 ? "no-attendance" : "ready",
+    status: noPay ? "no-attendance" : "ready",
     reason: null,
     monthlyRate: money(monthlyRate),
     monthlyRateSource: salaryInfo.source,
     dailyRate: money(dailyRate),
     hourlyRate: money(hourlyRate),
-    grossCutOffPay: money(grossCutOffPay),
+    grossCutOffPay: money(grossForRange),
     // Backward-compatible aliases used by existing UI
-    cutoffBaseSalary: money(grossCutOffPay),
+    cutoffBaseSalary: money(grossForRange),
     factor: Math.round(safeFactor * 100000) / 100000,
     earnedGross: money(earnedGross),
     grossCutoffSalary: money(earnedGross),
+    // Total pay for the period after absence/late/undertime (before tax & configured).
+    totalRateForPeriod: money(earnedGross),
     attendanceDeduction: money(attendanceDeduction),
+    absenceDeduction,
+    lateUndertimeDeduction,
     taxAmount: money(taxAmount),
     deductions,
     totalConfiguredDeductions: money(totalConfiguredDeductions),
     totalDeductions: money(totalDeductions),
     netPay: money(netPay),
     netCutoffSalary: money(netPay),
-    remarks:
-      countedDays === 0
-        ? "No counted working days in this cut-off (all excused or rest days)."
-        : "",
+    remarks: noPay
+      ? "No paid working days in the selected range (all rest days)."
+      : "",
   };
 }
