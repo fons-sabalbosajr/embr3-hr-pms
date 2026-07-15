@@ -228,10 +228,10 @@
 /* ── HERO ────────────────────────────────────────────────────────── */
 .land-hero {
   background: linear-gradient(135deg, #001529 0%, #003d6b 28%, #00553a 60%, #006644 100%);
-  min-height: 82vh;
+  min-height: 72vh;
   display: flex;
   align-items: center;
-  padding: clamp(92px, 12vw, 108px) clamp(16px, 3vw, 32px) clamp(40px, 6vw, 56px);
+  padding: clamp(72px, 9vw, 88px) clamp(16px, 3vw, 32px) clamp(28px, 4vw, 40px);
   position: relative;
   overflow: hidden;
 }
@@ -536,7 +536,7 @@
 
 /* ── SECTION SHARED ──────────────────────────────────────────────── */
 .land-section-inner { max-width: 1200px; margin: 0 auto; width: 100%; }
-.land-section-head { text-align: center; margin-bottom: 40px; }
+.land-section-head { text-align: center; margin-bottom: 28px; }
 .land-section-tag {
   display: inline-block;
   background: rgba(22,119,255,0.1);
@@ -561,7 +561,7 @@
 .land-section-sub--light { color: rgba(255,255,255,0.65); }
 
 /* ── FEATURES ────────────────────────────────────────────────────── */
-.land-features { background: var(--c-white); padding: clamp(40px, 6vw, 72px) clamp(16px, 3vw, 32px); }
+.land-features { background: var(--c-white); padding: clamp(28px, 4.5vw, 52px) clamp(16px, 3vw, 32px); }
 .land-features-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -599,7 +599,7 @@
 /* ── REQUEST PORTAL ──────────────────────────────────────────────── */
 .land-portal {
   background: linear-gradient(150deg, #001529 0%, #003d6b 60%, #004d78 100%);
-  padding: clamp(40px, 6vw, 72px) clamp(16px, 3vw, 32px);
+  padding: clamp(28px, 4.5vw, 52px) clamp(16px, 3vw, 32px);
 }
 .land-portal-inner {
   display: grid;
@@ -715,7 +715,7 @@
 }
 
 /* ── ABOUT ───────────────────────────────────────────────────────── */
-.land-about { background: var(--c-bg); padding: clamp(40px, 6vw, 72px) clamp(16px, 3vw, 32px); }
+.land-about { background: var(--c-bg); padding: clamp(28px, 4.5vw, 52px) clamp(16px, 3vw, 32px); }
 .land-about-inner { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(24px, 5vw, 64px); align-items: start; }
 .land-about-logo { width: 80px; height: 80px; margin-bottom: 20px; }
 .land-about-title { color: var(--c-navy) !important; font-weight: 800 !important; margin: 0 0 6px !important; }
@@ -862,8 +862,8 @@
     justify-content: center;
   }
   .land-hero {
-    min-height: 74vh;
-    padding: 92px 20px 44px;
+    min-height: 68vh;
+    padding: 72px 20px 32px;
   }
   .land-hero-badge {
     font-size: 11px;
@@ -880,7 +880,7 @@
     max-width: 280px;
   }
   .land-section-head {
-    margin-bottom: 36px;
+    margin-bottom: 24px;
   }
   .land-section-sub {
     font-size: 14px;

@@ -2903,10 +2903,16 @@ const DTRProcess = ({ currentUser }) => {
   );
 
   const handlePreviewForm48 = (employee, record, trayItem) => {
-    generateDTRPdf({
+    // A tray item's dtrLogs can be a truthy-but-empty object if it was added
+    // to the tray before the live dtrLogs fetch had finished — `||` alone
+    // wouldn't fall back in that case, producing a DTR form with a correct
+    // header but blank time-record cells. Fall back whenever the tray item
+    // has no actual per-employee log data.
+    const trayLogsHaveData = trayItem?.dtrLogs && Object.keys(trayItem.dtrLogs).length > 0;
+    return generateDTRPdf({
       employee,
       dtrDays: trayItem?.dtrDays || dtrDays,
-      dtrLogs: trayItem?.dtrLogs || dtrLogs,
+      dtrLogs: trayLogsHaveData ? trayItem.dtrLogs : dtrLogs,
       selectedRecord: record,
     });
   };

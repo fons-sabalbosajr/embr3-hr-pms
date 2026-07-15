@@ -66,7 +66,16 @@ export const signup = async (req, res) => {
     });
 
     const verificationLink = `${CLIENT_URL}/verify/${token}`;
-    await sendVerificationEmail(email, name, verificationLink);
+    // Don't let a transient SMTP failure turn an already-persisted account into
+    // a reported "Signup failed" — the user would then be stuck (username/email
+    // already in use on retry) with no visible way to recover except /auth/resend.
+    let verificationEmailFailed = false;
+    try {
+      await sendVerificationEmail(email, name, verificationLink);
+    } catch (emailErr) {
+      verificationEmailFailed = true;
+      console.error("[Signup] Verification email failed to send:", emailErr.message);
+    }
 
     // Notify all developers and admins about the new pending signup
     try {
@@ -92,7 +101,9 @@ export const signup = async (req, res) => {
     recordAudit('auth:signup', { user: { _id: user._id, name, username, email } }, { name, username, email });
 
     return res.status(201).json({
-      message: "Signup successful. A verification email has been sent. Your account is pending approval by an administrator.",
+      message: verificationEmailFailed
+        ? "Signup successful, but the verification email could not be sent. Use \"Resend verification\" on the login page to get a new link."
+        : "Signup successful. A verification email has been sent. Your account is pending approval by an administrator.",
     });
   } catch (err) {
     console.error("[Signup Error]", err);

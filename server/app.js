@@ -38,6 +38,7 @@ import messageRoutes from "./routes/messageRoutes.js";
 import dtrResolutionRoutes from "./routes/dtrResolutionRoutes.js";
 import payrollRoutes from "./routes/payrollRoutes.js";
 import demoEnforcement from "./middleware/demoEnforcement.js";
+import { recordAppError, isExpectedStatus } from "./utils/bugReportTracker.js";
 
 dotenv.config();
 const app = express();
@@ -133,6 +134,31 @@ app.get("/healthz", (req, res) => {
     db: dbStatus,
     timestamp: new Date().toISOString(),
   });
+});
+
+// ── Centralized error capture ───────────────────────────────────────────
+// Every controller in this app already handles its own errors (try/catch +
+// its own JSON response) and never calls next(err), so this middleware
+// won't see those — that's fine, they're already handled responses, not
+// bugs to track. What DOES reach here: errors Express itself raises before
+// a route handler runs (e.g. express.json() on malformed JSON), and any
+// future/overlooked code path that calls next(err). Kept as one place
+// instead of adding bug-report calls to every controller.
+app.use((err, req, res, next) => {
+  const status = err?.status || err?.statusCode || 500;
+  if (!isExpectedStatus(status)) {
+    recordAppError({
+      message: err?.message || "Unhandled Express error",
+      stack: err?.stack,
+      errorType: err?.name || "Error",
+      source: "backend",
+      route: `${req.method} ${req.route?.path || req.path || ""}`,
+      ip: req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || "",
+      userAgent: req.headers["user-agent"] || "",
+    }); // fire-and-forget; recordAppError never throws
+  }
+  if (res.headersSent) return next(err);
+  res.status(status).json({ success: false, message: "Server error" });
 });
 
 export default app;

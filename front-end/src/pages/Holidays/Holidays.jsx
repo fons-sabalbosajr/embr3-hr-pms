@@ -17,6 +17,7 @@ import {
   Tag,
   Tooltip,
   AutoComplete,
+  Badge,
 } from "antd";
 import { UploadOutlined, LinkOutlined, TeamOutlined, DeleteOutlined, EditOutlined } from "@ant-design/icons";
 import * as XLSX from "xlsx";
@@ -30,7 +31,7 @@ import { secureSessionGet, secureSessionStore } from "../../../utils/secureStora
 
 const { RangePicker } = DatePicker;
 
-const NationalHolidays = () => {
+const NationalHolidays = ({ onCountChange }) => {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
   const [year, setYear] = useState(dayjs().year());
@@ -48,6 +49,7 @@ const NationalHolidays = () => {
       );
     })();
   }, [year]);
+  useEffect(() => { onCountChange?.(data.length); }, [data, onCountChange]);
   return (
     <div>
       <Space style={{ marginBottom: 12 }}>
@@ -81,7 +83,7 @@ const NationalHolidays = () => {
   );
 };
 
-const LocalHolidays = () => {
+const LocalHolidays = ({ onCountChange }) => {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
   const { isDemoActive, isDemoUser } = useDemoMode();
@@ -115,6 +117,7 @@ const LocalHolidays = () => {
   const [uploading, setUploading] = useState(false);
   const [form] = Form.useForm();
   const [editForm] = Form.useForm();
+  useEffect(() => { onCountChange?.(list.length); }, [list, onCountChange]);
 
   const load = async () => {
     const { data } = await axiosInstance.get("/local-holidays");
@@ -417,7 +420,7 @@ const LocalHolidays = () => {
 
 const { Title, Paragraph } = Typography;
 
-const Suspensions = () => {
+const Suspensions = ({ onCountChange }) => {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
   const { isDemoActive, isDemoUser } = useDemoMode();
@@ -451,6 +454,7 @@ const Suspensions = () => {
   const [uploading, setUploading] = useState(false);
   const [form] = Form.useForm();
   const [editForm] = Form.useForm();
+  useEffect(() => { onCountChange?.(list.length); }, [list, onCountChange]);
 
   const load = async () => {
     const { data } = await axiosInstance.get("/suspensions");
@@ -829,7 +833,7 @@ const Suspensions = () => {
 /* ═══════════════════════════════════════════════════════════════════
    WORK FROM HOME TAB
    ═══════════════════════════════════════════════════════════════════ */
-const WorkFromHome = () => {
+const WorkFromHome = ({ onCountChange }) => {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
   const { isDemoActive, isDemoUser } = useDemoMode();
@@ -854,6 +858,7 @@ const WorkFromHome = () => {
   };
 
   const [list, setList] = useState([]);
+  useEffect(() => { onCountChange?.(list.length); }, [list, onCountChange]);
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -1635,7 +1640,17 @@ const WorkFromHome = () => {
   );
 };
 
+const tabLabelWithCount = (label, count) => (
+  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+    {label}
+    {count > 0 && <Badge count={count} color="var(--ant-color-primary, #1677ff)" overflowCount={999} />}
+  </span>
+);
+
 const Holidays = () => {
+  const [counts, setCounts] = useState({ national: 0, local: 0, suspensions: 0, wfh: 0 });
+  const setCount = (key) => (n) => setCounts((prev) => (prev[key] === n ? prev : { ...prev, [key]: n }));
+
   return (
     <div>
       <Title level={3}>Holidays, Suspensions & WFH</Title>
@@ -1644,16 +1659,29 @@ const Holidays = () => {
         entries which affect timekeeping and payroll calculations.
       </Paragraph>
       <Tabs
+        type="card"
         defaultActiveKey="1"
         items={[
           {
             key: "1",
-            label: "National Holidays",
-            children: <NationalHolidays />,
+            label: tabLabelWithCount("National Holidays", counts.national),
+            children: <NationalHolidays onCountChange={setCount("national")} />,
           },
-          { key: "2", label: "Local Holidays", children: <LocalHolidays /> },
-          { key: "3", label: "Suspension Days", children: <Suspensions /> },
-          { key: "4", label: "Work From Home", children: <WorkFromHome /> },
+          {
+            key: "2",
+            label: tabLabelWithCount("Local Holidays", counts.local),
+            children: <LocalHolidays onCountChange={setCount("local")} />,
+          },
+          {
+            key: "3",
+            label: tabLabelWithCount("Suspension Days", counts.suspensions),
+            children: <Suspensions onCountChange={setCount("suspensions")} />,
+          },
+          {
+            key: "4",
+            label: tabLabelWithCount("Work From Home", counts.wfh),
+            children: <WorkFromHome onCountChange={setCount("wfh")} />,
+          },
         ]}
       />
     </div>

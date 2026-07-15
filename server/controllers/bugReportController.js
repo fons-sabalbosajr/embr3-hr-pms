@@ -165,7 +165,7 @@ export const listBugReports = async (req, res) => {
     }
 
     const [rows, total] = await Promise.all([
-      BugReport.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      BugReport.find(filter).sort({ lastSeenAt: -1 }).skip(skip).limit(limit).lean(),
       BugReport.countDocuments(filter),
     ]);
     return res.json({ success: true, data: rows, total, page, limit });

@@ -56,8 +56,6 @@ const parseInLocalTz = (value) => {
   return hasZone ? dayjs(s).tz(LOCAL_TZ) : dayjs.tz(s, LOCAL_TZ);
 };
 
-// Note: Trainings for ViewDTR are omitted to keep the modal snappy.
-// If needed later, pass a pre-fetched training map via props to avoid per-open fetch.
 
 const ViewDTR = ({
   visible,
@@ -220,7 +218,9 @@ const ViewDTR = ({
           );
         }
         const s = parseInLocalTz(t?.trainingDate?.[0]);
-        const e = parseInLocalTz(t?.trainingDate?.[1]);
+        // Single-day legacy records store trainingDate as a 1-element array —
+        // treat start === end rather than dropping the training entirely.
+        const e = (t?.trainingDate?.length > 1) ? parseInLocalTz(t.trainingDate[1]) : s;
         if (!s.isValid() || !e.isValid()) return false;
         return d.isSameOrAfter(s, 'day') && d.isSameOrBefore(e, 'day');
       });
@@ -1156,38 +1156,18 @@ const ViewDTR = ({
   };
 
   // ── Fill All Time Records handler ──
+  // Delegates to the canonical mapTimeRecordsToDtrFields() mapper (same one
+  // used by "Find Time Record" pre-population below) instead of re-deriving
+  // C/In vs Break Out vs Break In from punch position/count — that approach
+  // couldn't recognize actual Break Out/Break In states at all and silently
+  // mis-plotted duplicate check-in/out punches as breaks.
   const resolvePunchesForDate = (bioPunches) => {
-    const sorted = [...bioPunches].sort((a, b) => {
-      const ta = dayjs(a.time, "h:mm A");
-      const tb = dayjs(b.time, "h:mm A");
-      return ta.isValid() && tb.isValid() ? (ta.isBefore(tb) ? -1 : 1) : 0;
-    });
-
-    const checkIn = sorted.filter((p) => /check.?in|c\/i|time.?in/i.test(p.state) || p.state === "0");
-    const checkOut = sorted.filter((p) => /check.?out|c\/o|time.?out/i.test(p.state) || p.state === "1");
-
+    const mapped = mapTimeRecordsToDtrFields({ records: bioPunches });
     const entry = {};
-
-    if (checkIn.length > 0) {
-      entry.timeIn = dayjs(checkIn[0].time, "h:mm A").format("h:mm A");
-    } else if (sorted.length >= 1) {
-      entry.timeIn = dayjs(sorted[0].time, "h:mm A").format("h:mm A");
-    }
-
-    if (checkOut.length > 0) {
-      const last = checkOut[checkOut.length - 1];
-      entry.timeOut = dayjs(last.time, "h:mm A").format("h:mm A");
-      if (checkOut.length > 1) {
-        entry.breakOut = dayjs(checkOut[0].time, "h:mm A").format("h:mm A");
-      }
-    } else if (sorted.length >= 4) {
-      entry.timeOut = dayjs(sorted[sorted.length - 1].time, "h:mm A").format("h:mm A");
-    }
-
-    if (checkIn.length > 1) {
-      entry.breakIn = dayjs(checkIn[checkIn.length - 1].time, "h:mm A").format("h:mm A");
-    }
-
+    if (mapped.timeIn) entry.timeIn = mapped.timeIn;
+    if (mapped.breakOut) entry.breakOut = mapped.breakOut;
+    if (mapped.breakIn) entry.breakIn = mapped.breakIn;
+    if (mapped.timeOut) entry.timeOut = mapped.timeOut;
     return Object.keys(entry).length > 0 ? entry : null;
   };
 

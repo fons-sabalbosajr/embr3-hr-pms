@@ -21,7 +21,8 @@ export const listGroups = async (req, res) => {
 
     if (!includeInactive) query.active = { $ne: false };
 
-    const data = await WfhGroup.find(query).sort({ startDate: -1 }).lean();
+    // Most-recently-encoded first (not effective date) — see task requirement.
+    const data = await WfhGroup.find(query).sort({ createdAt: -1 }).lean();
     res.json({ success: true, data });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });

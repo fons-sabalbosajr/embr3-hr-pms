@@ -691,6 +691,8 @@ const HomePage = () => {
             key: "/payroll",
             label: "Payroll Management",
             permissions: ["canViewPayroll"],
+            // TEMPORARY PAYROLL RESTRICTION: Developer-only while under development.
+            developerOnly: true,
           },
           {
             key: "/settings/timekeeping",
@@ -762,6 +764,9 @@ const HomePage = () => {
 
     const filterItems = (items) =>
       items.reduce((acc, item) => {
+        // TEMPORARY PAYROLL RESTRICTION: Developer-only while under development.
+        if (item.developerOnly && user?.userType !== "developer") return acc;
+
         const permitted = hasPermission(item.permissions);
         // In demo mode for the demo user, restrict to allowedPermissions when configured; otherwise don't hide menus.
         const demoFilterActive = isDemoActive && isDemoUser;
@@ -2428,7 +2433,11 @@ const HomePage = () => {
                 <Route
                   path="/payroll"
                   element={
-                    <ProtectedRoute requiredPermissions={["canViewPayroll"]}>
+                    // TEMPORARY PAYROLL RESTRICTION:
+                    // Payroll is restricted to Developer access while the module is under
+                    // development. HR access will be enabled after Payroll validation and
+                    // stabilization.
+                    <ProtectedRoute requiredPermissions={["canViewPayroll"]} developerOnly>
                       <PayrollPage />
                     </ProtectedRoute>
                   }

@@ -54,6 +54,10 @@ const employeeSchema = new mongoose.Schema(
     isSignatoryActive: { type: Boolean, default: true }, // New field
     isDefaultSignatory: { type: Boolean, default: false },
     signatoryDesignation: { type: [String] },
+    // Explicit per-employee override: employees whose DTR this signatory signs
+    // regardless of unit/section match. Stores empId strings (not ObjectId
+    // refs), consistent with the rest of this schema's employee cross-references.
+    assignedEmployeeIds: { type: [String], default: [] },
     dateOfEffectivityStart: { type: Date },
     dateOfEffectivityEnd: { type: Date },
     alternateSignatoryEmpId: { type: String },

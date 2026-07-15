@@ -37,3 +37,21 @@ export const requirePermissions = (permissions, options = {}) => {
 
 export const requireAnyPermission = (permissions, options = {}) =>
   requirePermissions(permissions, { ...options, any: true });
+
+// TEMPORARY PAYROLL RESTRICTION:
+// Payroll is restricted to Developer access while the module is under development.
+// HR access will be enabled after Payroll validation and stabilization.
+// Unlike requirePermissions(), this does NOT bypass for isAdmin or permission flags —
+// only userType === "developer" is allowed. Centralized here so it can be reused by
+// any Payroll route/controller without repeating the check inline.
+export const requireDeveloperOnly = (req, res, next) => {
+  const user = req.user;
+
+  if (!user) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
+
+  if (user.userType === "developer") return next();
+
+  return forbidden(res);
+};

@@ -11,7 +11,8 @@ export const list = async (req, res) => {
         { endDate: { $exists: true, $ne: null, $gte: new Date(start) } },
       ];
     }
-    const docs = await LocalHoliday.find(query).sort({ date: 1 });
+    // Most-recently-encoded first (not effective date) — see task requirement.
+    const docs = await LocalHoliday.find(query).sort({ createdAt: -1 });
     res.json({ success: true, data: docs });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });

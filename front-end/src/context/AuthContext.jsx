@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect } from "react";
+import React, { createContext, useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   secureGet,
@@ -37,6 +37,18 @@ export const AuthProvider = ({ children }) => {
     return legacy || null;
   });
 
+  // Keep a live ref to the current user so the socket-listener effect below
+  // doesn't need `user` in its dependency array. Without this, every
+  // setUser() call (e.g. from onUserAccessUpdated itself) would retrigger
+  // the effect, tearing down and reconnecting the socket — creating a race
+  // window where a fast follow-up "user-access-updated" push from the server
+  // could arrive while the socket is mid-reconnect and be silently dropped
+  // (emitToUser() no-ops when it finds no registered socket for the user).
+  const userRef = useRef(user);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
   useEffect(() => {
     if (token) {
       axiosInstance.defaults.headers.common[
@@ -51,15 +63,16 @@ export const AuthProvider = ({ children }) => {
       socket.emit("store-user", user); // Tell the server who is connected
       // When socket reconnects (e.g., network hiccup), re-announce the user
       const onConnect = () => {
-        socket.emit("store-user", user);
+        socket.emit("store-user", userRef.current);
       };
       const onAvatarUpdated = (payload) => {
         try {
-          if (payload && String(payload.userId) === String(user._id) && payload.avatarUrl) {
+          const current = userRef.current;
+          if (payload && current && String(payload.userId) === String(current._id) && payload.avatarUrl) {
             // Skip cache-busting for data: URLs (base64) – they are unique by content
             const url = payload.avatarUrl;
             const finalUrl = url.startsWith('data:') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${Date.now()}`;
-            const updated = { ...user, avatarUrl: finalUrl };
+            const updated = { ...current, avatarUrl: finalUrl };
             setUser(updated);
             secureSessionStore("user", updated);
           }
@@ -68,10 +81,11 @@ export const AuthProvider = ({ children }) => {
 
       const onUserAccessUpdated = (payload) => {
         try {
+          const current = userRef.current;
           const targetId = payload?.userId;
           const updated = payload?.user;
-          if (!targetId || !updated) return;
-          if (String(targetId) !== String(user._id)) return;
+          if (!targetId || !updated || !current) return;
+          if (String(targetId) !== String(current._id)) return;
 
           // Detect which permissions were revoked
           const dangerZoneKeys = ['isAdmin', 'canManageUsers', 'canAccessDeveloper', 'canSeeDev'];
@@ -84,7 +98,7 @@ export const AuthProvider = ({ children }) => {
             'canViewMessages', 'canManageMessages', 'canAccessConfigSettings',
             'showSalaryAmounts',
           ];
-          const revokedKeys = allPermKeys.filter(k => user[k] && !updated[k]);
+          const revokedKeys = allPermKeys.filter(k => current[k] && !updated[k]);
 
           // Update current user in-session so route guards/menus refresh immediately
           setUser(updated);
@@ -112,7 +126,13 @@ export const AuthProvider = ({ children }) => {
     return () => {
       socket.disconnect();
     };
-  }, [user, token]);
+    // Intentionally NOT depending on `user` — see userRef above. This effect
+    // should only re-run on login/logout (token transitions), not on every
+    // in-session user object update (avatar/access pushes), so those pushes
+    // don't cause a disconnect/reconnect race on the very channel that just
+    // delivered them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
   const login = async (credentials) => {
     const res = await axiosInstance.post("/users/login", credentials);

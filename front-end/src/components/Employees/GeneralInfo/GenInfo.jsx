@@ -567,7 +567,8 @@ const GenInfo = () => {
             />
           </Tooltip>
 
-          {hasPermission(["canViewPayroll"]) && (
+          {/* TEMPORARY PAYROLL RESTRICTION: Developer-only while under development. */}
+          {hasPermission(["canViewPayroll"]) && user?.userType === "developer" && (
             <Tooltip title="Payroll">
               <Button
                 size="small"

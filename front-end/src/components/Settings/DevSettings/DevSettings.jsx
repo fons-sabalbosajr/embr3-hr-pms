@@ -4192,11 +4192,14 @@ const DevSettings = () => {
               onChange: (p, s) => fetchBugReports(p, s) }}
             columns={[
               { title: "Title", dataIndex: "title", key: "title", render: (t) => t || "(no title)", width: 180 },
-              { title: "Source", dataIndex: "source", key: "source", render: (s) => <Tag color={s === "runtime" ? "red" : "blue"}>{s || "manual"}</Tag>, width: 80 },
+              { title: "Source", dataIndex: "source", key: "source", render: (s) => <Tag color={s === "runtime" ? "red" : s === "backend" ? "purple" : "blue"}>{s || "manual"}</Tag>, width: 80 },
               { title: "Status", dataIndex: "status", key: "status", render: (s) => <Tag color={s === "resolved" ? "green" : "volcano"}>{s || "open"}</Tag>, width: 90 },
               { title: "Count", dataIndex: "count", key: "count", render: (c) => c || 1, width: 70, align: "center" },
               { title: "Reporter", key: "reporter", render: (_, r) => r.reporterName || r.employeeId || "-", width: 140 },
-              { title: "Page URL", dataIndex: "pageUrl", key: "pageUrl", render: (p) => (p && p.length > 40 ? p.slice(0, 40) + "…" : p || "-"), width: 200 },
+              { title: "Page / Route", key: "pageOrRoute", render: (_, r) => {
+                const v = r.pageUrl || r.route || "-";
+                return v.length > 40 ? v.slice(0, 40) + "…" : v;
+              }, width: 200 },
               { title: "First Seen", dataIndex: "firstSeenAt", key: "firstSeenAt", render: (v, r) => v ? dayjs(v).format("MM/DD/YYYY HH:mm") : (r.createdAt ? dayjs(r.createdAt).format("MM/DD/YYYY HH:mm") : ""), width: 150 },
               { title: "Last Seen", dataIndex: "lastSeenAt", key: "lastSeenAt", render: (v, r) => v ? dayjs(v).format("MM/DD/YYYY HH:mm") : (r.createdAt ? dayjs(r.createdAt).format("MM/DD/YYYY HH:mm") : ""), width: 150 },
               { title: "Action", key: "action", render: (_, row) => (
@@ -4212,11 +4215,13 @@ const DevSettings = () => {
             {bugDetailObj && (
               <Space direction="vertical" style={{ width: "100%" }} size="small">
                 <Text type="secondary">Status: {bugDetailObj.status || "open"} • Source: {bugDetailObj.source || "manual"} • Submitted {bugDetailObj.createdAt ? dayjs(bugDetailObj.createdAt).format("MM/DD/YYYY HH:mm") : ""}</Text>
-                {bugDetailObj.source === "runtime" && (
+                {(bugDetailObj.source === "runtime" || bugDetailObj.source === "backend") && (
                   <Text type="secondary">
                     Occurred {bugDetailObj.count || 1}x • First seen {bugDetailObj.firstSeenAt ? dayjs(bugDetailObj.firstSeenAt).format("MM/DD/YYYY HH:mm") : "-"} • Last seen {bugDetailObj.lastSeenAt ? dayjs(bugDetailObj.lastSeenAt).format("MM/DD/YYYY HH:mm") : "-"}
                   </Text>
                 )}
+                {bugDetailObj.errorType && <Text>Error type: {bugDetailObj.errorType}</Text>}
+                {bugDetailObj.route && <Text>Route: {bugDetailObj.route}</Text>}
                 {bugDetailObj.reporterName && <Text>Reporter: {bugDetailObj.reporterName}</Text>}
                 {bugDetailObj.reporterEmail && <Text>Email: {bugDetailObj.reporterEmail}</Text>}
                 {bugDetailObj.pageUrl && <Text>Page: {bugDetailObj.pageUrl}</Text>}

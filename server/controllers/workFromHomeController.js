@@ -39,7 +39,10 @@ export const list = async (req, res) => {
 
     if (!includeInactive) query.active = { $ne: false };
 
-    const data = await WorkFromHome.find(query).sort({ date: 1 }).lean();
+    // Admin management table: most-recently-encoded first (not effective
+    // date). The public calendar list below stays chronological — different
+    // use case (a calendar display, not a "recent activity" list).
+    const data = await WorkFromHome.find(query).sort({ createdAt: -1 }).lean();
     res.json({ success: true, data });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });

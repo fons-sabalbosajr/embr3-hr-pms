@@ -54,6 +54,8 @@ const DTRDataTab = () => {
   const [previewPage, setPreviewPage] = useState(1);
   const [previewPageSize, setPreviewPageSize] = useState(5);
   const [deleteProgress, setDeleteProgress] = useState(null);
+  const [deleteStarting, setDeleteStarting] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
   const deletePollRef = React.useRef(null);
   const [editLogs, setEditLogs] = useState([]);
   const [editLogsLoading, setEditLogsLoading] = useState(false);
@@ -188,14 +190,29 @@ const DTRDataTab = () => {
     }
   };
 
-  // handle search across fetched (already date-filtered) data
+  // Handle search across fetched (already date-filtered) data. Searches only
+  // the fields actually shown/meaningful in the table instead of
+  // JSON.stringify()'ing every record on every keystroke (that scanned the
+  // full object graph, including internal field names, for no benefit).
   useEffect(() => {
     const lowered = (searchText || "").toLowerCase();
-    const results = (data || []).filter((d) =>
-      JSON.stringify(d || {})
-        .toLowerCase()
-        .includes(lowered),
-    );
+    if (!lowered) {
+      setFiltered(data || []);
+      setPage(1);
+      return;
+    }
+    const results = (data || []).filter((d) => {
+      const haystack = [
+        d?.DTR_Record_Name,
+        d?.Uploaded_By,
+        d?.DTR_Cut_Off?.start ? dayjs(d.DTR_Cut_Off.start).format("YYYY-MM-DD") : "",
+        d?.DTR_Cut_Off?.end ? dayjs(d.DTR_Cut_Off.end).format("YYYY-MM-DD") : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(lowered);
+    });
     setFiltered(results);
     setPage(1);
   }, [searchText, data]);
@@ -270,8 +287,10 @@ const DTRDataTab = () => {
   }, [editModalOpen, editing?._id, watchedCutOff]);
 
   const saveEdit = async () => {
+    if (savingEdit) return; // guard against double-submit (e.g. fast double-click)
     try {
       const values = await form.validateFields();
+      setSavingEdit(true);
       const payload = {
         DTR_Record_Name: (values.DTR_Record_Name || "").toString().trim(),
         DTR_Cut_Off: {
@@ -288,7 +307,14 @@ const DTRDataTab = () => {
       fetchData();
     } catch (err) {
       const msg = err?.response?.data?.message;
-      swalError(msg ? `Update failed: ${msg}` : "Update failed");
+      // form.validateFields() rejects with a validation error object (no
+      // response), not an Axios error — only show the "Update failed" toast
+      // for actual request failures.
+      if (err?.response || err?.request) {
+        swalError(msg ? `Update failed: ${msg}` : "Update failed");
+      }
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -338,7 +364,8 @@ const DTRDataTab = () => {
   };
 
   const startDeleteJob = async () => {
-    if (!previewRecord) return;
+    if (!previewRecord || deleteStarting) return; // guard against double-click starting two jobs
+    setDeleteStarting(true);
     try {
       const res = await axiosInstance.delete(`/dtrdatas/${previewRecord._id}`);
       if (res.data && res.data.success && res.data.jobId) {
@@ -378,6 +405,8 @@ const DTRDataTab = () => {
     } catch (err) {
       console.error("Start delete failed", err);
       swalError("Failed to start delete");
+    } finally {
+      setDeleteStarting(false);
     }
   };
 
@@ -1098,10 +1127,10 @@ const DTRDataTab = () => {
           previewLoading
             ? null
             : [
-                <Button key="cancel" onClick={() => setPreviewModalOpen(false)}>
+                <Button key="cancel" onClick={() => setPreviewModalOpen(false)} disabled={deleteStarting}>
                   Cancel
                 </Button>,
-                <Button key="delete" danger onClick={startDeleteJob}>
+                <Button key="delete" danger loading={deleteStarting} onClick={startDeleteJob}>
                   Confirm Delete
                 </Button>,
               ]
@@ -1255,6 +1284,8 @@ const DTRDataTab = () => {
         onCancel={() => setEditModalOpen(false)}
         onOk={saveEdit}
         okText="Save"
+        confirmLoading={savingEdit}
+        cancelButtonProps={{ disabled: savingEdit }}
         width={900}
       >
         <Form layout="vertical" form={form}>

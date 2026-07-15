@@ -154,8 +154,8 @@ function formatResolutionTime(v) {
 
 /**
  * Fetch the configurable DTR-form signatory settings (immediate supervisor
- * label + optional higher-level / Regional Director signatory). Public endpoint
- * so it also works in the unauthenticated employee preview.
+ * label). Public endpoint so it also works in the unauthenticated employee
+ * preview.
  */
 async function fetchDtrFormSettings() {
   try {
@@ -163,9 +163,6 @@ async function fetchDtrFormSettings() {
     return res.data || {};
   } catch {
     return {
-      showRegionalDirector: false,
-      regionalDirectorName: "",
-      regionalDirectorTitle: "Regional Director",
       supervisorLabel: "Section Incharge/Supervisor",
     };
   }
@@ -190,9 +187,11 @@ function getTrainingOnDay(trainings, dateKey) {
     if (Array.isArray(t.attendanceDates) && t.attendanceDates.length) {
       return t.attendanceDates.some((ad) => parseInLocalTz(ad).isSame(day, "day"));
     }
-    if (!t.trainingDate || t.trainingDate.length < 2) return false;
+    if (!t.trainingDate || !t.trainingDate.length) return false;
     const start = parseInLocalTz(t.trainingDate[0]);
-    const end = parseInLocalTz(t.trainingDate[1]);
+    // Single-day legacy records store trainingDate as a 1-element array —
+    // treat start === end rather than dropping the training entirely.
+    const end = t.trainingDate.length > 1 ? parseInLocalTz(t.trainingDate[1]) : start;
     if (!start.isValid() || !end.isValid()) return false;
     return day.isSameOrAfter(start, "day") && day.isSameOrBefore(end, "day");
   });
@@ -588,8 +587,10 @@ export async function generateDTRPdf({
       // Larger, black table text for readability on the printed slip. Time
       // values are short ("h:mm") so the 6 columns still fit the 90mm width.
       fontSize: 10,
-      cellPadding: 1.3,
-      minCellHeight: 6,
+      // Shorter cells keep a full cut-off's rows (including wrapped/merged
+      // weekend, holiday, and training rows) from spilling onto a second page.
+      cellPadding: 0.9,
+      minCellHeight: 4.5,
       textColor: 0,
       lineColor: 0,
       lineWidth: 0.3,
@@ -640,9 +641,9 @@ export async function generateDTRPdf({
               data.cell.styles.halign = "center";
               data.cell.styles.valign = "middle";
               data.cell.styles.fontSize = 9;
-              data.cell.styles.cellPadding = 1.3;
+              data.cell.styles.cellPadding = 0.9;
               data.cell.styles.overflow = "linebreak";
-              data.cell.styles.minCellHeight = 8;
+              data.cell.styles.minCellHeight = 6;
               data.cell.text = [block.text.replace(/\s+/g, " ")];
               data.cell.styles.fillColor = [230, 230, 230];
             } else {
@@ -663,9 +664,9 @@ export async function generateDTRPdf({
             data.cell.styles.halign = "center";
             data.cell.styles.valign = "middle";
             data.cell.styles.fontSize = fontSize; // size according to row type
-            data.cell.styles.cellPadding = 1.3; // minimal padding
+            data.cell.styles.cellPadding = 0.9; // minimal padding
             data.cell.styles.overflow = "linebreak"; // wrap text
-            data.cell.styles.minCellHeight = 8; // adjust row height slightly taller
+            data.cell.styles.minCellHeight = 6; // adjust row height slightly taller
             data.cell.text = [normalizedText]; // wrap text properly
           } else if (data.column.index > 1) {
             data.cell.text = "";
@@ -711,14 +712,7 @@ export async function generateDTRPdf({
   // Guard against the signature block clipping off the bottom of the page
   // when a long table (e.g. many merged holiday/training rows) pushes
   // finalY close to the page edge — start a fresh page instead.
-  // RD signs only the DTR of a designated signatory (their own form has no
-  // higher-level supervisor to sign it); normal employees show their
-  // assigned supervisor/signatory only, never the RD.
-  const showRD =
-    Boolean(employee?.isSignatory) &&
-    dtrFormSettings.showRegionalDirector &&
-    dtrFormSettings.regionalDirectorName;
-  const neededSignatureHeight = showRD ? 46 : 31;
+  const neededSignatureHeight = 31;
   if (certY + neededSignatureHeight > docHeight - 8) {
     doc.addPage([docWidth, docHeight]);
     certY = 20;
@@ -744,11 +738,17 @@ export async function generateDTRPdf({
   doc.text("Name of the Employee", centerX, certY + 16, { align: "center" });
 
   const supervisorY = certY + 23;
-  const signatory = signatories.find(
-    (sig) =>
-      sig.signatoryDesignation &&
-      sig.signatoryDesignation.includes(employee.sectionOrUnit)
-  );
+  // An individually-assigned signatory (explicit per-employee override) takes
+  // priority over the unit/section match.
+  const signatory =
+    signatories.find(
+      (sig) => Array.isArray(sig.assignedEmployeeIds) && sig.assignedEmployeeIds.includes(employee.empId)
+    ) ||
+    signatories.find(
+      (sig) =>
+        sig.signatoryDesignation &&
+        sig.signatoryDesignation.includes(employee.sectionOrUnit)
+    );
 
   const supervisorName = signatory ? signatory.name : "";
   const supervisorLabel = dtrFormSettings.supervisorLabel || "Section Incharge/Supervisor";
@@ -766,20 +766,6 @@ export async function generateDTRPdf({
   doc.text(supervisorLabel, centerX, supervisorY + 4, {
     align: "center",
   });
-
-  // ── Optional higher-level signatory (Regional Director), configurable ──
-  if (showRD) {
-    const rdY = supervisorY + 15;
-    doc.text("_______________________________", centerX, rdY, { align: "center" });
-    doc.setFont("Times", "bold");
-    fitText(doc, reformatName(dtrFormSettings.regionalDirectorName) || "", centerX, rdY, 80, {
-      align: "center",
-    });
-    doc.setFont("Times", "normal");
-    doc.text(dtrFormSettings.regionalDirectorTitle || "Regional Director", centerX, rdY + 4, {
-      align: "center",
-    });
-  }
 
   doc.setFontSize(7);
   doc.text("EMBR3 DTR Management System", 3, 295);
@@ -1128,8 +1114,10 @@ export async function generateBatchDTRPdf(printerTray) {
         // Larger, black text — each batch DTR spans ~95mm so the columns still
         // fit comfortably while being far more readable when printed.
         fontSize: 8.5,
-        cellPadding: 1.1,
-        minCellHeight: 6,
+        // Shorter cells so a full cut-off fits on a single A4 page for batch
+        // printing (two DTRs per page) instead of spilling to a second page.
+        cellPadding: 0.7,
+        minCellHeight: 4.5,
         textColor: 0,
         lineColor: 0,
         lineWidth: 0.2,
@@ -1181,9 +1169,9 @@ export async function generateBatchDTRPdf(printerTray) {
                 data.cell.styles.halign = "center";
                 data.cell.styles.valign = "middle";
                 data.cell.styles.fontSize = 7;
-                data.cell.styles.cellPadding = 1.1;
+                data.cell.styles.cellPadding = 0.7;
                 data.cell.styles.overflow = "linebreak";
-                data.cell.styles.minCellHeight = 6;
+                data.cell.styles.minCellHeight = 4.5;
                 data.cell.text = [block.text.replace(/\s+/g, " ")];
                 data.cell.styles.fillColor = [230, 230, 230];
               } else {
@@ -1205,9 +1193,9 @@ export async function generateBatchDTRPdf(printerTray) {
               data.cell.styles.halign = "center";
               data.cell.styles.valign = "middle";
               data.cell.styles.fontSize = fontSize;
-              data.cell.styles.cellPadding = 1.1;
+              data.cell.styles.cellPadding = 0.7;
               data.cell.styles.overflow = "linebreak";
-              data.cell.styles.minCellHeight = 6;
+              data.cell.styles.minCellHeight = 4.5;
               data.cell.text = [normalizedText];
             } else if (data.column.index > 1) {
               data.cell.text = "";
@@ -1266,11 +1254,17 @@ export async function generateBatchDTRPdf(printerTray) {
     doc.text("Name of the Employee", centerX, certY + 13, { align: "center" });
 
     const supervisorY = certY + 19;
-    const signatory = signatories.find(
-      (sig) =>
-        sig.signatoryDesignation &&
-        sig.signatoryDesignation.includes(employee.sectionOrUnit)
-    );
+    // An individually-assigned signatory (explicit per-employee override) takes
+    // priority over the unit/section match.
+    const signatory =
+      signatories.find(
+        (sig) => Array.isArray(sig.assignedEmployeeIds) && sig.assignedEmployeeIds.includes(employee.empId)
+      ) ||
+      signatories.find(
+        (sig) =>
+          sig.signatoryDesignation &&
+          sig.signatoryDesignation.includes(employee.sectionOrUnit)
+      );
 
     const supervisorName = signatory ? signatory.name : "";
 
@@ -1289,23 +1283,6 @@ export async function generateBatchDTRPdf(printerTray) {
     doc.text(dtrFormSettings.supervisorLabel || "Section Incharge/Supervisor", centerX, supervisorY + 3, {
       align: "center",
     });
-
-    // RD signs only a designated signatory's own DTR; normal employees show
-    // their assigned supervisor/signatory only, never the RD.
-    if (
-      employee?.isSignatory &&
-      dtrFormSettings.showRegionalDirector &&
-      dtrFormSettings.regionalDirectorName
-    ) {
-      const rdY = supervisorY + 11;
-      doc.text("_______________________________", centerX, rdY, { align: "center" });
-      doc.setFont("Times", "bold");
-      doc.setFontSize(7);
-      fitText(doc, reformatName(dtrFormSettings.regionalDirectorName) || "", centerX, rdY, halfWidth - dtrMargin * 2 - 6, { align: "center" });
-      doc.setFont("Times", "normal");
-      doc.setFontSize(6.5);
-      doc.text(dtrFormSettings.regionalDirectorTitle || "Regional Director", centerX, rdY + 3, { align: "center" });
-    }
 
     doc.setFontSize(5.5);
     doc.text("EMBR3 DTR Management System", leftMargin, 295);

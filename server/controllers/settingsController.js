@@ -148,6 +148,16 @@ export const updateSettings = async (req, res) => {
       body.timekeeping = tk;
     }
 
+    // dtrForm is also editable from this general endpoint (Settings >
+    // Timekeeping > DTR Generation), which doesn't send every dtrForm field
+    // (e.g. regionalDirectorEmpId, set only from the dedicated Regional
+    // Director tab). Merge instead of wholesale-replacing the subdocument so
+    // an update here can't silently drop fields it doesn't know about.
+    if (body.dtrForm) {
+      const curDtrForm = oldSettings?.dtrForm || {};
+      body.dtrForm = { ...curDtrForm, ...body.dtrForm };
+    }
+
     const settings = await Settings.findOneAndUpdate(
       { singleton: "singleton" },
       { $set: body },
@@ -212,9 +222,9 @@ export const getPublicSecuritySettings = async (req, res) => {
   }
 };
 
-// @desc    Update the DTR-form signatory config (immediate supervisor label +
-//          optional Regional Director signatory). Kept separate from the main
-//          settings PUT so HR signatory managers can update it too.
+// @desc    Update the DTR-form signatory config (immediate supervisor label).
+//          Kept separate from the main settings PUT so HR signatory managers
+//          can update it too.
 // @route   PUT /api/settings/dtr-form
 // @access  Private (canEditEmployees OR canAccessSettings)
 export const updateDtrFormSettings = async (req, res) => {
@@ -223,14 +233,6 @@ export const updateDtrFormSettings = async (req, res) => {
     const cur = s.dtrForm || {};
     const b = req.body || {};
     const next = {
-      showRegionalDirector:
-        b.showRegionalDirector !== undefined ? Boolean(b.showRegionalDirector) : !!cur.showRegionalDirector,
-      regionalDirectorName:
-        b.regionalDirectorName !== undefined ? String(b.regionalDirectorName || "").trim() : cur.regionalDirectorName || "",
-      regionalDirectorTitle:
-        b.regionalDirectorTitle !== undefined
-          ? String(b.regionalDirectorTitle || "Regional Director").trim()
-          : cur.regionalDirectorTitle || "Regional Director",
       supervisorLabel:
         b.supervisorLabel !== undefined
           ? String(b.supervisorLabel || "Section Incharge/Supervisor").trim()
@@ -258,16 +260,10 @@ export const getPublicDtrFormSettings = async (req, res) => {
     const s = await Settings.getSingleton();
     const f = s?.dtrForm || {};
     res.status(200).json({
-      showRegionalDirector: Boolean(f.showRegionalDirector),
-      regionalDirectorName: f.regionalDirectorName || "",
-      regionalDirectorTitle: f.regionalDirectorTitle || "Regional Director",
       supervisorLabel: f.supervisorLabel || "Section Incharge/Supervisor",
     });
   } catch (error) {
     res.status(200).json({
-      showRegionalDirector: false,
-      regionalDirectorName: "",
-      regionalDirectorTitle: "Regional Director",
       supervisorLabel: "Section Incharge/Supervisor",
     });
   }

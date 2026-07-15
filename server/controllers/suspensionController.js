@@ -15,7 +15,8 @@ export const list = async (req, res) => {
     if (!includeInactive || includeInactive === "false") {
       query.active = { $ne: false };
     }
-    const docs = await Suspension.find(query).sort({ date: 1 });
+    // Most-recently-encoded first (not effective date) — see task requirement.
+    const docs = await Suspension.find(query).sort({ createdAt: -1 });
     res.json({ success: true, data: docs });
   } catch (e) {
     res.status(500).json({ success: false, message: e.message });

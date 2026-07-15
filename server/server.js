@@ -6,6 +6,34 @@ import { initSocket } from "./socket.js";
 import { verifyEmailTransport } from "./utils/email.js";
 import Settings from "./models/Settings.js";
 import app from "./app.js";
+import { recordAppError } from "./utils/bugReportTracker.js";
+
+// Safety-net capture for errors that escape Express entirely (e.g. a
+// forgotten .catch() on a detached async call). This is observability only —
+// intentionally does NOT call process.exit(); changing crash/restart policy
+// is a separate decision from tracking that an error happened.
+process.on("unhandledRejection", (reason) => {
+  const err = reason instanceof Error ? reason : new Error(String(reason));
+  console.error("[UnhandledRejection]", err);
+  recordAppError({
+    message: err.message,
+    stack: err.stack,
+    errorType: err.name || "UnhandledRejection",
+    source: "backend",
+    route: "process:unhandledRejection",
+  });
+});
+
+process.on("uncaughtException", (err) => {
+  console.error("[UncaughtException]", err);
+  recordAppError({
+    message: err?.message,
+    stack: err?.stack,
+    errorType: err?.name || "UncaughtException",
+    source: "backend",
+    route: "process:uncaughtException",
+  });
+});
 
 // Prefer PORT for Render/Heroku compatibility, fallback to SERVER_PORT and 5000 locally
 const PORT = process.env.PORT || process.env.SERVER_PORT || 5000;

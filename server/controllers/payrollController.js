@@ -247,9 +247,13 @@ async function buildPayrollRows({ cutoff, filters = {} }) {
       if (p.empId) emp = employeeByAcNo.get(normalizeAcNo(p.empId)) || employeeByEmpIdStr.get(String(p.empId));
       if (!emp && p.name) emp = employeeByNormName.get(normalizeName(p.name));
       if (!emp) continue;
-      const dates =
-        Array.isArray(p.attendanceDates) && p.attendanceDates.length ? p.attendanceDates : t.trainingDate || [];
-      for (const dt of dates) addOverlay(trainingByEmp, emp, dateKeyOf(dt), tLabel, t.name || "Training");
+      if (Array.isArray(p.attendanceDates) && p.attendanceDates.length) {
+        for (const dt of p.attendanceDates) addOverlay(trainingByEmp, emp, dateKeyOf(dt), tLabel, t.name || "Training");
+      } else if (Array.isArray(t.trainingDate) && t.trainingDate.length) {
+        // Legacy record without per-participant attendanceDates: overlay every
+        // day in the range, not just the start/end points.
+        expandRange(t.trainingDate[0], t.trainingDate[1], (dk) => addOverlay(trainingByEmp, emp, dk, tLabel, t.name || "Training"));
+      }
     }
   }
 

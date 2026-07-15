@@ -69,9 +69,6 @@ const DEFAULTS = {
 };
 
 const DTR_FORM_DEFAULTS = {
-  showRegionalDirector: false,
-  regionalDirectorName: "",
-  regionalDirectorTitle: "Regional Director",
   supervisorLabel: "Section Incharge/Supervisor",
 };
 
@@ -109,10 +106,7 @@ export default function TimekeepingSettings() {
       flexiWindowEnd: toDayjs(merged.flexiWindowEnd),
       lunchStart: toDayjs(merged.lunchStart),
       lunchEnd: toDayjs(merged.lunchEnd),
-      // DTR form signatories
-      showRegionalDirector: df.showRegionalDirector,
-      regionalDirectorName: df.regionalDirectorName,
-      regionalDirectorTitle: df.regionalDirectorTitle,
+      // DTR form signatories (WHO signs is configured on DTR Reports > Payroll Signatories)
       supervisorLabel: df.supervisorLabel,
     });
   };
@@ -165,9 +159,6 @@ export default function TimekeepingSettings() {
         lunchEnd: toHM(values.lunchEnd),
       },
       dtrForm: {
-        showRegionalDirector: !!values.showRegionalDirector,
-        regionalDirectorName: (values.regionalDirectorName || "").trim(),
-        regionalDirectorTitle: (values.regionalDirectorTitle || "Regional Director").trim(),
         supervisorLabel: (values.supervisorLabel || "Section Incharge/Supervisor").trim(),
       },
     };
@@ -468,9 +459,9 @@ export default function TimekeepingSettings() {
                   <>
                     <Divider orientation="left">DTR Form Signatories</Divider>
                     <Text type="secondary">
-                      Configure the signature blocks printed on generated DTR forms. The immediate
-                      section supervisor is resolved automatically; you may also print a higher-level
-                      signatory (e.g. the Regional Director).
+                      Configure the signature block printed on generated DTR forms. The immediate
+                      section supervisor is resolved automatically. To designate WHO signs for a
+                      specific employee, use DTR Reports &gt; Payroll Signatories.
                     </Text>
                     <Row gutter={16} style={{ marginTop: 12 }}>
                       <Col xs={24} md={12}>
@@ -480,41 +471,6 @@ export default function TimekeepingSettings() {
                           tooltip="Text printed under the supervisor signature line."
                         >
                           <Input placeholder="Section Incharge/Supervisor" allowClear />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={24} md={12}>
-                        <Form.Item
-                          name="showRegionalDirector"
-                          label="Show higher-level signatory (Regional Director)"
-                          valuePropName="checked"
-                          tooltip="When on, an additional signature block is printed on generated DTR forms."
-                        >
-                          <Switch checkedChildren="Shown" unCheckedChildren="Hidden" />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={24} md={12}>
-                        <Form.Item
-                          noStyle
-                          shouldUpdate={(p, c) => p.showRegionalDirector !== c.showRegionalDirector}
-                        >
-                          {({ getFieldValue }) => (
-                            <Form.Item
-                              name="regionalDirectorName"
-                              label="Regional Director name"
-                              rules={
-                                getFieldValue("showRegionalDirector")
-                                  ? [{ required: true, message: "Enter the signatory name" }]
-                                  : []
-                              }
-                            >
-                              <Input placeholder="e.g. Juan D. Dela Cruz" allowClear />
-                            </Form.Item>
-                          )}
-                        </Form.Item>
-                      </Col>
-                      <Col xs={24} md={12}>
-                        <Form.Item name="regionalDirectorTitle" label="Signatory title">
-                          <Input placeholder="Regional Director" allowClear />
                         </Form.Item>
                       </Col>
                     </Row>

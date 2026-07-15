@@ -12,10 +12,8 @@ import {
   Form,
   Tooltip,
   Grid,
-  Tabs,
 } from "antd";
-import { TeamOutlined, CrownOutlined } from "@ant-design/icons";
-import RegionalDirectorSignatory from "./components/RegionalDirectorSignatory";
+import { TeamOutlined } from "@ant-design/icons";
 import {
   getEmployees,
   getSignatoryEmployees,
@@ -308,6 +306,7 @@ const Signatory = () => {
         isDefaultSignatory: false, // Mark as non-default
         isSignatoryActive: false, // Keep this for now, but it might be redundant with isDefaultSignatory
         signatoryDesignation: null, // Clear their designation if they are no longer default
+        assignedEmployeeIds: null, // Clear individual employee overrides too
         alternateSignatoryEmpId: null,
         alternateSignatoryName: null,
         alternateDateOfEffectivityStart: null,
@@ -391,6 +390,17 @@ const Signatory = () => {
                 ? "Default Signatory"
                 : "Alternate Signatory"}
             </Tag>
+          )}
+          {Array.isArray(record.assignedEmployeeIds) && record.assignedEmployeeIds.length > 0 && (
+            <Tooltip
+              title={record.assignedEmployeeIds
+                .map((id) => allRegularEmployees.find((e) => e.empId === id)?.name || id)
+                .join(", ")}
+            >
+              <Tag color="geekblue" style={{ marginTop: 5 }}>
+                Individually assigned: {record.assignedEmployeeIds.length}
+              </Tag>
+            </Tooltip>
           )}
         </div>
       ),
@@ -525,23 +535,7 @@ const Signatory = () => {
     </Card>
   );
 
-  return (
-    <Tabs
-      defaultActiveKey="signatories"
-      items={[
-        {
-          key: "signatories",
-          label: (<span><TeamOutlined /> DTR Signatories</span>),
-          children: signatoriesTab,
-        },
-        {
-          key: "regional-director",
-          label: (<span><CrownOutlined /> Regional Director Signatory</span>),
-          children: <RegionalDirectorSignatory />,
-        },
-      ]}
-    />
-  );
+  return signatoriesTab;
 };
 
 export default Signatory;
