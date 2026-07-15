@@ -121,6 +121,24 @@
   font-size: 11px;
 }
 
+/* A day whose time record was manually swapped for a training via
+   "Replace with Training" — same purple family as a naturally-scheduled
+   training, but with a dashed accent border so HR can tell at a glance
+   that this day's original punches were overridden, not just absent. */
+.view-dtr-modal :where(.training-cell--replaced) {
+  background-color: var(
+    --dtr-training-row-replaced-bg,
+    rgba(114, 46, 209, 0.2)
+  ) !important;
+  border: 1px dashed var(--dtr-training-text-color, #722ed1) !important;
+}
+
+.training-cell-replaced-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* ─── Responsive ─── */
 @media (max-width: 767px) {
   .view-dtr-modal :where(.ant-table) { font-size: 10px; }

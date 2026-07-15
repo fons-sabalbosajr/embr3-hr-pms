@@ -17,6 +17,7 @@ import {
   Select,
 } from "antd";
 import { swalSuccess, swalError, swalConfirm } from "../../utils/swalHelper";
+import { secureStore, secureRetrieve } from "../../../utils/secureStorage";
 import {
   SendOutlined,
   MessageOutlined,
@@ -81,8 +82,8 @@ const Messaging = ({ currentUser, tab = "inbox" }) => {
   // Drafts (local state)
   const [drafts, setDrafts] = useState(() => {
     try {
-      const saved = localStorage.getItem("msg_drafts");
-      return saved ? JSON.parse(saved) : [];
+      const saved = secureRetrieve("msg_drafts");
+      return Array.isArray(saved) ? saved : [];
     } catch { return []; }
   });
 
@@ -116,9 +117,9 @@ const Messaging = ({ currentUser, tab = "inbox" }) => {
   const inputRef = useRef(null);
   const userId = currentUser?._id;
 
-  // Persist drafts
+  // Persist drafts (encrypted — see utils/secureStorage.js)
   useEffect(() => {
-    localStorage.setItem("msg_drafts", JSON.stringify(drafts));
+    secureStore("msg_drafts", drafts);
   }, [drafts]);
 
   // ── API Calls ──────────────────────────────────────────────────────────

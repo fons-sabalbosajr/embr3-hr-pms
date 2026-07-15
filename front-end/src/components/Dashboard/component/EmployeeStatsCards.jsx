@@ -26,7 +26,9 @@ const EmployeeStatsCards = ({
               title="Total Employees"
               value={totalEmployees}
               prefix={
-                <UserOutlined className="stats-icon stats-icon-total" />
+                <span className="stats-icon-badge">
+                  <UserOutlined className="stats-icon stats-icon-total" />
+                </span>
               }
             />
           )}
@@ -42,7 +44,9 @@ const EmployeeStatsCards = ({
               title="Regular Employees"
               value={employeeTypeCounts.Regular || 0}
               prefix={
-                <TeamOutlined className="stats-icon stats-icon-regular" />
+                <span className="stats-icon-badge">
+                  <TeamOutlined className="stats-icon stats-icon-regular" />
+                </span>
               }
             />
           )}
@@ -58,7 +62,9 @@ const EmployeeStatsCards = ({
               title="COS Employees"
               value={employeeTypeCounts.COS || 0}
               prefix={
-                <TeamOutlined className="stats-icon stats-icon-cos" />
+                <span className="stats-icon-badge">
+                  <TeamOutlined className="stats-icon stats-icon-cos" />
+                </span>
               }
             />
           )}
@@ -79,7 +85,11 @@ const EmployeeStatsCards = ({
                 return `Present as of ${lastAttendanceDate || "-"}`;
               })()}
               value={`${presentCount}/${totalEmployees}`}
-              prefix={<CalendarOutlined className="stats-icon stats-icon-present" />}
+              prefix={
+                <span className="stats-icon-badge">
+                  <CalendarOutlined className="stats-icon stats-icon-present" />
+                </span>
+              }
             />
           )}
         </Card>

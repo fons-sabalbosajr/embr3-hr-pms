@@ -24,6 +24,18 @@ const parseInLocalTz = (value) => {
 // In-memory progress store for delete jobs (simple, cleared on restart)
 const deleteJobs = new Map();
 
+// Shared dedup key for DTR merge operations: mirrors the original per-log
+// dupFilter (normalizedAcNo, falling back to raw AC-No, plus exact Time match)
+// so logs can be deduped via an in-memory Map/Set instead of a findOne per log.
+const dtrLogDedupKey = (log) => {
+  const acNo =
+    log.normalizedAcNo ||
+    (log["AC-No"] ? String(log["AC-No"]).replace(/\D/g, "").replace(/^0+/, "") : null);
+  const acPart = acNo ? `ac:${acNo}` : log["AC-No"] ? `raw:${log["AC-No"]}` : "ac:none";
+  const timePart = log.Time ? new Date(log.Time).getTime() : "none";
+  return `${acPart}|t:${timePart}`;
+};
+
 export const deleteDTRDataJob = async (req, res) => {
   try {
     const { id } = req.params;
@@ -347,56 +359,73 @@ export const mergeDTRData = async (req, res) => {
     }
 
     const targetObjectId = new mongoose.Types.ObjectId(targetId);
+    const sourceObjectIds = sources.map((s) => s._id);
 
+    // Fetch all source logs and all existing target logs in two queries total,
+    // instead of one findOne per source log.
+    const [sourceLogs, targetLogs] = await Promise.all([
+      DTRLog.find({ DTR_ID: { $in: sourceObjectIds } }).lean(),
+      DTRLog.find({ DTR_ID: targetObjectId }).lean(),
+    ]);
+
+    const targetIdByKey = new Map(targetLogs.map((l) => [dtrLogDedupKey(l), l._id]));
+
+    const bulkOps = [];
+    const idsToDelete = [];
     let totalMoved = 0;
     let totalOverwritten = 0;
-    let totalSourceLogsProcessed = 0;
 
-    for (const source of sources) {
-      const sourceObjectId = source._id;
+    for (const srcLog of sourceLogs) {
+      const key = dtrLogDedupKey(srcLog);
+      const existingId = targetIdByKey.get(key);
 
-      // Fetch all logs belonging to the source record
-      const sourceLogs = await DTRLog.find({ DTR_ID: sourceObjectId }).lean();
-      totalSourceLogsProcessed += sourceLogs.length;
-
-      for (const srcLog of sourceLogs) {
-        // Check for duplicate in target: same normalizedAcNo (or AC-No) and same Time
-        const acNo = srcLog.normalizedAcNo || (srcLog["AC-No"] ? String(srcLog["AC-No"]).replace(/\D/g, "").replace(/^0+/, "") : null);
-        const dupFilter = { DTR_ID: targetObjectId, Time: srcLog.Time };
-        if (acNo) {
-          dupFilter.normalizedAcNo = acNo;
-        } else if (srcLog["AC-No"]) {
-          dupFilter["AC-No"] = srcLog["AC-No"];
-        }
-
-        const existingInTarget = await DTRLog.findOne(dupFilter);
-
-        if (existingInTarget) {
-          // Overwrite: update the existing target log with source data
-          existingInTarget.State = srcLog.State;
-          existingInTarget["New State"] = srcLog["New State"];
-          existingInTarget.Name = srcLog.Name;
-          existingInTarget.normalizedName = srcLog.normalizedName;
-          existingInTarget.Exception = srcLog.Exception;
-          await existingInTarget.save();
-          // Delete the source log since we merged it
-          await DTRLog.findByIdAndDelete(srcLog._id);
-          totalOverwritten++;
-        } else {
-          // Move: re-assign the log to the target record
-          await DTRLog.findByIdAndUpdate(srcLog._id, { DTR_ID: targetObjectId });
-          totalMoved++;
-        }
+      if (existingId) {
+        // Overwrite: update the existing target log with source data, drop the source log
+        bulkOps.push({
+          updateOne: {
+            filter: { _id: existingId },
+            update: {
+              $set: {
+                State: srcLog.State,
+                "New State": srcLog["New State"],
+                Name: srcLog.Name,
+                normalizedName: srcLog.normalizedName,
+                Exception: srcLog.Exception,
+              },
+            },
+          },
+        });
+        idsToDelete.push(srcLog._id);
+        totalOverwritten++;
+      } else {
+        // Move: re-assign the log to the target record
+        bulkOps.push({
+          updateOne: {
+            filter: { _id: srcLog._id },
+            update: { $set: { DTR_ID: targetObjectId } },
+          },
+        });
+        // Register this newly-moved log so later duplicates within the same
+        // source batch merge into it instead of both surviving independently.
+        targetIdByKey.set(key, srcLog._id);
+        totalMoved++;
       }
-
-      // Delete the now-empty source DTR Data record
-      await DTRData.findByIdAndDelete(sourceObjectId);
     }
+
+    if (idsToDelete.length) {
+      bulkOps.push({ deleteMany: { filter: { _id: { $in: idsToDelete } } } });
+    }
+    if (bulkOps.length) {
+      await DTRLog.bulkWrite(bulkOps);
+    }
+
+    // Delete the now-empty source DTR Data records
+    await DTRData.deleteMany({ _id: { $in: sourceObjectIds } });
 
     res.json({
       success: true,
       message: `Merged ${sources.length} record(s) into "${target.DTR_Record_Name}"`,
-      totalSourceLogsProcessed,
+      totalSourceLogsProcessed: sourceLogs.length,
       totalMoved,
       totalOverwritten,
       deletedSources: sources.length,
@@ -434,14 +463,23 @@ export const previewMergeDTRData = async (req, res) => {
     if (!sources.length) return res.status(404).json({ success: false, message: "No source records found" });
 
     const targetObjectId = new mongoose.Types.ObjectId(targetId);
+    const sourceObjectIds = sources.map((s) => s._id);
+    const sourceNameById = new Map(sources.map((s) => [String(s._id), s.DTR_Record_Name]));
 
-    // Get existing target logs - sample for preview
-    const existingTargetLogs = await DTRLog.find({ DTR_ID: targetObjectId })
-      .sort({ Time: 1 })
-      .limit(200)
-      .lean();
+    // Fetch full target log set once (for dedup) plus source logs once,
+    // instead of one findOne per source log.
+    const [existingCount, allTargetLogs, sourceLogs] = await Promise.all([
+      DTRLog.countDocuments({ DTR_ID: targetObjectId }),
+      DTRLog.find({ DTR_ID: targetObjectId }).lean(),
+      DTRLog.find({ DTR_ID: { $in: sourceObjectIds } }).lean(),
+    ]);
 
-    const existingCount = await DTRLog.countDocuments({ DTR_ID: targetObjectId });
+    // Sample of existing target logs for display (derived in memory instead of a second query)
+    const existingTargetLogs = [...allTargetLogs]
+      .sort((a, b) => new Date(a.Time) - new Date(b.Time))
+      .slice(0, 200);
+
+    const targetKeys = new Set(allTargetLogs.map((l) => dtrLogDedupKey(l)));
 
     // Collect source logs
     let newCount = 0;
@@ -449,40 +487,24 @@ export const previewMergeDTRData = async (req, res) => {
     const sampleNewLogs = [];
     const sampleOverwriteLogs = [];
 
-    for (const source of sources) {
-      const sourceObjectId = source._id;
-      const sourceLogs = await DTRLog.find({ DTR_ID: sourceObjectId }).lean();
+    for (const srcLog of sourceLogs) {
+      const key = dtrLogDedupKey(srcLog);
+      const entry = {
+        acNo: srcLog["AC-No"] || srcLog.normalizedAcNo || "",
+        time: srcLog.Time,
+        state: srcLog.State || srcLog["New State"] || "",
+        name: srcLog.Name || srcLog.normalizedName || "",
+        source: sourceNameById.get(String(srcLog.DTR_ID)) || "",
+      };
 
-      for (const srcLog of sourceLogs) {
-        const acNo = srcLog.normalizedAcNo || (srcLog["AC-No"] ? String(srcLog["AC-No"]).replace(/\D/g, "").replace(/^0+/, "") : null);
-        const dupFilter = { DTR_ID: targetObjectId, Time: srcLog.Time };
-        if (acNo) dupFilter.normalizedAcNo = acNo;
-        else if (srcLog["AC-No"]) dupFilter["AC-No"] = srcLog["AC-No"];
-
-        const exists = await DTRLog.findOne(dupFilter).lean();
-        if (exists) {
-          overwriteCount++;
-          if (sampleOverwriteLogs.length < 50) {
-            sampleOverwriteLogs.push({
-              acNo: srcLog["AC-No"] || srcLog.normalizedAcNo || "",
-              time: srcLog.Time,
-              state: srcLog.State || srcLog["New State"] || "",
-              name: srcLog.Name || srcLog.normalizedName || "",
-              source: source.DTR_Record_Name,
-            });
-          }
-        } else {
-          newCount++;
-          if (sampleNewLogs.length < 50) {
-            sampleNewLogs.push({
-              acNo: srcLog["AC-No"] || srcLog.normalizedAcNo || "",
-              time: srcLog.Time,
-              state: srcLog.State || srcLog["New State"] || "",
-              name: srcLog.Name || srcLog.normalizedName || "",
-              source: source.DTR_Record_Name,
-            });
-          }
-        }
+      if (targetKeys.has(key)) {
+        overwriteCount++;
+        if (sampleOverwriteLogs.length < 50) sampleOverwriteLogs.push(entry);
+      } else {
+        newCount++;
+        if (sampleNewLogs.length < 50) sampleNewLogs.push(entry);
+        // Duplicates within the source set itself should also preview as overwrites
+        targetKeys.add(key);
       }
     }
 
@@ -546,92 +568,123 @@ export const startMergeDTRData = async (req, res) => {
       mergedLogs: [],
     });
 
-    // Start background task 
+    // Start background task
     (async () => {
       try {
         const targetObjectId = new mongoose.Types.ObjectId(targetId);
+        const sourceObjectIds = sources.map((s) => s._id);
+        const sourceNameById = new Map(sources.map((s) => [String(s._id), s.DTR_Record_Name]));
+        const MERGE_BATCH_SIZE = 300;
 
-        // Count total source logs
-        let totalSource = 0;
-        for (const source of sources) {
-          totalSource += await DTRLog.countDocuments({ DTR_ID: source._id });
-        }
+        const totalSource = await DTRLog.countDocuments({ DTR_ID: { $in: sourceObjectIds } });
 
         const job = mergeJobs.get(jobId);
         job.total = totalSource;
         mergeJobs.set(jobId, { ...job });
+
+        // Load the target's existing logs once; duplicate checks are then
+        // in-memory Map lookups instead of a findOne per source log.
+        const targetLogs = await DTRLog.find({ DTR_ID: targetObjectId }).lean();
+        const targetIdByKey = new Map(targetLogs.map((l) => [dtrLogDedupKey(l), l._id]));
 
         let processed = 0;
         let moved = 0;
         let overwritten = 0;
         const mergedLogs = [];
 
-        for (const source of sources) {
-          const sourceObjectId = source._id;
-          const sourceLogs = await DTRLog.find({ DTR_ID: sourceObjectId }).lean();
+        const flushBatch = async (batch) => {
+          if (!batch.length) return;
+          const bulkOps = [];
+          const idsToDelete = [];
 
-          for (const srcLog of sourceLogs) {
-            // Check for cancellation
-            const currentJob = mergeJobs.get(jobId);
-            if (currentJob?.cancelled) {
-              mergeJobs.set(jobId, {
-                ...currentJob,
-                status: "cancelled",
-                processed,
-                moved,
-                overwritten,
-                mergedLogs,
+          for (const srcLog of batch) {
+            const key = dtrLogDedupKey(srcLog);
+            const existingId = targetIdByKey.get(key);
+            const isNew = !existingId;
+
+            if (existingId) {
+              bulkOps.push({
+                updateOne: {
+                  filter: { _id: existingId },
+                  update: {
+                    $set: {
+                      State: srcLog.State,
+                      "New State": srcLog["New State"],
+                      Name: srcLog.Name,
+                      normalizedName: srcLog.normalizedName,
+                      Exception: srcLog.Exception,
+                    },
+                  },
+                },
               });
-              return;
-            }
-
-            const acNo = srcLog.normalizedAcNo || (srcLog["AC-No"] ? String(srcLog["AC-No"]).replace(/\D/g, "").replace(/^0+/, "") : null);
-            const dupFilter = { DTR_ID: targetObjectId, Time: srcLog.Time };
-            if (acNo) dupFilter.normalizedAcNo = acNo;
-            else if (srcLog["AC-No"]) dupFilter["AC-No"] = srcLog["AC-No"];
-
-            const existingInTarget = await DTRLog.findOne(dupFilter);
-
-            const logEntry = {
-              acNo: srcLog["AC-No"] || srcLog.normalizedAcNo || "",
-              time: srcLog.Time,
-              state: srcLog.State || srcLog["New State"] || "",
-              name: srcLog.Name || srcLog.normalizedName || "",
-              source: source.DTR_Record_Name,
-              isNew: !existingInTarget,
-            };
-
-            if (existingInTarget) {
-              existingInTarget.State = srcLog.State;
-              existingInTarget["New State"] = srcLog["New State"];
-              existingInTarget.Name = srcLog.Name;
-              existingInTarget.normalizedName = srcLog.normalizedName;
-              existingInTarget.Exception = srcLog.Exception;
-              await existingInTarget.save();
-              await DTRLog.findByIdAndDelete(srcLog._id);
+              idsToDelete.push(srcLog._id);
               overwritten++;
             } else {
-              await DTRLog.findByIdAndUpdate(srcLog._id, { DTR_ID: targetObjectId });
+              bulkOps.push({
+                updateOne: {
+                  filter: { _id: srcLog._id },
+                  update: { $set: { DTR_ID: targetObjectId } },
+                },
+              });
+              targetIdByKey.set(key, srcLog._id);
               moved++;
             }
 
-            if (mergedLogs.length < 100) mergedLogs.push(logEntry);
+            if (mergedLogs.length < 100) {
+              mergedLogs.push({
+                acNo: srcLog["AC-No"] || srcLog.normalizedAcNo || "",
+                time: srcLog.Time,
+                state: srcLog.State || srcLog["New State"] || "",
+                name: srcLog.Name || srcLog.normalizedName || "",
+                source: sourceNameById.get(String(srcLog.DTR_ID)) || "",
+                isNew,
+              });
+            }
             processed++;
+          }
+
+          if (idsToDelete.length) {
+            bulkOps.push({ deleteMany: { filter: { _id: { $in: idsToDelete } } } });
+          }
+          await DTRLog.bulkWrite(bulkOps);
+
+          mergeJobs.set(jobId, {
+            ...mergeJobs.get(jobId),
+            processed,
+            moved,
+            overwritten,
+            mergedLogs,
+          });
+        };
+
+        const cursor = DTRLog.find({ DTR_ID: { $in: sourceObjectIds } }).lean().cursor();
+        let batch = [];
+
+        for await (const srcLog of cursor) {
+          // Check for cancellation (in-memory, cheap — checked per log same as before)
+          const currentJob = mergeJobs.get(jobId);
+          if (currentJob?.cancelled) {
             mergeJobs.set(jobId, {
-              ...mergeJobs.get(jobId),
+              ...currentJob,
+              status: "cancelled",
               processed,
               moved,
               overwritten,
               mergedLogs,
             });
+            return;
           }
 
-          // Delete source record
-          const jobCheck = mergeJobs.get(jobId);
-          if (!jobCheck?.cancelled) {
-            await DTRData.findByIdAndDelete(sourceObjectId);
+          batch.push(srcLog);
+          if (batch.length >= MERGE_BATCH_SIZE) {
+            await flushBatch(batch);
+            batch = [];
           }
         }
+        await flushBatch(batch);
+
+        // Delete the now-empty source DTR Data records
+        await DTRData.deleteMany({ _id: { $in: sourceObjectIds } });
 
         mergeJobs.set(jobId, {
           ...mergeJobs.get(jobId),

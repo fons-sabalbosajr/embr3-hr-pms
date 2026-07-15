@@ -1,4 +1,4 @@
-# QA Agent — EMBR3 HR PMS
+# QA Agent — EMBR3 DTRMS
 
 ## Mission
 Validate the system end-to-end with emphasis on:

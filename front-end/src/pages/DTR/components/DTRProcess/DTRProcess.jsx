@@ -2797,19 +2797,19 @@ const DTRProcess = ({ currentUser }) => {
               getTrainingDetailsOnDay={(emp, dateKey) => {
                 const trainings = employeeTrainings[emp.empId] || [];
                 return trainings.find((t) => {
-                  const d = dayjs(dateKey);
+                  const d = parseInLocalTz(dateKey);
                   // Check per-participant attendanceDates first
                   const participant = (t.participants || []).find(
                     (p) => p.empId === emp.empId,
                   );
                   if (participant?.attendanceDates?.length) {
                     return participant.attendanceDates.some((ad) =>
-                      dayjs(ad).isSame(d, "day"),
+                      parseInLocalTz(ad).isSame(d, "day"),
                     );
                   }
                   // Fallback to full training date range
-                  const start = dayjs(t.trainingDate?.[0]);
-                  const end = dayjs(t.trainingDate?.[1]);
+                  const start = parseInLocalTz(t.trainingDate?.[0]);
+                  const end = parseInLocalTz(t.trainingDate?.[1]);
                   if (!start.isValid() || !end.isValid()) return false;
                   return (
                     d.isSameOrAfter(start, "day") &&

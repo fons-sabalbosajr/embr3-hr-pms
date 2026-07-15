@@ -324,7 +324,7 @@ export const sendBugReportEmail = async ({ to, from, subject, message, meta = {}
         ${metaList ? `<ul style="margin-top:12px;padding-left:18px">${metaList}</ul>` : ''}
       </div>
       <div style="background:#fafafa;border-top:1px solid #eee;color:#888;padding:10px 16px;font-size:12px;text-align:center">
-        Automated email from EMBR3 HRPMS
+        Automated email from EMBR3 DTRMS
       </div>
     </div>`;
 
@@ -338,7 +338,7 @@ export const sendBugReportEmail = async ({ to, from, subject, message, meta = {}
   }
 
   return sendWithRetry({
-    from: `EMBR3 HRPMS <${process.env.EMAIL_USER}>`,
+    from: `EMBR3 DTRMS <${process.env.EMAIL_USER}>`,
     to,
     replyTo: from || undefined,
     subject: subject || 'Bug Report',

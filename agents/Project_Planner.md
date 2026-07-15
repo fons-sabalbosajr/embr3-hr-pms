@@ -1,7 +1,7 @@
-# Project Planner — EMBR3 HR PMS
+# Project Planner — EMBR3 DTRMS
 
 ## Product Summary
-EMBR3 HR PMS is a web-based HR + DTR + payroll support system. The app focuses on:
+EMBR3 DTRMS is a web-based HR + DTR + payroll support system. The app focuses on:
 - Authentication and account management (including avatar + password workflows)
 - Employee master records + supporting documents
 - Daily Time Record (DTR): logs, data views, requests, work calendars, generation logs

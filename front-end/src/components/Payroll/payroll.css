@@ -13,6 +13,17 @@
   width: 100%;
 }
 
+.payroll-filters__section-title {
+  color: var(--app-text-secondary, rgba(0, 0, 0, 0.65));
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+[data-theme="dark"] .payroll-filters__section-title,
+.dark .payroll-filters__section-title {
+  color: var(--app-text-secondary, rgba(255, 255, 255, 0.65));
+}
+
 /* Theme-aware disabled (no salary rate) rows */
 .payroll-row--disabled > td {
   background-color: var(--payroll-disabled-bg, rgba(255, 173, 20, 0.08)) !important;
@@ -198,22 +209,33 @@
 }
 .payroll-cal__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, 16px);
+  grid-template-columns: repeat(auto-fill, 22px);
   justify-content: start;
   gap: 4px;
   width: 100%;
   max-width: 100%;
 }
 .payroll-cube {
-  width: 16px;
-  height: 16px;
-  border-radius: 3px;
-  display: inline-block;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.55);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
 }
 .payroll-cube--empty {
   background: transparent;
   box-shadow: none;
+}
+.payroll-cube--light-text {
+  color: rgba(0, 0, 0, 0.65);
+  text-shadow: none;
 }
 .payroll-cube--sm {
   width: 12px;

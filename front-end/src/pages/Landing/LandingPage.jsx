@@ -113,7 +113,7 @@ const DashboardMockup = () => (
     <div className="dmock-frame">
       <div className="dmock-chrome">
         <div className="dmock-dots"><span/><span/><span/></div>
-        <div className="dmock-url">hrpms.denr-embr3.gov.ph/dashboard</div>
+        <div className="dmock-url">https://embr3-onlinesystems.cloud/hrpms/dashboard</div>
       </div>
       <div className="dmock-body">
         <div className="dmock-sidebar">
@@ -212,7 +212,7 @@ const LandingPage = () => {
         <div className="land-nav-inner">
           <div className="land-nav-brand">
             <img src={emblogo} alt="EMB" className="land-nav-logo" />
-            <span className="land-nav-name">EMBR3 HRPMS</span>
+            <span className="land-nav-name">EMBR3 DTRMS</span>
           </div>
           <div className="land-nav-links">
             {NAV_SECTIONS.map((id, i) => (
@@ -243,7 +243,7 @@ const LandingPage = () => {
         title={
           <div className="land-mobile-drawer-title">
             <img src={emblogo} alt="EMB" className="land-mobile-drawer-logo" />
-            <span>EMBR3 HRPMS</span>
+            <span>EMBR3 DTRMS</span>
           </div>
         }
       >
@@ -384,7 +384,7 @@ const LandingPage = () => {
             <Title level={3} className="land-about-title">DENR – Environmental Management Bureau</Title>
             <div className="land-about-sub">Region III | Central Luzon</div>
             <p className="land-about-desc">
-              EMB is the primary government agency responsible for pollution prevention, control, and environmental management. The EMBR3 HR PMS was developed to modernize human resource operations for EMB&apos;s Central Luzon regional office.
+              EMB is the primary government agency responsible for pollution prevention, control, and environmental management. The EMBR3 DTRMS was developed to modernize human resource operations for EMB&apos;s Central Luzon regional office.
             </p>
             <div className="land-about-ext-links">
               <a href="https://r3.emb.gov.ph/" target="_blank" rel="noreferrer" className="land-about-ext-link">
@@ -421,7 +421,7 @@ const LandingPage = () => {
         <div className="land-footer-inner">
           <div className="land-footer-brand">
             <img src={emblogo} alt="EMB" className="land-footer-logo" />
-            <span>EMBR3 HRPMS &copy; {new Date().getFullYear()}</span>
+            <span>EMBR3 DTRMS &copy; {new Date().getFullYear()}</span>
           </div>
           <div className="land-footer-mid">
             Department of Environment and Natural Resources &nbsp;&middot;&nbsp; Environmental Management Bureau — Region III

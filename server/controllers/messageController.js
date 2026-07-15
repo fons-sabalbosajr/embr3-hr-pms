@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Conversation from "../models/Conversation.js";
 import Message from "../models/Message.js";
 import User from "../models/User.js";
@@ -51,16 +52,25 @@ export const getConversations = async (req, res) => {
       return c;
     });
 
-    // Attach unread count per conversation
+    // Attach unread count per conversation (single aggregation instead of one query per conversation)
+    const userObjectId = new mongoose.Types.ObjectId(userId);
+    const unreadCounts = await Message.aggregate([
+      {
+        $match: {
+          conversation: { $in: result.map((c) => c._id) },
+          sender: { $ne: userObjectId },
+          "readBy.user": { $ne: userObjectId },
+          deletedFor: { $ne: userObjectId },
+          isDeleted: false,
+        },
+      },
+      { $group: { _id: "$conversation", count: { $sum: 1 } } },
+    ]);
+    const unreadByConversation = new Map(
+      unreadCounts.map((u) => [String(u._id), u.count])
+    );
     for (const conv of result) {
-      const unread = await Message.countDocuments({
-        conversation: conv._id,
-        sender: { $ne: userId },
-        "readBy.user": { $ne: userId },
-        deletedFor: { $ne: userId },
-        isDeleted: false,
-      });
-      conv.unreadCount = unread;
+      conv.unreadCount = unreadByConversation.get(String(conv._id)) || 0;
     }
 
     res.json(result);

@@ -536,7 +536,7 @@
 
 /* ── SECTION SHARED ──────────────────────────────────────────────── */
 .land-section-inner { max-width: 1200px; margin: 0 auto; width: 100%; }
-.land-section-head { text-align: center; margin-bottom: 56px; }
+.land-section-head { text-align: center; margin-bottom: 40px; }
 .land-section-tag {
   display: inline-block;
   background: rgba(22,119,255,0.1);
@@ -561,17 +561,17 @@
 .land-section-sub--light { color: rgba(255,255,255,0.65); }
 
 /* ── FEATURES ────────────────────────────────────────────────────── */
-.land-features { background: var(--c-white); padding: clamp(56px, 8vw, 100px) clamp(16px, 3vw, 32px); }
+.land-features { background: var(--c-white); padding: clamp(40px, 6vw, 72px) clamp(16px, 3vw, 32px); }
 .land-features-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  grid-template-columns: repeat(3, 1fr);
   gap: clamp(16px, 2.4vw, 24px);
 }
 .land-feat-card {
   background: #fff;
   border: 1px solid var(--c-border);
   border-radius: 14px;
-  padding: 32px 28px;
+  padding: 26px 24px;
   text-align: center;
   transition: box-shadow 0.25s, transform 0.25s, border-color 0.25s;
   animation: fadeInUp 0.5s ease-out both;
@@ -599,7 +599,7 @@
 /* ── REQUEST PORTAL ──────────────────────────────────────────────── */
 .land-portal {
   background: linear-gradient(150deg, #001529 0%, #003d6b 60%, #004d78 100%);
-  padding: clamp(56px, 8vw, 100px) clamp(16px, 3vw, 32px);
+  padding: clamp(40px, 6vw, 72px) clamp(16px, 3vw, 32px);
 }
 .land-portal-inner {
   display: grid;
@@ -715,7 +715,7 @@
 }
 
 /* ── ABOUT ───────────────────────────────────────────────────────── */
-.land-about { background: var(--c-bg); padding: clamp(56px, 8vw, 100px) clamp(16px, 3vw, 32px); }
+.land-about { background: var(--c-bg); padding: clamp(40px, 6vw, 72px) clamp(16px, 3vw, 32px); }
 .land-about-inner { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(24px, 5vw, 64px); align-items: start; }
 .land-about-logo { width: 80px; height: 80px; margin-bottom: 20px; }
 .land-about-title { color: var(--c-navy) !important; font-weight: 800 !important; margin: 0 0 6px !important; }
@@ -828,6 +828,7 @@
   .land-portal-inner { grid-template-columns: 1fr; gap: 48px; }
   .land-about-inner { grid-template-columns: 1fr; }
   .land-stats-inner { grid-template-columns: repeat(2,1fr); }
+  .land-features-grid { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 768px) {
   #hero,
@@ -886,6 +887,9 @@
   }
   .land-feat-card {
     padding: 24px 20px;
+  }
+  .land-features-grid {
+    grid-template-columns: 1fr;
   }
   .land-portal-list li {
     font-size: 14px;

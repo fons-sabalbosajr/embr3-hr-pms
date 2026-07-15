@@ -19,6 +19,7 @@ import {
   Form,
   Input,
   InputNumber,
+  Divider,
 } from "antd";
 import {
   CalculatorOutlined,
@@ -28,6 +29,11 @@ import {
   ReloadOutlined,
   WarningOutlined,
   PlusOutlined,
+  DatabaseOutlined,
+  FilterOutlined,
+  ApartmentOutlined,
+  TeamOutlined,
+  IdcardOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 
@@ -77,6 +83,7 @@ export default function PayrollPage({ embedded = false }) {
   const [empFilter, setEmpFilter] = useState([]);
   const [divisionFilter, setDivisionFilter] = useState(null);
   const [sectionFilter, setSectionFilter] = useState(null);
+  const [empTypeFilter, setEmpTypeFilter] = useState(null); // null | "Regular" | "COS"
 
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState(null);
@@ -160,13 +167,24 @@ export default function PayrollPage({ embedded = false }) {
     [employees, divisionFilter]
   );
 
+  // COS employees are stored under a handful of non-"Regular" labels (e.g.
+  // "Contract of Service"); treat anything not exactly "Regular" as COS,
+  // matching the isCOS convention used elsewhere (e.g. GeneratePayslipModal).
+  const matchesEmpType = (e) => {
+    if (!empTypeFilter) return true;
+    const isRegular = e.empType === "Regular";
+    return empTypeFilter === "Regular" ? isRegular : !isRegular;
+  };
+
   const employeeOptions = useMemo(
     () =>
       employees
         .filter((e) => !divisionFilter || e.division === divisionFilter)
         .filter((e) => !sectionFilter || e.sectionOrUnit === sectionFilter)
+        .filter(matchesEmpType)
         .map((e) => ({ label: `${e.name}${e.empNo ? ` (${e.empNo})` : ""}`, value: e._id })),
-    [employees, divisionFilter, sectionFilter]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [employees, divisionFilter, sectionFilter, empTypeFilter]
   );
 
   const buildCutoffPayload = () => {
@@ -213,6 +231,7 @@ export default function PayrollPage({ embedded = false }) {
         employeeIds: empFilter,
         division: divisionFilter || undefined,
         sectionOrUnit: sectionFilter || undefined,
+        empType: empTypeFilter === "Regular" ? "Regular" : empTypeFilter === "COS" ? "Contract of Service" : undefined,
       });
       const res = await previewPayroll(payload);
       setRows(res.rows || []);
@@ -238,6 +257,7 @@ export default function PayrollPage({ embedded = false }) {
           employeeIds: empFilter,
           division: divisionFilter || undefined,
           sectionOrUnit: sectionFilter || undefined,
+          empType: empTypeFilter === "Regular" ? "Regular" : empTypeFilter === "COS" ? "Contract of Service" : undefined,
         })
       );
       const skipped = res.skipped?.length || 0;
@@ -494,106 +514,147 @@ export default function PayrollPage({ embedded = false }) {
       )}
 
       <Card size="small" className="payroll-filters" style={{ marginBottom: 16 }}>
-        <Row gutter={[8, 8]} align="bottom">
-          <Col xs={24} sm={10} md={7}>
-            <Text type="secondary" style={{ fontSize: 11 }}>Cut-off source</Text>
-            <Segmented
-              block
-              size="small"
-              style={{ marginTop: 4 }}
-              value={mode}
-              onChange={setMode}
-              options={[
-                { label: "DTR Record", value: "record" },
-                { label: "Manual", value: "manual" },
-              ]}
-            />
-          </Col>
-          {mode === "record" ? (
-            <Col xs={24} sm={14} md={9}>
+        {/* ── Cut-off Source ── */}
+        <div className="payroll-filters__section">
+          <Space size={6} className="payroll-filters__section-title">
+            <DatabaseOutlined />
+            <Text strong style={{ fontSize: 12 }}>Cut-off Source</Text>
+          </Space>
+          <Row gutter={[8, 8]} align="bottom" style={{ marginTop: 6 }}>
+            <Col xs={24} sm={9} md={7}>
+              <Segmented
+                block
+                size="small"
+                value={mode}
+                onChange={setMode}
+                options={[
+                  { label: "DTR Record", value: "record" },
+                  { label: "Manual", value: "manual" },
+                ]}
+              />
+            </Col>
+            {mode === "record" ? (
+              <Col xs={24} sm={15} md={17}>
+                <Select
+                  showSearch
+                  allowClear
+                  loading={initLoading}
+                  size="small"
+                  style={{ width: "100%" }}
+                  placeholder="Select a DTR cut-off"
+                  value={selectedCutoffId}
+                  onChange={setSelectedCutoffId}
+                  optionFilterProp="label"
+                  options={cutoffs.map((c) => ({
+                    value: c._id,
+                    label: `${c.DTR_Record_Name} · ${dayjs(c.DTR_Cut_Off?.start).format("MMM D")}–${dayjs(
+                      c.DTR_Cut_Off?.end
+                    ).format("MMM D, YYYY")}`,
+                  }))}
+                />
+              </Col>
+            ) : (
+              <Col xs={24} sm={15} md={17}>
+                <RangePicker
+                  size="small"
+                  style={{ width: "100%" }}
+                  value={manualRange}
+                  onChange={setManualRange}
+                />
+              </Col>
+            )}
+          </Row>
+        </div>
+
+        <Divider style={{ margin: "12px 0" }} />
+
+        {/* ── Filters ── */}
+        <div className="payroll-filters__section">
+          <Space size={6} className="payroll-filters__section-title">
+            <FilterOutlined />
+            <Text strong style={{ fontSize: 12 }}>Filters</Text>
+          </Space>
+          <Row gutter={[8, 8]} style={{ marginTop: 6 }}>
+            <Col xs={24} sm={12} md={8}>
               <Select
-                showSearch
+                mode="multiple"
                 allowClear
-                loading={initLoading}
+                size="small"
+                maxTagCount="responsive"
+                style={{ width: "100%" }}
+                placeholder={<><TeamOutlined /> Employees (optional)</>}
+                value={empFilter}
+                onChange={setEmpFilter}
+                optionFilterProp="label"
+                options={employeeOptions}
+              />
+            </Col>
+            <Col xs={12} sm={6} md={5}>
+              <Select
+                allowClear
                 size="small"
                 style={{ width: "100%" }}
-                placeholder="Select a DTR cut-off"
-                value={selectedCutoffId}
-                onChange={setSelectedCutoffId}
-                optionFilterProp="label"
-                options={cutoffs.map((c) => ({
-                  value: c._id,
-                  label: `${c.DTR_Record_Name} · ${dayjs(c.DTR_Cut_Off?.start).format("MMM D")}–${dayjs(
-                    c.DTR_Cut_Off?.end
-                  ).format("MMM D, YYYY")}`,
+                placeholder={<><ApartmentOutlined /> Division</>}
+                value={divisionFilter}
+                onChange={(v) => {
+                  setDivisionFilter(v);
+                  setSectionFilter(null);
+                }}
+                options={divisions.map((d) => ({
+                  value: d,
+                  label: (
+                    <Tooltip title={d}>
+                      <span>{toAcronym(d)}</span>
+                    </Tooltip>
+                  ),
                 }))}
               />
             </Col>
-          ) : (
-            <Col xs={24} sm={14} md={9}>
-              <RangePicker
+            <Col xs={12} sm={6} md={5}>
+              <Select
+                allowClear
                 size="small"
                 style={{ width: "100%" }}
-                value={manualRange}
-                onChange={setManualRange}
+                placeholder="Section"
+                value={sectionFilter}
+                onChange={setSectionFilter}
+                options={sections.map((s) => ({
+                  value: s,
+                  label: (
+                    <Tooltip title={s}>
+                      <span>{toAcronym(s)}</span>
+                    </Tooltip>
+                  ),
+                }))}
               />
             </Col>
-          )}
-          <Col xs={24} sm={14} md={8}>
-            <Select
-              mode="multiple"
-              allowClear
-              size="small"
-              maxTagCount="responsive"
-              style={{ width: "100%" }}
-              placeholder="Employees (optional)"
-              value={empFilter}
-              onChange={setEmpFilter}
-              optionFilterProp="label"
-              options={employeeOptions}
-            />
-          </Col>
-          <Col xs={12} sm={8} md={5}>
-            <Select
-              allowClear
-              size="small"
-              style={{ width: "100%" }}
-              placeholder="Division"
-              value={divisionFilter}
-              onChange={(v) => {
-                setDivisionFilter(v);
-                setSectionFilter(null);
-              }}
-              options={divisions.map((d) => ({
-                value: d,
-                label: (
-                  <Tooltip title={d}>
-                    <span>{toAcronym(d)}</span>
-                  </Tooltip>
-                ),
-              }))}
-            />
-          </Col>
-          <Col xs={12} sm={8} md={5}>
-            <Select
-              allowClear
-              size="small"
-              style={{ width: "100%" }}
-              placeholder="Section"
-              value={sectionFilter}
-              onChange={setSectionFilter}
-              options={sections.map((s) => ({
-                value: s,
-                label: (
-                  <Tooltip title={s}>
-                    <span>{toAcronym(s)}</span>
-                  </Tooltip>
-                ),
-              }))}
-            />
-          </Col>
-          <Col xs={24} md={6}>
-            <Space size={4} wrap>
+            <Col xs={12} sm={6} md={3}>
+              <Select
+                allowClear
+                size="small"
+                style={{ width: "100%" }}
+                placeholder={<><IdcardOutlined /> Type</>}
+                value={empTypeFilter}
+                onChange={setEmpTypeFilter}
+                options={[
+                  { value: "Regular", label: "Regular" },
+                  { value: "COS", label: "COS" },
+                ]}
+              />
+            </Col>
+          </Row>
+        </div>
+
+        <Divider style={{ margin: "12px 0" }} />
+
+        {/* ── Actions ── */}
+        <div className="payroll-filters__section">
+          <Space size={6} className="payroll-filters__section-title">
+            <CalculatorOutlined />
+            <Text strong style={{ fontSize: 12 }}>Actions</Text>
+          </Space>
+          <div style={{ marginTop: 6 }}>
+            <Space size={6} wrap>
               <Tooltip title="Compute payroll">
                 <Button
                   type="primary"
@@ -606,7 +667,16 @@ export default function PayrollPage({ embedded = false }) {
                 </Button>
               </Tooltip>
               <Tooltip title="Export payroll report">
-                <Button size="small" icon={<FileExcelOutlined />} disabled={!rows.length} onClick={handleExport} />
+                <Button
+                  size="small"
+                  color="green"
+                  variant="solid"
+                  icon={<FileExcelOutlined />}
+                  disabled={!rows.length}
+                  onClick={handleExport}
+                >
+                  Export
+                </Button>
               </Tooltip>
               {canProcess && (
                 <Popconfirm
@@ -617,7 +687,16 @@ export default function PayrollPage({ embedded = false }) {
                   onConfirm={handleSave}
                 >
                   <Tooltip title="Save computations to database">
-                    <Button size="small" icon={<SaveOutlined />} loading={saving} disabled={!rows.length} />
+                    <Button
+                      size="small"
+                      color="orange"
+                      variant="solid"
+                      icon={<SaveOutlined />}
+                      loading={saving}
+                      disabled={!rows.length}
+                    >
+                      Save
+                    </Button>
                   </Tooltip>
                 </Popconfirm>
               )}
@@ -634,8 +713,8 @@ export default function PayrollPage({ embedded = false }) {
                 </Tooltip>
               )}
             </Space>
-          </Col>
-        </Row>
+          </div>
+        </div>
       </Card>
 
       {error && (

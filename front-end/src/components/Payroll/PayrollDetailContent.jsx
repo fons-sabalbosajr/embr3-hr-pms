@@ -162,10 +162,12 @@ function AttendanceCalendar({ days = [] }) {
           return (
             <Tooltip key={d.date} title={tip}>
               <span
-                className="payroll-cube"
+                className={`payroll-cube${st === "rest" ? " payroll-cube--light-text" : ""}`}
                 style={{ background: meta.color }}
                 aria-label={`${d.date} ${meta.label}`}
-              />
+              >
+                {dayjs(d.date).date()}
+              </span>
             </Tooltip>
           );
         })}

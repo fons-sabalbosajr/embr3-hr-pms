@@ -410,12 +410,10 @@ const AuthPage = () => {
   }
 
   return (
-    <div
-      className="auth-root theme-exempt"
-      style={{
-        backgroundImage: `linear-gradient(145deg, rgba(0, 42, 74, 0.88) 0%, rgba(0, 82, 122, 0.82) 34%, rgba(12, 110, 90, 0.78) 72%, rgba(20, 133, 96, 0.8) 100%), url(${bgImage})`,
-      }}
-    >
+    <div className="auth-root theme-exempt">
+      {/* Dimmed background photo — gradient lives on .auth-root itself */}
+      <div className="auth-bg-photo" style={{ backgroundImage: `url(${bgImage})` }} />
+
       {/* Background decorative circles */}
       <div className="auth-bg-circle auth-bg-circle--1" />
       <div className="auth-bg-circle auth-bg-circle--2" />

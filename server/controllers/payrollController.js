@@ -91,6 +91,7 @@ async function buildPayrollRows({ cutoff, filters = {} }) {
   if (!filters.includeResigned) empQuery.isResigned = { $ne: true };
   if (filters.division) empQuery.division = filters.division;
   if (filters.sectionOrUnit) empQuery.sectionOrUnit = filters.sectionOrUnit;
+  if (filters.empType) empQuery.empType = filters.empType;
   if (Array.isArray(filters.employeeIds) && filters.employeeIds.length) {
     empQuery._id = {
       $in: filters.employeeIds
@@ -472,6 +473,7 @@ export const previewPayroll = async (req, res) => {
       includeResigned: body.includeResigned === true || body.includeResigned === "true",
       division: body.division || null,
       sectionOrUnit: body.sectionOrUnit || null,
+      empType: body.empType || null,
       nationalHolidays: Array.isArray(body.nationalHolidays) ? body.nationalHolidays : [],
       employeeIds: Array.isArray(body.employeeIds)
         ? body.employeeIds
@@ -502,6 +504,7 @@ export const savePayroll = async (req, res) => {
       includeResigned: body.includeResigned === true,
       division: body.division || null,
       sectionOrUnit: body.sectionOrUnit || null,
+      empType: body.empType || null,
       nationalHolidays: Array.isArray(body.nationalHolidays) ? body.nationalHolidays : [],
       employeeIds: Array.isArray(body.employeeIds) ? body.employeeIds : [],
     };

@@ -19,7 +19,6 @@ import {
   Tabs,
   Input,
   Select,
-  Alert,
 } from "antd";
 import {
   CheckCircleOutlined,
@@ -246,13 +245,10 @@ const dangerZone = {
 // Main Component
 // ═══════════════════════════════════════════════════════════════════════
 
-const UserAccess = ({ variant = "accounts" } = {}) => {
+const UserAccess = () => {
   const { user: currentUser, updateCurrentUser } = useAuth();
   const { token: themeToken } = theme.useToken();
   const [activeTab, setActiveTab] = useState("accounts");
-  // "access" variant is the Manage Access entry point — same accounts page, but
-  // titled/described to emphasise role & permission management.
-  const isAccessVariant = variant === "access";
 
   const isDeveloper = currentUser?.userType === "developer";
 
@@ -801,20 +797,11 @@ const UserAccess = ({ variant = "accounts" } = {}) => {
       style={{ margin: "10px", borderRadius: 12 }}
       title={
         <Space size={8} align="center">
-          {isAccessVariant ? <SafetyOutlined /> : <TeamOutlined />}
-          <span>{isAccessVariant ? "Manage Access" : "User Accounts"}</span>
+          <TeamOutlined />
+          <span>User Accounts</span>
         </Space>
       }
     >
-      {isAccessVariant && (
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 12 }}
-          message="Role & permission management"
-          description="Select a user below, then open Access Control to grant or revoke role-based permissions and menu access."
-        />
-      )}
       <Tabs
         activeKey={activeTab}
         onChange={setActiveTab}

@@ -1,4 +1,4 @@
-# Developer Agent — EMBR3 HR PMS
+# Developer Agent — EMBR3 DTRMS
 
 ## Mission
 Implement features and fixes safely within the existing patterns of this repo:

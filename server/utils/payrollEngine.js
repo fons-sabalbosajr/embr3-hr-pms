@@ -324,6 +324,12 @@ export function computeEmployeePayroll({
     } else if (!isWorkingDay) {
       type = "restDay";
       restDays += 1;
+      // Rest days are never creditable or deductible, even if stray biometric
+      // punches exist that day — zero them so the per-day export/breakdown
+      // stays consistent with "Rest day" being excluded from rendered-time
+      // computation (matches the `absent` branch's `rendered = 0` pattern below).
+      rendered = 0;
+      deduction = 0;
       remarks = "Rest day";
     } else if (day.presentPunches === 0) {
       type = "absent";
@@ -374,7 +380,10 @@ export function computeEmployeePayroll({
       deductionAmount: 0, // peso value, filled once the daily rate is known
       presentPunches: day.presentPunches,
       incomplete: day.incomplete,
-      lateMinutes: day.lateMinutes,
+      // Match the aggregate's gating (line ~351): late minutes only count on
+      // days that are actually counted toward pay, so a rest day never shows
+      // a stray "late" figure in the per-day breakdown/export.
+      lateMinutes: counted ? day.lateMinutes : 0,
     });
   }
 

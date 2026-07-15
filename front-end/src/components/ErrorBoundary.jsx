@@ -2,6 +2,7 @@ import React from "react";
 import { Result, Button, Typography, Modal, Form, Input } from "antd";
 import axiosInstance from "../api/axiosInstance";
 import { swalSuccess, swalError } from "../utils/swalHelper";
+import reportRuntimeError from "../utils/reportRuntimeError";
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -14,9 +15,13 @@ class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, info) {
-    // Log error; could send to monitoring endpoint
     // eslint-disable-next-line no-console
     console.error("[ErrorBoundary]", error, info);
+    reportRuntimeError({
+      message: error?.message || String(error),
+      stack: error?.stack || info?.componentStack,
+      pageUrl: typeof window !== "undefined" ? window.location.href : undefined,
+    });
   }
 
   handleReload = () => {

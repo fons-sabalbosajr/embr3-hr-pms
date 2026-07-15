@@ -1,34 +1,46 @@
 import React, { useEffect, useState } from 'react';
-import { Card, Table, Typography, Space, Button, Form, Input, Divider, Alert } from 'antd';
-import { listSecureKeys, listSecureSessionKeys, rotateSecureStorage } from '../../../../utils/secureStorage';
+import { Card, Table, Typography, Space, Button, Form, Input, Divider, Alert, Tag } from 'antd';
+import {
+  listSecureKeys,
+  listSecureSessionKeys,
+  rotateSecureStorage,
+  secureHardenAll,
+  secureSessionHardenAll,
+} from '../../../../utils/secureStorage';
 
 const { Title, Text } = Typography;
 
-const truncate = (val, max = 80) => {
-  const s = typeof val === 'string' ? val : JSON.stringify(val);
-  return s && s.length > max ? s.slice(0, max) + '…' : s;
+// Describes a value's shape/size only — the diagnostics page exists to verify
+// encryption status, not to surface plaintext content (auth tokens, user
+// records, etc. may live under these keys). Never render `v` itself here.
+const describeValue = (v) => {
+  if (v === null || v === undefined || v === '') return '(empty)';
+  if (v === '(decrypt failed)') return 'Decrypt failed';
+  if (typeof v === 'string') return `String • ${v.length} char${v.length === 1 ? '' : 's'}`;
+  if (Array.isArray(v)) return `Array • ${v.length} item${v.length === 1 ? '' : 's'}`;
+  if (typeof v === 'object') return `Object • ${Object.keys(v).length} key${Object.keys(v).length === 1 ? '' : 's'}`;
+  return `${typeof v}`;
 };
 
 const columns = [
   { title: 'Logical Key', dataIndex: 'logicalKey', key: 'logicalKey', width: 160, ellipsis: true },
   { title: 'Storage Key', dataIndex: 'storageKey', key: 'storageKey', width: 180, ellipsis: true, render: (v) => <Text copyable style={{ fontSize: 11 }}>{v}</Text> },
   { title: 'Obfuscated', dataIndex: 'obfuscated', key: 'obfuscated', width: 90, render: (v) => (v ? 'Yes' : 'No') },
-  { title: 'Encrypted', dataIndex: 'encrypted', key: 'encrypted', width: 90, render: (v) => (v ? 'Yes' : 'No') },
   {
-    title: 'Decrypted Value',
+    title: 'Encrypted',
+    dataIndex: 'encrypted',
+    key: 'encrypted',
+    width: 110,
+    render: (v) => (v ? <Tag color="green">Encrypted</Tag> : <Tag color="red">NOT ENCRYPTED</Tag>),
+  },
+  {
+    // Shape/size only — see describeValue() above. Never the actual content.
+    title: 'Value',
     dataIndex: 'rawValue',
     key: 'rawValue',
-    render: (v) => {
-      const display = truncate(v, 120);
-      return (
-        <Text
-          copyable={{ text: typeof v === 'string' ? v : JSON.stringify(v, null, 2) }}
-          style={{ fontSize: 11, fontFamily: 'monospace', wordBreak: 'break-all' }}
-        >
-          {display || <Text type="secondary">(empty)</Text>}
-        </Text>
-      );
-    },
+    render: (v) => (
+      <Text type="secondary" style={{ fontSize: 11 }}>{describeValue(v)}</Text>
+    ),
   },
 ];
 
@@ -51,6 +63,17 @@ export default function SecureStorageDiagnostics() {
     load();
   }, []);
 
+  const unencrypted = [...localKeys, ...sessionKeys].filter((k) => !k.encrypted);
+
+  const onHardenNow = () => {
+    try {
+      secureHardenAll();
+      secureSessionHardenAll();
+    } finally {
+      load();
+    }
+  };
+
   const onRotate = async (values) => {
     setRotating(true);
     setResult(null);
@@ -71,6 +94,22 @@ export default function SecureStorageDiagnostics() {
     <Space direction="vertical" style={{ width: '100%' }} size="middle">
       <Title level={4}>Secure Storage Diagnostics</Title>
       <Text type="secondary">Admin-only: inspect which keys are encrypted and perform client-side key rotation.</Text>
+
+      {unencrypted.length > 0 && (
+        <Alert
+          type="error"
+          showIcon
+          message={`${unencrypted.length} storage key${unencrypted.length === 1 ? '' : 's'} detected without encryption`}
+          description={
+            <Space direction="vertical" size={4}>
+              <span>
+                {unencrypted.map((k) => k.logicalKey || k.storageKey).join(', ')}
+              </span>
+              <Button size="small" onClick={onHardenNow}>Harden Now</Button>
+            </Space>
+          }
+        />
+      )}
 
       <Card size="small" title="LocalStorage Keys">
         <Table

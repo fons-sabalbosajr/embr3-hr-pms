@@ -171,18 +171,29 @@ async function fetchDtrFormSettings() {
   }
 }
 
+// Parse any date-ish value anchored to Asia/Manila so day-only comparisons
+// are correct regardless of the browser/server's local timezone.
+function parseInLocalTz(value) {
+  if (!value) return dayjs(NaN);
+  if (value instanceof Date || typeof value === "number") return dayjs(value).tz(LOCAL_TZ);
+  const s = String(value);
+  const hasZone = /([zZ]|[+-]\d{2}:\d{2})$/.test(s);
+  return hasZone ? dayjs(s).tz(LOCAL_TZ) : dayjs.tz(s, LOCAL_TZ);
+}
+
 function getTrainingOnDay(trainings, dateKey) {
-  const day = dayjs(dateKey);
+  const day = parseInLocalTz(dateKey);
   return trainings.find((t) => {
     // Prefer the employee's exact attendance dates so a multi-day training only
     // marks the days they actually attended. Fall back to the full training
     // date range only when no attendanceDates are recorded (legacy records).
     if (Array.isArray(t.attendanceDates) && t.attendanceDates.length) {
-      return t.attendanceDates.some((ad) => dayjs(ad).isSame(day, "day"));
+      return t.attendanceDates.some((ad) => parseInLocalTz(ad).isSame(day, "day"));
     }
     if (!t.trainingDate || t.trainingDate.length < 2) return false;
-    const start = dayjs(t.trainingDate[0]);
-    const end = dayjs(t.trainingDate[1]);
+    const start = parseInLocalTz(t.trainingDate[0]);
+    const end = parseInLocalTz(t.trainingDate[1]);
+    if (!start.isValid() || !end.isValid()) return false;
     return day.isSameOrAfter(start, "day") && day.isSameOrBefore(end, "day");
   });
 }
@@ -195,6 +206,26 @@ function reformatName(name) {
   const lastName = parts[0].trim();
   const firstNameAndMiddle = parts.slice(1).join(",").trim();
   return `${firstNameAndMiddle} ${lastName}`;
+}
+
+// Draws text at (x, y), shrinking the font size (down to a floor) if it would
+// otherwise overflow maxWidth — prevents long names from clipping past the
+// page edge or overrunning a signature underline. Restores the original
+// font size afterwards so it doesn't leak into subsequent draws.
+function fitText(doc, text, x, y, maxWidth, opts = {}) {
+  if (!text) {
+    doc.text(text || "", x, y, opts);
+    return;
+  }
+  const originalSize = doc.getFontSize();
+  let size = originalSize;
+  const minSize = Math.max(5, originalSize - 4);
+  while (size > minSize && doc.getTextWidth(text) > maxWidth) {
+    size -= 0.5;
+    doc.setFontSize(size);
+  }
+  doc.text(text, x, y, opts);
+  doc.setFontSize(originalSize);
 }
 
 // Robust getter for time fields that accepts multiple possible key formats
@@ -279,10 +310,12 @@ export async function generateDTRPdf({
   doc.setFontSize(9);
   doc.text("Name:", 5, 25);
   doc.setFont("Times", "bold");
-  doc.text(
+  fitText(
+    doc,
     `${reformatName(employee.name) || "___________________________"}`,
     20,
-    25
+    25,
+    73
   );
 
   // Guard selectedRecord and its cut-off fields (date-only to avoid drift)
@@ -521,14 +554,23 @@ export async function generateDTRPdf({
     currentDate = currentDate.add(1, "day");
   }
 
-  // Compute consecutive training day blocks for vertical merging (rowSpan)
+  // Compute consecutive training day blocks for vertical merging (rowSpan).
+  // Only merge rows that share the exact same training/status text — two
+  // different trainings landing on adjacent days must never collapse into
+  // one block, or the later day's text (and its distinct training) would be
+  // silently replaced by the earlier day's text.
   const trainingBlocks = [];
   {
     let i = 0;
     while (i < rows.length) {
       if (rows[i] && rows[i].isTraining) {
         let j = i;
-        while (j + 1 < rows.length && rows[j + 1] && rows[j + 1].isTraining) j++;
+        while (
+          j + 1 < rows.length &&
+          rows[j + 1] &&
+          rows[j + 1].isTraining &&
+          rows[j + 1].status === rows[i].status
+        ) j++;
         trainingBlocks.push({ start: i, end: j, length: j - i + 1, text: rows[i].status });
         i = j + 1;
       } else {
@@ -565,7 +607,15 @@ export async function generateDTRPdf({
     },
     margin: { left: leftMargin, right: rightMargin },
     theme: "grid",
-    tableWidth: "auto",
+    tableWidth: docWidth - leftMargin - rightMargin,
+    columnStyles: {
+      0: { cellWidth: 10 }, // Day
+      1: { cellWidth: 15 }, // AM In
+      2: { cellWidth: 15 }, // AM Out
+      3: { cellWidth: 15 }, // PM In
+      4: { cellWidth: 15 }, // PM Out
+      5: { cellWidth: 20 }, // Work Status
+    },
     pageBreak: "avoid",
     didParseCell: function (data) {
       if (data.section === "body") {
@@ -658,6 +708,22 @@ export async function generateDTRPdf({
   // ---------- Dynamic Certification & Signatures ----------
   let certY = doc.lastAutoTable.finalY + 9;
 
+  // Guard against the signature block clipping off the bottom of the page
+  // when a long table (e.g. many merged holiday/training rows) pushes
+  // finalY close to the page edge — start a fresh page instead.
+  // RD signs only the DTR of a designated signatory (their own form has no
+  // higher-level supervisor to sign it); normal employees show their
+  // assigned supervisor/signatory only, never the RD.
+  const showRD =
+    Boolean(employee?.isSignatory) &&
+    dtrFormSettings.showRegionalDirector &&
+    dtrFormSettings.regionalDirectorName;
+  const neededSignatureHeight = showRD ? 46 : 31;
+  if (certY + neededSignatureHeight > docHeight - 8) {
+    doc.addPage([docWidth, docHeight]);
+    certY = 20;
+  }
+
   doc.setFontSize(8);
   doc.text(
     "I hereby certify on my honor that the above is a true and correct report of work\nperformed,record of which was made daily at the time and\ndeparture from office.",
@@ -671,7 +737,7 @@ export async function generateDTRPdf({
     align: "center",
   });
   doc.setFont("Times", "bold");
-  doc.text(reformatName(employee.name) || "", centerX, certY + 12, {
+  fitText(doc, reformatName(employee.name) || "", centerX, certY + 12, 80, {
     align: "center",
   });
   doc.setFont("Times", "normal");
@@ -692,7 +758,7 @@ export async function generateDTRPdf({
   });
 
   doc.setFont("Times", "bold");
-  doc.text(reformatName(supervisorName) || "", centerX, supervisorY, {
+  fitText(doc, reformatName(supervisorName) || "", centerX, supervisorY, 80, {
     align: "center",
   });
   doc.setFont("Times", "normal");
@@ -702,11 +768,11 @@ export async function generateDTRPdf({
   });
 
   // ── Optional higher-level signatory (Regional Director), configurable ──
-  if (dtrFormSettings.showRegionalDirector && dtrFormSettings.regionalDirectorName) {
+  if (showRD) {
     const rdY = supervisorY + 15;
     doc.text("_______________________________", centerX, rdY, { align: "center" });
     doc.setFont("Times", "bold");
-    doc.text(reformatName(dtrFormSettings.regionalDirectorName) || "", centerX, rdY, {
+    fitText(doc, reformatName(dtrFormSettings.regionalDirectorName) || "", centerX, rdY, 80, {
       align: "center",
     });
     doc.setFont("Times", "normal");
@@ -813,10 +879,12 @@ export async function generateBatchDTRPdf(printerTray) {
     doc.setFontSize(8);
     doc.text("Name:", leftMargin, 22);
     doc.setFont("Times", "bold");
-    doc.text(
+    fitText(
+      doc,
       `${reformatName(employee.name) || "___________________________"}`,
       leftMargin + 13,
-      22
+      22,
+      halfWidth - dtrMargin * 2 - 13
     );
 
     const start = parseCutoffBatch(selectedRecord.DTR_Cut_Off.start);
@@ -1028,14 +1096,21 @@ export async function generateBatchDTRPdf(printerTray) {
       currentDate = currentDate.add(1, "day");
     }
 
-    // Compute consecutive training day blocks for vertical merging
+    // Compute consecutive training day blocks for vertical merging. Only
+    // merge rows sharing the exact same training/status text so a different
+    // training on an adjacent day is never hidden behind the earlier one's text.
     const trainingBlocks = [];
     {
       let ii = 0;
       while (ii < rows.length) {
         if (rows[ii] && rows[ii].isTraining) {
           let jj = ii;
-          while (jj + 1 < rows.length && rows[jj + 1] && rows[jj + 1].isTraining) jj++;
+          while (
+            jj + 1 < rows.length &&
+            rows[jj + 1] &&
+            rows[jj + 1].isTraining &&
+            rows[jj + 1].status === rows[ii].status
+          ) jj++;
           trainingBlocks.push({ start: ii, end: jj, length: jj - ii + 1, text: rows[ii].status });
           ii = jj + 1;
         } else {
@@ -1073,6 +1148,14 @@ export async function generateBatchDTRPdf(printerTray) {
       margin: { left: leftMargin, right: pageWidth - rightMargin, top: 0, bottom: 0 },
       theme: "grid",
       tableWidth: contentWidth,
+      columnStyles: {
+        0: { cellWidth: 10 }, // Day
+        1: { cellWidth: 16 }, // AM In
+        2: { cellWidth: 16 }, // AM Out
+        3: { cellWidth: 16 }, // PM In
+        4: { cellWidth: 16 }, // PM Out
+        5: { cellWidth: 21 }, // Work Status
+      },
       pageBreak: "auto",
       didParseCell: function (data) {
         if (data.section === "body") {
@@ -1175,7 +1258,7 @@ export async function generateBatchDTRPdf(printerTray) {
     });
     doc.setFont("Times", "bold");
     doc.setFontSize(7);
-    doc.text(reformatName(employee.name) || "", centerX, certY + 10, {
+    fitText(doc, reformatName(employee.name) || "", centerX, certY + 10, halfWidth - dtrMargin * 2 - 6, {
       align: "center",
     });
     doc.setFont("Times", "normal");
@@ -1197,7 +1280,7 @@ export async function generateBatchDTRPdf(printerTray) {
 
     doc.setFont("Times", "bold");
     doc.setFontSize(7);
-    doc.text(reformatName(supervisorName) || "", centerX, supervisorY, {
+    fitText(doc, reformatName(supervisorName) || "", centerX, supervisorY, halfWidth - dtrMargin * 2 - 6, {
       align: "center",
     });
     doc.setFont("Times", "normal");
@@ -1207,13 +1290,18 @@ export async function generateBatchDTRPdf(printerTray) {
       align: "center",
     });
 
-    // Optional higher-level signatory (Regional Director), configurable.
-    if (dtrFormSettings.showRegionalDirector && dtrFormSettings.regionalDirectorName) {
+    // RD signs only a designated signatory's own DTR; normal employees show
+    // their assigned supervisor/signatory only, never the RD.
+    if (
+      employee?.isSignatory &&
+      dtrFormSettings.showRegionalDirector &&
+      dtrFormSettings.regionalDirectorName
+    ) {
       const rdY = supervisorY + 11;
       doc.text("_______________________________", centerX, rdY, { align: "center" });
       doc.setFont("Times", "bold");
       doc.setFontSize(7);
-      doc.text(reformatName(dtrFormSettings.regionalDirectorName) || "", centerX, rdY, { align: "center" });
+      fitText(doc, reformatName(dtrFormSettings.regionalDirectorName) || "", centerX, rdY, halfWidth - dtrMargin * 2 - 6, { align: "center" });
       doc.setFont("Times", "normal");
       doc.setFontSize(6.5);
       doc.text(dtrFormSettings.regionalDirectorTitle || "Regional Director", centerX, rdY + 3, { align: "center" });

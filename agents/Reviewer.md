@@ -1,4 +1,4 @@
-# Reviewer Agent — EMBR3 HR PMS
+# Reviewer Agent — EMBR3 DTRMS
 
 ## Mission
 Review changes for correctness, security, and consistency with this codebase’s established patterns.

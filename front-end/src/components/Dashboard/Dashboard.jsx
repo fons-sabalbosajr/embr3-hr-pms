@@ -666,7 +666,7 @@ const Dashboard = () => {
           lastTwoAttendanceDates={lastTwoAttendanceDates}
         />
 
-        <Row gutter={[16, 16]} style={{ marginTop: 20 }}>
+        <Row gutter={[16, 16]} style={{ marginTop: 14 }}>
           <Col xs={24} md={18}>
             {loadingEmployees ? (
               <Skeleton active paragraph={{ rows: 6 }} />
@@ -694,7 +694,7 @@ const Dashboard = () => {
           </Col>
         </Row>
 
-        <Row gutter={[16, 16]} style={{ marginTop: 20 }}>
+        <Row gutter={[16, 16]} style={{ marginTop: 14 }}>
           {/** Recent Attendance Table */}
           <Col xs={24} md={24}>
             <RecentAttendanceTable
@@ -708,7 +708,7 @@ const Dashboard = () => {
           </Col>
         </Row>
 
-        <Row gutter={[16, 16]} style={{ marginTop: 20 }}>
+        <Row gutter={[16, 16]} style={{ marginTop: 14 }}>
           {/** Employees per Section Card */}
           <Col xs={24} md={24}>
             <EmployeesPerSectionTable

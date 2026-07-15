@@ -34,6 +34,8 @@ import {
   DeleteOutlined,
   PlusOutlined,
   ThunderboltOutlined,
+  SwapOutlined,
+  UndoOutlined,
 } from "@ant-design/icons";
 import "./viewdtr.css";
 import axiosInstance from "../../../../api/axiosInstance";
@@ -203,7 +205,7 @@ const ViewDTR = ({
     const rows = [];
     let current = startDate.clone();
     const getTrainingLabelForDay = (dateKey) => {
-      const d = dayjs(dateKey);
+      const d = parseInLocalTz(dateKey);
       const found = (trainings || []).filter((t) => {
         // Prefer this employee's per-participant attendance dates so that a
         // multi-day training only marks the exact days they actually attended.
@@ -214,11 +216,11 @@ const ViewDTR = ({
         );
         if (participant?.attendanceDates?.length) {
           return participant.attendanceDates.some((ad) =>
-            dayjs(ad).isSame(d, 'day'),
+            parseInLocalTz(ad).isSame(d, 'day'),
           );
         }
-        const s = dayjs(t?.trainingDate?.[0]);
-        const e = dayjs(t?.trainingDate?.[1]);
+        const s = parseInLocalTz(t?.trainingDate?.[0]);
+        const e = parseInLocalTz(t?.trainingDate?.[1]);
         if (!s.isValid() || !e.isValid()) return false;
         return d.isSameOrAfter(s, 'day') && d.isSameOrBefore(e, 'day');
       });
@@ -471,6 +473,7 @@ const ViewDTR = ({
       const manual = manualEntries[dateKey];
       let isManualEntry = false;
       let isBlankEntry = false;
+      let isReplacedTraining = false;
       if (manual?.blank) {
         // Intentional blank override: clear every time field so the row prints
         // empty for the employee to hand-write. Never treat this as an error.
@@ -481,6 +484,7 @@ const ViewDTR = ({
         rowStatus = manual.workStatus || "";
         isManualEntry = true;
         isBlankEntry = true;
+        isReplacedTraining = manual.source === "training";
       } else if (manual) {
         if (manual.timeIn) { timeIn = manual.timeIn; isManualEntry = true; }
         if (manual.breakOut) { breakOut = manual.breakOut; isManualEntry = true; }
@@ -488,6 +492,14 @@ const ViewDTR = ({
         if (manual.timeOut) { timeOut = manual.timeOut; isManualEntry = true; }
         if (manual.workStatus) { rowStatus = manual.workStatus; isManualEntry = true; }
       }
+
+      // A manual "Replace with Training" override renders with the same
+      // merged, purple training treatment as a naturally-scheduled training
+      // so it reads as clearly distinct from an ordinary time record.
+      const effectiveIsTraining = isTraining || isReplacedTraining;
+      const effectiveTrainingLabel = isReplacedTraining
+        ? manual.workStatus || trainingLabel
+        : trainingLabel;
 
       rows.push({
         key: dateKey,
@@ -501,10 +513,11 @@ const ViewDTR = ({
         weekendLabel: dayOfWeek === 6 ? "Saturday" : "Sunday",
         isHoliday,
         holidayLabel,
-        isTraining,
-        trainingLabel,
+        isTraining: effectiveIsTraining,
+        trainingLabel: effectiveTrainingLabel,
         isManualEntry,
         isBlankEntry,
+        isReplacedTraining,
       });
 
       current = current.add(1, "day");
@@ -589,14 +602,22 @@ const ViewDTR = ({
                 return { children: null, props: { rowSpan: 0 } };
               }
               return {
-                children: record.trainingLabel,
+                children: record.isReplacedTraining ? (
+                  <span className="training-cell-replaced-label">
+                    <SwapOutlined /> {record.trainingLabel}
+                  </span>
+                ) : (
+                  record.trainingLabel
+                ),
                 props: {
                   colSpan: 5,
                   rowSpan: record.trainingRowSpan || 1,
                   style: {
                     textAlign: "center",
                   },
-                  className: "training-cell",
+                  className: record.isReplacedTraining
+                    ? "training-cell training-cell--replaced"
+                    : "training-cell",
                 },
               };
             }
@@ -660,13 +681,39 @@ const ViewDTR = ({
       dataIndex: "status",
       key: "status",
       align: "center",
-      width: 120,
-      render: (_, record) =>
-        record.isWeekend || record.isHoliday || record.isTraining
-          ? { children: null, props: { colSpan: 0 } }
-          : record.status === "WFH (see attch.)"
-          ? <Tag color="blue" style={{ fontSize: 10 }}>WFH (see attch.)</Tag>
-          : record.status,
+      width: 130,
+      render: (_, record) => {
+        if (record.isWeekend || record.isHoliday || record.isTraining) {
+          return { children: null, props: { colSpan: 0 } };
+        }
+        if (record.status === "WFH (see attch.)") {
+          return <Tag color="blue" style={{ fontSize: 10 }}>WFH (see attch.)</Tag>;
+        }
+        // Confirmed training attendance on a day that still shows biometric
+        // times (isTraining is false above precisely because punches exist) —
+        // offer HR the option to replace this day's record with the training.
+        // Hidden once already replaced (isManualEntry) to avoid a redundant re-prompt.
+        const confirmedTraining =
+          !record.isManualEntry && getConfirmedTrainingForDay(record.key);
+        return (
+          <>
+            <div>{record.status}</div>
+            {confirmedTraining && (
+              <Tooltip title={`Confirmed training: ${confirmedTraining}`}>
+                <Button
+                  size="small"
+                  type="link"
+                  style={{ padding: 0, height: "auto", fontSize: 11, whiteSpace: "normal" }}
+                  disabled={readOnly && isDemoActive && isDemoUser}
+                  onClick={() => handleReplaceWithTraining(record.key)}
+                >
+                  Replace with Training
+                </Button>
+              </Tooltip>
+            )}
+          </>
+        );
+      },
     },
     // Reminder column removed: single consolidated button is provided above the table.
   ];
@@ -882,20 +929,11 @@ const ViewDTR = ({
     }
   };
 
-  const handleSelectDateForFind = (dateKey) => {
-    setFindSelectedDate(dateKey);
-    const existing = manualEntries[dateKey];
-    if (existing) {
-      setFindTimeIn(existing.timeIn ? dayjs(existing.timeIn, "h:mm A") : null);
-      setFindBreakOut(existing.breakOut ? dayjs(existing.breakOut, "h:mm A") : null);
-      setFindBreakIn(existing.breakIn ? dayjs(existing.breakIn, "h:mm A") : null);
-      setFindTimeOut(existing.timeOut ? dayjs(existing.timeOut, "h:mm A") : null);
-      setFindWorkStatus(existing.workStatus || "");
-      return;
-    }
-
-    // Auto-populate from biometric search results using the centralized mapper
-    // (explicit biometric type first, then configurable time windows).
+  // Populate the Find Time Record form from biometric search results, falling
+  // back to whatever is already showing in the main table. Shared by the
+  // initial date pick and by "Revert Replace" (once a resolution is removed,
+  // the day falls back to this same source).
+  const populateFindFieldsFromSource = (dateKey) => {
     const bioPunches = biometricResults[dateKey] || [];
     if (bioPunches.length > 0) {
       const mapped = mapTimeRecordsToDtrFields({ records: bioPunches });
@@ -912,6 +950,106 @@ const ViewDTR = ({
       setFindBreakIn(row?.breakIn ? dayjs(row.breakIn, "h:mm A") : null);
       setFindTimeOut(row?.timeOut ? dayjs(row.timeOut, "h:mm A") : null);
       setFindWorkStatus("");
+    }
+  };
+
+  const handleSelectDateForFind = (dateKey) => {
+    setFindSelectedDate(dateKey);
+    const existing = manualEntries[dateKey];
+    if (existing) {
+      setFindTimeIn(existing.timeIn ? dayjs(existing.timeIn, "h:mm A") : null);
+      setFindBreakOut(existing.breakOut ? dayjs(existing.breakOut, "h:mm A") : null);
+      setFindBreakIn(existing.breakIn ? dayjs(existing.breakIn, "h:mm A") : null);
+      setFindTimeOut(existing.timeOut ? dayjs(existing.timeOut, "h:mm A") : null);
+      setFindWorkStatus(existing.workStatus || "");
+      return;
+    }
+
+    populateFindFieldsFromSource(dateKey);
+  };
+
+  // Strict "confirmed attendance" check for a given date — unlike the lenient
+  // training-label logic used elsewhere in this file for display purposes
+  // (which falls back to the training's scheduled date range when no
+  // per-participant attendanceDates are recorded), this ONLY returns a label
+  // when the employee's exact attendanceDates includes this day. This gates
+  // the "Replace with Training" action so a training that was merely
+  // scheduled — but not confirmed attended — never triggers a replacement.
+  const getConfirmedTrainingForDay = (dateKey) => {
+    if (!dateKey) return null;
+    const d = parseInLocalTz(dateKey);
+    if (!d.isValid()) return null;
+    const found = (trainings || []).find((t) => {
+      const participant = (t.participants || []).find(
+        (p) => p.empId === employee?.empId
+      );
+      if (!participant?.attendanceDates?.length) return false;
+      return participant.attendanceDates.some((ad) =>
+        parseInLocalTz(ad).isSame(d, "day")
+      );
+    });
+    if (!found) return null;
+    return `${found.name}${found.iisTransaction ? ` (${found.iisTransaction})` : ""}`;
+  };
+
+  // `dateKeyOverride` lets this be called directly from a table row (any day)
+  // as well as from the Find Time Record modal (defaults to its selected date).
+  const handleReplaceWithTraining = async (dateKeyOverride) => {
+    const dateKey = dateKeyOverride || findSelectedDate;
+    if (!dateKey) return;
+    const trainingLabel = getConfirmedTrainingForDay(dateKey);
+    if (!trainingLabel) return;
+
+    const result = await swalConfirm({
+      title: "Replace time record with training?",
+      text: `This will replace ${dayjs(dateKey).format(
+        "MM/DD/YYYY"
+      )}'s time record with "${trainingLabel}". Any biometric/time entries for this day will no longer show on the generated DTR form. This does not affect any other date.`,
+      icon: "question",
+      confirmText: "Yes, replace",
+      cancelText: "Cancel",
+    });
+    if (!result?.isConfirmed) return;
+
+    try {
+      await axiosInstance.post("/dtr-resolutions", {
+        empId: employee.empId,
+        recordId: selectedRecord._id,
+        dateKey,
+        workStatus: trainingLabel,
+        // `blank: true` is what actually clears the day's time fields in the
+        // render merge below (buildRows), regardless of what biometric times
+        // were originally logged — empty-string fields alone are falsy and
+        // would NOT override truthy pre-existing values.
+        blank: true,
+        source: "training",
+      });
+      setManualEntries((prev) => ({
+        ...prev,
+        [dateKey]: {
+          timeIn: "",
+          breakOut: "",
+          breakIn: "",
+          timeOut: "",
+          workStatus: trainingLabel,
+          blank: true,
+          source: "training",
+        },
+      }));
+      // If the Find Time Record modal has this same date open, reflect the
+      // replacement in its form fields too.
+      if (dateKey === findSelectedDate) {
+        setFindTimeIn(null);
+        setFindBreakOut(null);
+        setFindBreakIn(null);
+        setFindTimeOut(null);
+        setFindWorkStatus(trainingLabel);
+      }
+      swalSuccess(
+        `${dayjs(dateKey).format("MM/DD/YYYY")} replaced with training record.`
+      );
+    } catch {
+      swalError("Failed to replace time record with training.");
     }
   };
 
@@ -988,6 +1126,33 @@ const ViewDTR = ({
       delete next[dateKey];
       return next;
     });
+  };
+
+  // Undo a "Replace with Training" override for exactly one employee + one
+  // date: deletes that day's saved resolution so the row falls back to
+  // whatever biometric/manual time record existed before the replacement.
+  // Never touches any other date or any other employee's records.
+  const handleRevertReplace = async (dateKey) => {
+    if (!dateKey) return;
+    const entry = manualEntries[dateKey];
+    if (!entry || entry.source !== "training") return;
+
+    const result = await swalConfirm({
+      title: "Revert this replacement?",
+      text: `This restores ${dayjs(dateKey).format(
+        "MM/DD/YYYY"
+      )}'s original time record and removes the training override. Only this date for this employee is affected.`,
+      icon: "question",
+      confirmText: "Yes, revert",
+      cancelText: "Cancel",
+    });
+    if (!result?.isConfirmed) return;
+
+    await handleRemoveManualEntry(dateKey);
+    if (dateKey === findSelectedDate) {
+      populateFindFieldsFromSource(dateKey);
+    }
+    swalSuccess(`${dayjs(dateKey).format("MM/DD/YYYY")} reverted to its original time record.`);
   };
 
   // ── Fill All Time Records handler ──
@@ -1301,19 +1466,34 @@ const ViewDTR = ({
         }
         open={findTimeModalOpen}
         onCancel={() => setFindTimeModalOpen(false)}
-        footer={[
-          <Button key="cancel" onClick={() => setFindTimeModalOpen(false)}>Cancel</Button>,
-          <Button
-            key="save"
-            type="primary"
-            icon={<PlusOutlined />}
-            disabled={!findSelectedDate}
-            onClick={handleSaveFindTime}
-          >
-            Save Time Record
-          </Button>,
-        ]}
-        width={560}
+        footer={
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div>
+              {findSelectedDate && manualEntries[findSelectedDate]?.source === "training" && (
+                <Button
+                  danger
+                  icon={<UndoOutlined />}
+                  onClick={() => handleRevertReplace(findSelectedDate)}
+                  disabled={readOnly && isDemoActive && isDemoUser}
+                >
+                  Revert Replace
+                </Button>
+              )}
+            </div>
+            <Space>
+              <Button onClick={() => setFindTimeModalOpen(false)}>Cancel</Button>
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                disabled={!findSelectedDate}
+                onClick={handleSaveFindTime}
+              >
+                Save Time Record
+              </Button>
+            </Space>
+          </div>
+        }
+        width={700}
       >
         <Spin spinning={biometricSearchLoading} tip="Searching uploaded DTR Data...">
           <div style={{ marginBottom: 16 }}>
@@ -1328,6 +1508,39 @@ const ViewDTR = ({
               filterOption={(input, opt) => (opt?.label || "").toLowerCase().includes(input.toLowerCase())}
             />
           </div>
+
+          {/* Already replaced with training — offer Revert instead of a
+              redundant re-prompt (the Revert Replace button in the footer
+              handles undoing this). */}
+          {findSelectedDate && manualEntries[findSelectedDate]?.source === "training" && (
+            <div style={{ marginBottom: 12 }}>
+              <Tag color="purple" style={{ whiteSpace: "normal", height: "auto", padding: "4px 8px" }}>
+                <SwapOutlined /> This date is currently replaced with training: {manualEntries[findSelectedDate].workStatus}
+              </Tag>
+            </div>
+          )}
+
+          {/* Replace with Training — only shown when attendance is confirmed
+              for this exact date (not merely scheduled) and it isn't already
+              replaced. */}
+          {findSelectedDate &&
+            manualEntries[findSelectedDate]?.source !== "training" &&
+            getConfirmedTrainingForDay(findSelectedDate) && (
+              <div style={{ marginBottom: 12 }}>
+                <Tag color="purple" style={{ marginBottom: 6, whiteSpace: "normal", height: "auto", padding: "4px 8px" }}>
+                  <ThunderboltOutlined /> Confirmed training attendance: {getConfirmedTrainingForDay(findSelectedDate)}
+                </Tag>
+                <div>
+                  <Button
+                    size="small"
+                    onClick={handleReplaceWithTraining}
+                    disabled={readOnly && isDemoActive && isDemoUser}
+                  >
+                    Replace with Training
+                  </Button>
+                </div>
+              </div>
+            )}
 
           {/* Biometric records found for selected date */}
           {findSelectedDate && (biometricResults[findSelectedDate] || []).length > 0 && (
@@ -1445,8 +1658,11 @@ const ViewDTR = ({
                   key: "source",
                   width: 50,
                   render: (v) => (
-                    <Tag color={v === "biometric" ? "blue" : "green"} style={{ fontSize: 10 }}>
-                      {v === "biometric" ? "Bio" : "Man"}
+                    <Tag
+                      color={v === "biometric" ? "blue" : v === "training" ? "purple" : "green"}
+                      style={{ fontSize: 10 }}
+                    >
+                      {v === "biometric" ? "Bio" : v === "training" ? "Trng" : "Man"}
                     </Tag>
                   ),
                 },

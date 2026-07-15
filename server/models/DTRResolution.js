@@ -14,7 +14,7 @@ const dtrResolutionSchema = new mongoose.Schema(
     // their time in by hand on the printed/generated DTR form. A blank day must
     // NOT be auto-filled from biometrics or flagged as a missing/error day.
     blank: { type: Boolean, default: false },
-    source: { type: String, enum: ["biometric", "manual"], default: "manual" },
+    source: { type: String, enum: ["biometric", "manual", "training"], default: "manual" },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true }

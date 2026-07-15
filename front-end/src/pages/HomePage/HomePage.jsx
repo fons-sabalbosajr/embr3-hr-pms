@@ -682,12 +682,24 @@ const HomePage = () => {
         ],
       },
       {
-        key: "/payroll",
+        key: "payroll",
         icon: <CalculatorOutlined />,
         label: "Payroll",
         permissions: ["canViewPayroll"],
+        children: [
+          {
+            key: "/payroll",
+            label: "Payroll Management",
+            permissions: ["canViewPayroll"],
+          },
+          {
+            key: "/settings/timekeeping",
+            label: "Settings",
+            permissions: ["canAccessSettings"],
+          },
+        ],
       },
-      // ── Settings group (self-service + payroll/timekeeping configuration) ──
+      // ── Settings group (self-service configuration) ──
       // The parent has no explicit permission; it is shown automatically when at
       // least one child the user is permitted to access survives filtering.
       {
@@ -704,11 +716,6 @@ const HomePage = () => {
             key: "/settings/deductions",
             label: "Deductions",
             permissions: ["canChangeDeductions"],
-          },
-          {
-            key: "/settings/timekeeping",
-            label: "Timekeeping & Payroll",
-            permissions: ["canAccessSettings"],
           },
           // {
           //   key: "/settings/record-config",
@@ -734,25 +741,20 @@ const HomePage = () => {
             permissions: ["canManageNotifications"],
           },
           {
-            key: "/settings/developer-settings",
-            label: "Developer Settings",
-            className: "developer-menu-item", // 👈 custom class
-            permissions: ["canAccessDeveloper"],
-          },
-          {
             key: "/settings/access",
             label: "User Accounts",
-            permissions: ["canManageUsers"],
-          },
-          {
-            key: "/settings/manage-access",
-            label: "Manage Access",
             permissions: ["canManageUsers"],
           },
           {
             key: "/notifications",
             label: "Notifications",
             permissions: ["canManageNotifications"],
+          },
+          {
+            key: "/settings/developer-settings",
+            label: "Developer Settings",
+            className: "developer-menu-item", // 👈 custom class
+            permissions: ["canAccessDeveloper"],
           },
         ],
       },
@@ -2460,14 +2462,6 @@ const HomePage = () => {
                   element={
                     <ProtectedRoute requiredPermissions={["canManageUsers"]}>
                       <UserAccess />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/settings/manage-access"
-                  element={
-                    <ProtectedRoute requiredPermissions={["canManageUsers"]}>
-                      <UserAccess variant="access" />
                     </ProtectedRoute>
                   }
                 />

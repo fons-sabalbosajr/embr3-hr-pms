@@ -97,7 +97,7 @@ app.use("/api/protected", protectedRoutes);
 app.use("/api/employees", employeeRoutes);
 app.use("/api/dtr", dtrRoutes);
 app.use("/api/dtrlogs", dtrLogRoutes);
-app.use("/api/dtrlogs", dtrGenerationLogRoutes);
+app.use("/api/dtr-generation-logs", dtrGenerationLogRoutes);
 app.use("/api/dtrdatas", dtrDataRoutes);
 app.use("/api/trainings", trainingRoutes);
 app.use("/api/employee-docs", employeeDocRoutes);

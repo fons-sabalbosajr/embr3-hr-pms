@@ -16,9 +16,27 @@ import { App as AntApp } from "antd";
 import NProgress from "nprogress";
 import GlobalLoadingOverlay from "./components/GlobalLoadingOverlay.jsx";
 import SessionManager from "./components/SessionManager.jsx";
+import reportRuntimeError from "./utils/reportRuntimeError";
 
 // Configure NProgress (thin bar, no spinner – overlay has its own Spin)
 NProgress.configure({ showSpinner: false, trickleSpeed: 120, minimum: 0.08 });
+
+// Capture uncaught errors/rejections that happen outside a React render pass
+// (ErrorBoundary only catches render-phase errors) so they still get logged
+// to the Bug Reports collection for developers to see.
+window.addEventListener("error", (event) => {
+  reportRuntimeError({
+    message: event?.message || "Unknown runtime error",
+    stack: event?.error?.stack,
+  });
+});
+window.addEventListener("unhandledrejection", (event) => {
+  const reason = event?.reason;
+  reportRuntimeError({
+    message: reason?.message || String(reason ?? "Unhandled promise rejection"),
+    stack: reason?.stack,
+  });
+});
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

@@ -1,8 +1,8 @@
-# EMBR3 HR PMS Front-End (React + Vite)
+# EMBR3 DTRMS Front-End (React + Vite)
 
 ## Overview
 
-This front-end is built with React 18 and Vite 7, using Ant Design 5 for UI components. It communicates with the EMBR3 HR PMS Node/Express backend and provides modules for employee management, DTR, payslip generation, backups, and administrative settings.
+This front-end is built with React 18 and Vite 7, using Ant Design 5 for UI components. It communicates with the EMBR3 DTRMS Node/Express backend and provides modules for employee management, DTR, payslip generation, backups, and administrative settings.
 
 ## Key Features
 

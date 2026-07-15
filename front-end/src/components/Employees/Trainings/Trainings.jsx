@@ -31,11 +31,24 @@ import axiosInstance from "../../../api/axiosInstance";
 import dayjs from "dayjs";
 import isSameOrBefore from "dayjs/plugin/isSameOrBefore";
 import isSameOrAfter from "dayjs/plugin/isSameOrAfter";
+import utc from "dayjs/plugin/utc";
+import timezone from "dayjs/plugin/timezone";
 import tinycolor from "tinycolor2";
 import "./trainings.css";
 
 dayjs.extend(isSameOrBefore);
 dayjs.extend(isSameOrAfter);
+dayjs.extend(utc);
+dayjs.extend(timezone);
+
+const LOCAL_TZ = "Asia/Manila";
+// Re-anchor a picked calendar date to an explicit Manila start/end-of-day
+// instant, discarding whatever stray time-of-day AntD's pickers may carry.
+// This guarantees trainingDate[1] (the range end) always lands on the
+// intended day, regardless of what time it was picked at or what timezone
+// later re-parses it.
+const toManilaBound = (d, bound) =>
+  dayjs.tz(dayjs(d).format("YYYY-MM-DD"), LOCAL_TZ)[bound === "end" ? "endOf" : "startOf"]("day");
 
 const { Option } = Select;
 const { RangePicker } = DatePicker;
@@ -168,17 +181,18 @@ const Trainings = () => {
       const isRange = training.trainingDate?.length > 1;
       setUseDateRange(isRange);
 
-      // Load per-participant attendance dates
+      // Load per-participant attendance dates, anchored to Manila so the
+      // re-opened form reflects the exact calendar day that was saved.
       const dates = {};
       (training.participants || []).forEach((p) => {
         if (p.attendanceDates?.length) {
-          dates[p.empId] = p.attendanceDates.map((d) => dayjs(d).format("YYYY-MM-DD"));
+          dates[p.empId] = p.attendanceDates.map((d) => dayjs(d).tz(LOCAL_TZ).format("YYYY-MM-DD"));
         }
       });
       setParticipantDates(dates);
 
-      // Convert ISO strings to dayjs objects for AntD pickers
-      const trainingDateValue = training.trainingDate?.map((d) => dayjs(d));
+      // Convert ISO strings to dayjs objects for AntD pickers, Manila-anchored.
+      const trainingDateValue = training.trainingDate?.map((d) => dayjs(d).tz(LOCAL_TZ));
 
       form.setFieldsValue({
         name: training.name || "",
@@ -227,20 +241,21 @@ const Trainings = () => {
         }
       }
 
-      // Convert to ISO strings for backend
+      // Convert to ISO strings for backend, anchored to explicit Manila
+      // start/end-of-day so the range end can never bleed into the next day.
       let trainingDatePayload = null;
       if (useDateRange) {
         if (Array.isArray(dateField)) {
           trainingDatePayload = [
-            dateField[0].toISOString(),
-            dateField[1].toISOString(),
+            toManilaBound(dateField[0], "start").toISOString(),
+            toManilaBound(dateField[1], "end").toISOString(),
           ];
         } else {
           // just in case
-          trainingDatePayload = [dateField.toISOString()];
+          trainingDatePayload = [toManilaBound(dateField, "start").toISOString()];
         }
       } else {
-        trainingDatePayload = [dateField.toISOString()];
+        trainingDatePayload = [toManilaBound(dateField, "start").toISOString()];
       }
 
       // Build the explicit list of calendar days spanned by a range training so
@@ -266,7 +281,7 @@ const Trainings = () => {
             // Default to all days when HR did not customize this participant;
             // otherwise honour the exact days they left checked.
             const resolved = participantDates[empId] ?? rangeDays;
-            empData.attendanceDates = resolved.map((d) => dayjs(d).toISOString());
+            empData.attendanceDates = resolved.map((d) => toManilaBound(d, "start").toISOString());
           } else {
             // Single-day training: attendance is the training day itself.
             empData.attendanceDates = trainingDatePayload.slice(0, 1);
