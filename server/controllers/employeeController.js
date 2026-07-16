@@ -305,14 +305,6 @@ export const getEmployees = async (req, res) => {
     )
       : employees;
 
-    // ✅ Totals
-    // console.log("=====================================");
-    // console.log(
-    //   `✅ Total employees with AC-No match or Name match: ${matchedCount}`
-    // );
-    // console.log(`❌ Total employees with no match: ${noMatchCount}`);
-    // console.log("=====================================");
-
     // If paginated, also include total for the client
     if (pageSize > 0) {
       const total = await Employee.countDocuments(baseQuery);

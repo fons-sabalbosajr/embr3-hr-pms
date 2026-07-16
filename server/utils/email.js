@@ -347,6 +347,18 @@ export const sendBugReportEmail = async ({ to, from, subject, message, meta = {}
   }, "bug-report");
 };
 
+// Feature suggestion box on the public HomePage. Recipient is fixed server-side
+// (never trust a client-supplied "to") so this can't be abused as a mail relay.
+export const sendFeatureSuggestionEmail = async ({ title, description, submittedBy }) => {
+  const to = process.env.FEATURE_SUGGESTION_EMAIL || process.env.EMAIL_USER;
+  return sendWithRetry({
+    from: `"EMBR3 System" <${process.env.EMAIL_USER}>`,
+    to,
+    subject: `Feature Suggestion: ${title}`,
+    text: `Submitted by: ${submittedBy}\n\n${description}`,
+  }, "feature-suggestion");
+};
+
 // ─── Announcement & App-Update email templates ────────────────────────────────
 
 const announcementHtml = ({ title, body, type, priority }) => {

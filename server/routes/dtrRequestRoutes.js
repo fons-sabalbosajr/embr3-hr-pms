@@ -24,16 +24,16 @@ router.put(
   markDTRRequestAsRead
 );
 router.put(
-  "/:id",
-  verifyToken,
-  requirePermissions(["canProcessDTR"]),
-  updateDTRRequest
-);
-router.put(
   "/read-all",
   verifyToken,
   requirePermissions(["canViewDTR"]),
   markAllDTRRequestsAsRead
+); // must be before :id
+router.put(
+  "/:id",
+  verifyToken,
+  requirePermissions(["canProcessDTR"]),
+  updateDTRRequest
 );
 router.delete(
   "/:id",

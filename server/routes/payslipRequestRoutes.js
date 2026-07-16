@@ -14,16 +14,16 @@ router.put(
 	markNotificationAsRead
 );
 router.put(
-	"/:id",
-	verifyToken,
-	requirePermissions(["canProcessPayroll"]),
-	updatePayslipRequest
-);
-router.put(
 	"/read-all",
 	verifyToken,
 	requirePermissions(["canViewPayroll"]),
 	markAllPayslipRequestsAsRead
+); // must be before :id
+router.put(
+	"/:id",
+	verifyToken,
+	requirePermissions(["canProcessPayroll"]),
+	updatePayslipRequest
 );
 router.delete(
 	"/:id",

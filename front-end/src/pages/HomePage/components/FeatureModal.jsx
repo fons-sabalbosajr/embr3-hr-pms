@@ -19,7 +19,6 @@ const FeatureModal = ({ open, onClose, user }) => {
       await axiosInstance.post("/features/suggest", {
         title: featureTitle,
         description: featureDescription,
-        emailTo: "embrhrpms@gmail.com",
         submittedBy: user?.username || "unknown",
       });
       swalSuccess("Your suggestion has been sent!");

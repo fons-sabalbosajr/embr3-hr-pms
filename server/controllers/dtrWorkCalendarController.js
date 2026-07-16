@@ -29,8 +29,6 @@ export const getWorkCalendar = async (req, res) => {
       });
     }
 
-    //console.log("Incoming request for employeeId:", employeeId);
-
     // Resolve employee by empId first, fallback to _id if provided
     const normalizeDigits = (v) => (v ? String(v).replace(/\D/g, "").replace(/^0+/, "") : "");
     let employee = await Employee.findOne({ empId: employeeId }).lean();
@@ -71,8 +69,6 @@ export const getWorkCalendar = async (req, res) => {
 
     const logs = await DTRLog.find(filter).sort({ Time: 1 });
 
-    //console.log(`Found ${logs.length} logs for AC-No ${mappedACNo}`);
-
     const formattedLogs = logs.map((log) => ({
       id: log._id,
       time: log.Time,
@@ -80,8 +76,6 @@ export const getWorkCalendar = async (req, res) => {
       ACNo: log["AC-No"],
       Name: log.Name,
     }));
-
-    //console.log("Formatted logs to return:", formattedLogs);
 
     res.json({ success: true, data: formattedLogs });
   } catch (error) {
