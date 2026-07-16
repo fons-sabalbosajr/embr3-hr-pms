@@ -1,4 +1,4 @@
-# EMBR3 HR-PMS (Human Resource Personnel Management System)
+# EMBR3 DTRMS (Daily Time Records Management System)
 
 > Daily Time Record Management System with Payroll, Employee Management, and Messaging
 
