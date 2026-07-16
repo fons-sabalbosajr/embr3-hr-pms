@@ -100,13 +100,34 @@ pm2 startup systemd
 mkdir -p /var/www
 cd /var/www
 
-# Clone the repository
-git clone https://github.com/<your-org>/embr3-hr-pms.git
+# Clone the repository over SSH
+# Generate an SSH key on the VPS first if needed:
+# ssh-keygen -t ed25519 -C "vps-deploy"
+# Press Enter to accept the default file path: /root/.ssh/id_ed25519
+# Press Enter twice for no passphrase, or set one if you prefer.
+# After the key is created, print the public key:
+# cat ~/.ssh/id_ed25519.pub
+# Then add that public key to GitHub as a deploy key or account SSH key.
+git clone git@github.com:<your-org>/embr3-hr-pms.git
 cd embr3-hr-pms
 
 # Checkout production branch
 git checkout main   # or UAT, or your target branch
 ```
+
+If you already cloned the repo over HTTPS, switch the remote before pulling updates:
+
+```bash
+cd /var/www/embr3-hr-pms
+git remote set-url origin git@github.com:<your-org>/embr3-hr-pms.git
+# If the SSH key does not exist yet, create it first:
+# ssh-keygen -t ed25519 -C "vps-deploy"
+# cat ~/.ssh/id_ed25519.pub
+ssh -T git@github.com
+git pull origin main
+```
+
+If you cannot use SSH, use a GitHub personal access token (PAT) instead of your password when prompted over HTTPS.
 
 ### 4a — Server (API)
 
@@ -272,7 +293,10 @@ pm2 restart embr3-hr-api
 cd /var/www/embr3-hr-pms
 
 # Pull latest code
-git pull origin main
+# If needed, confirm the remote uses SSH first:
+# git remote -v
+git fetch origin
+git pull --ff-only origin main
 
 # Rebuild front-end (if front-end changed)
 cd front-end && npm ci && npm run build && cd ..
@@ -323,6 +347,27 @@ df -h                          # Disk usage
 | `EADDRINUSE :5000` | Another process on port 5000. Run `lsof -i :5000` and kill it. |
 | Node not found after reboot | nvm not loaded. Add to `~/.bashrc`: `source ~/.nvm/nvm.sh`. |
 | PM2 not starting on boot | Re-run `pm2 startup systemd` and `pm2 save`. |
+| `Invalid username or token` during `git pull` | The repo remote is using HTTPS. Switch `origin` to `git@github.com:<your-org>/embr3-hr-pms.git` and use an SSH key, or use a GitHub PAT instead of a password. |
+| `Permission denied (publickey)` during `git pull` | The VPS SSH key is missing from GitHub, or `ssh-keygen` did not create the default key at `/root/.ssh/id_ed25519`. Create the key, add `/root/.ssh/id_ed25519.pub` to GitHub, then retry `ssh -T git@github.com`. |
+| `Need to specify how to reconcile divergent branches` during `git pull` | The VPS branch has local commits that diverged from `origin/main`. Check `git status -sb` and `git log --oneline --graph --decorate --all -n 12`. If the VPS should exactly match GitHub, create a backup branch and reset to `origin/main`; otherwise use `git pull --rebase origin main` and resolve conflicts. |
+
+For a VPS deploy, the safest default is fast-forward only. If `git pull --ff-only origin main` fails because the VPS has local commits and you do not need to keep them, use:
+
+```bash
+cd /var/www/embr3-hr-pms
+git branch backup/vps-before-reset-$(date +%Y%m%d-%H%M%S)
+git fetch origin
+git reset --hard origin/main
+```
+
+If you do need to keep the local commits, inspect them first and then rebase instead:
+
+```bash
+cd /var/www/embr3-hr-pms
+git status -sb
+git log --oneline --graph --decorate --all -n 12
+git pull --rebase origin main
+```
 
 ---
 
