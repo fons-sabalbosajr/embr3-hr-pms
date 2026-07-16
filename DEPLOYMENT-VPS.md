@@ -150,9 +150,14 @@ cd /var/www/embr3-hr-pms/front-end
 # Install dependencies
 npm ci
 
-# Create .env
-cp .env.example .env
-nano .env   # Set VITE_API_URL, VITE_ENCRYPT_SECRET, etc.
+# `npm run build` runs Vite in production mode, which loads
+# .env.production (tracked in git — already has the correct VITE_API_URL
+# and VITE_BASE_PATH for this VPS) and then .env.production.local on top
+# of it (gitignored, highest precedence, create this per server). Editing
+# plain .env has NO effect on `npm run build` — .env.production always
+# wins for any key it sets. Only the encryption secrets are missing from
+# the tracked file (they're placeholders on purpose); set the real ones here:
+nano .env.production.local   # Set VITE_ENCRYPT_SECRET, VITE_KEY_SALT to real random values
 
 # Build production static files
 npm run build
@@ -296,7 +301,7 @@ cd /var/www/embr3-hr-pms
 # If needed, confirm the remote uses SSH first:
 # git remote -v
 git fetch origin
-git pull --ff-only origin main
+git checkout -B UAT origin/UAT
 
 # Rebuild front-end (if front-end changed)
 cd front-end && npm ci && npm run build && cd ..
