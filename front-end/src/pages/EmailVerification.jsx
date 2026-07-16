@@ -22,7 +22,7 @@ const EmailVerification = () => {
           setStatus("success");
           swalSuccess("Email verified successfully!");
           setTimeout(() => {
-            navigate("/auth?verified=true");
+            navigate("/admin?verified=true");
           }, 3000);
         }
       } catch (err) {
@@ -30,7 +30,7 @@ const EmailVerification = () => {
           setStatus("error");
           swalError("Invalid or expired verification link.");
           setTimeout(() => {
-            navigate("/auth");
+            navigate("/admin");
           }, 3000);
         }
       } finally {
@@ -65,10 +65,10 @@ const EmailVerification = () => {
           subTitle="The verification link is invalid or expired. Redirecting..."
           icon={<CloseCircleOutlined />}
           extra={[
-            <Button type="primary" onClick={() => navigate("/auth")} key="auth">
+            <Button type="primary" onClick={() => navigate("/admin")} key="auth">
               Go to Login
             </Button>,
-            <Button danger onClick={() => navigate("/auth?resend=true")}>
+            <Button danger onClick={() => navigate("/admin?resend=true")}>
               Resend Verification Email
             </Button>,
           ]}

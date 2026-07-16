@@ -60,7 +60,7 @@ const AppRoutes = () => {
 
       {/* 🔑 Auth routes */}
       <Route
-        path="/auth"
+        path="/admin"
         element={isAuthenticated ? <Navigate to="/" replace /> : <AuthPage />}
       />
       <Route path="/verify/:token" element={<EmailVerification />} />
@@ -79,7 +79,7 @@ const AppRoutes = () => {
       <Route
         path="/*"
         element={
-          isAuthenticated ? <HomePage /> : <Navigate to="/auth" replace />
+          isAuthenticated ? <HomePage /> : <Navigate to="/admin" replace />
         }
       />
       </Routes>

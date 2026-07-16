@@ -39,10 +39,10 @@ const ResetPassword = () => {
     try {
       await axios.post(`/users/reset-password/${token}`, { password: values.password });
       await Swal.fire({ icon: "success", title: "Password Updated", text: "You can now log in with your new password." });
-      navigate("/auth");
+      navigate("/admin");
     } catch (err) {
       Swal.fire({ icon: "error", title: "Reset Failed", text: err.response?.data?.message || "Token expired or invalid." });
-      navigate("/auth");
+      navigate("/admin");
     } finally {
       setLoading(false);
     }

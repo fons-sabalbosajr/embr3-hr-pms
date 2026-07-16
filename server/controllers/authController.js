@@ -68,7 +68,7 @@ export const signup = async (req, res) => {
     const verificationLink = `${CLIENT_URL}/verify/${token}`;
     // Don't let a transient SMTP failure turn an already-persisted account into
     // a reported "Signup failed" — the user would then be stuck (username/email
-    // already in use on retry) with no visible way to recover except /auth/resend.
+    // already in use on retry) with no visible way to recover except /admin/resend.
     let verificationEmailFailed = false;
     try {
       await sendVerificationEmail(email, name, verificationLink);
@@ -1352,7 +1352,7 @@ export const approveSignup = async (req, res) => {
     await user.save();
 
     // Send approval email
-    const loginLink = `${CLIENT_URL}/auth`;
+    const loginLink = `${CLIENT_URL}/admin`;
     try {
       await sendSignupApprovedEmail(user.email, user.name, loginLink);
     } catch (emailErr) {

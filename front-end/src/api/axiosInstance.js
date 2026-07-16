@@ -78,7 +78,7 @@ axiosInstance.interceptors.response.use(
       const currentPath = (window.location.pathname || "").replace(base, "") || "/";
       const isPublicRoute = (
         currentPath === "/" ||
-        currentPath === "/auth" ||
+        currentPath === "/admin" ||
         currentPath === "/requests" ||
         currentPath === "/payslip" ||
         currentPath === "/dtr-employee-request" ||
@@ -127,7 +127,7 @@ axiosInstance.interceptors.response.use(
       const currentPath = (window.location.pathname || "").replace(base, "") || "/";
       const isPublicRoute = (
         currentPath === "/" ||
-        currentPath === "/auth" ||
+        currentPath === "/admin" ||
         currentPath === "/requests" ||
         currentPath === "/payslip" ||
         currentPath === "/dtr-employee-request" ||
@@ -141,10 +141,10 @@ axiosInstance.interceptors.response.use(
         swalError("Session expired. Please log in again.");
       }
 
-      const authPath = `${base}/auth` || "/auth";
+      const authPath = `${base}/admin` || "/admin";
 
-      // If not on a public page, redirect to /auth. On public pages, just clear token and stay.
-      const alreadyOnAuth = window.location.pathname.endsWith("/auth");
+      // If not on a public page, redirect to /admin. On public pages, just clear token and stay.
+      const alreadyOnAuth = window.location.pathname.endsWith("/admin");
       if (!isPublicRoute && !alreadyOnAuth) {
         setTimeout(() => {
           window.location.replace(authPath);

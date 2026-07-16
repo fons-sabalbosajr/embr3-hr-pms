@@ -26,7 +26,7 @@ const ConfirmPasswordChange = () => {
         newPassword: values.newPassword,
       });
       swalSuccess('Password changed successfully');
-      navigate('/auth');
+      navigate('/admin');
     } catch (err) {
       swalError(err.response?.data?.message || 'Failed to change password');
     } finally {

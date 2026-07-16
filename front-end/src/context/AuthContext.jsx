@@ -179,8 +179,8 @@ export const AuthProvider = ({ children }) => {
     delete axiosInstance.defaults.headers.common["Authorization"];
 
     // ✅ Always redirect to login page after logout
-    // Note: BrowserRouter is mounted with basename="/hrpms", so "/auth" resolves to "/hrpms/auth"
-    navigate("/auth", { replace: true });
+    // Note: BrowserRouter is mounted with basename="/hrpms", so "/admin" resolves to "/hrpms/admin"
+    navigate("/admin", { replace: true });
   };
 
   const updateCurrentUser = (updatedUser) => {
