@@ -1,7 +1,7 @@
 {
   "name": "server",
-  "version": "1.0.0",
-  "main": "index.js",
+  "version": "1.0.1",
+  "main": "server.js",
   "type": "module",
   "scripts": {
     "test": "node --experimental-vm-modules run-jest.cjs",
@@ -24,14 +24,17 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.17.0",
     "multer": "^2.0.2",
-    "nodemailer": "^7.0.5",
+    "nodemailer": "^9.0.2",
     "open": "^10.2.0",
-    "socket.io": "^4.8.1"
+    "pdf-parse": "^2.4.5",
+    "sharp": "^0.33.4",
+    "socket.io": "^4.8.1",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "jest": "^29.0.0",
-    "mongodb-memory-server": "^8.12.1",
-    "nodemon": "^3.1.10",
+    "mongodb-memory-server": "^11.2.0",
+    "nodemon": "^3.1.11",
     "supertest": "^6.3.3"
   }
 }

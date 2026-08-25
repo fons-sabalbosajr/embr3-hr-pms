@@ -1,8 +1,8 @@
-# EMBR3 HR PMS Front-End (React + Vite)
+# EMBR3 DTRMS Front-End (React + Vite)
 
 ## Overview
 
-This front-end is built with React 18 and Vite 7, using Ant Design 5 for UI components. It communicates with the EMBR3 HR PMS Node/Express backend and provides modules for employee management, DTR, payslip generation, backups, and administrative settings.
+This front-end is built with React 18 and Vite 7, using Ant Design 5 for UI components. It communicates with the EMBR3 DTRMS Node/Express backend and provides modules for employee management, DTR, payslip generation, backups, and administrative settings.
 
 ## Key Features
 
@@ -61,6 +61,18 @@ const filters = secureSessionGet('tempFilters');
 
 ### Auditing
 ## UI Conventions
+
+### User Avatar
+
+- Use `src/components/common/UserAvatar.jsx` instead of AntD `Avatar` directly for user photos.
+- Behavior: shows the image when available; automatically falls back to user initials (or a user icon) if the image fails to load or no URL is provided.
+- Example:
+
+```jsx
+import UserAvatar from "./src/components/common/UserAvatar";
+
+<UserAvatar src={user.avatarUrl} name={user.name} size={40} />
+```
 
 ### Compact Tables
 
@@ -158,3 +170,27 @@ Backup UI reorganized for compact display; `requestedByName` enriched from auth 
 
 ---
 This README supersedes the default Vite template content and documents current security & feature architecture.
+
+## Deployment
+
+### VPS (Production)
+
+The front-end is built as static files and served by Nginx:
+
+```bash
+npm ci
+cp .env.example .env   # Set VITE_API_URL, VITE_ENCRYPT_SECRET
+npm run build          # Outputs to dist/
+```
+
+Nginx serves `dist/` directly with `try_files $uri $uri/ /index.html` for SPA routing.
+
+See [DEPLOYMENT-VPS.md](../DEPLOYMENT-VPS.md) for the full VPS guide.
+
+### Render (UAT)
+
+See [DEPLOYMENT-UAT.md](../DEPLOYMENT-UAT.md).
+
+---
+
+*Last updated: 2026-02-13*

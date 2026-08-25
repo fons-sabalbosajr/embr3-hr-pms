@@ -1,20 +1,30 @@
 import {
   Layout,
   Menu,
-  Avatar,
   Badge,
   Tooltip,
   Typography,
   Popover,
   Divider,
   Button,
-  message,
   Modal,
   Descriptions,
   Tag,
   Table,
-  Alert, Skeleton
+  Alert,
+  Skeleton,
+  Collapse,
+  Avatar,
+  Space,
 } from "antd";
+import {
+  swalSuccess,
+  swalError,
+  swalWarning,
+  swalInfo,
+  swalConfirm,
+  swalAlert,
+} from "../../utils/swalHelper";
 
 import {
   UserOutlined,
@@ -28,10 +38,16 @@ import {
   EyeOutlined,
   FieldTimeOutlined,
   BugOutlined,
+  LockOutlined,
+  PlusOutlined,
+  CalculatorOutlined,
+  ControlOutlined,
+  FileTextOutlined,
+  CalendarOutlined,
 } from "@ant-design/icons";
 
 import { useNavigate, Routes, Route } from "react-router-dom";
-import { useEffect, useState, useRef, useCallback, useContext } from "react";
+import { useEffect, useState, useContext } from "react";
 import useDemoMode from "../../hooks/useDemoMode";
 import useAuth from "../../hooks/useAuth";
 import { secureStore, secureGet } from "../../../utils/secureStorage";
@@ -52,13 +68,32 @@ import DTRProcess from "../DTR/components/DTRProcess/DTRProcess";
 import DTRReports from "../DTR/DTRReports/DTRReports";
 import Holidays from "../Holidays/Holidays";
 import RecordConfigSettings from "../../components/Settings/RecordConfigSettings/RecordConfigSettings";
-import DeveloperSettings from "../../components/Settings/DevSettings/DevSettings";
+import TimekeepingSettings from "../../components/Settings/TimekeepingSettings/TimekeepingSettings";
+import PayrollPage from "../../components/Payroll/PayrollPage";import DeveloperSettings from "../../components/Settings/DevSettings/DevSettings";
+import AnnouncementManager from "../../components/Settings/AnnouncementManager/AnnouncementManager";
+import Notifications from "../Notifications/Notifications";
+import Messaging from "../Messaging/Messaging";
+import AnnouncementPopup from "../../components/AnnouncementPopup/AnnouncementPopup";
 import ProtectedRoute from "../../components/ProtectedRoute";
 import ProfileModal from "./components/ProfileModal";
 import FeatureModal from "./components/FeatureModal";
 import { NotificationsContext } from "../../context/NotificationsContext";
 import socket from "../../../utils/socket";
 import dayjs from "dayjs";
+import utc from "dayjs/plugin/utc";
+import timezone from "dayjs/plugin/timezone";
+import isSameOrAfter from "dayjs/plugin/isSameOrAfter";
+import isSameOrBefore from "dayjs/plugin/isSameOrBefore";
+import relativeTime from "dayjs/plugin/relativeTime";
+import UserAvatar from "../../components/common/UserAvatar";
+import { fetchPhilippineHolidays } from "../../api/holidayPH";
+import { resolveTimePunches } from "../../../utils/resolveTimePunches";
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
+dayjs.extend(isSameOrAfter);
+dayjs.extend(isSameOrBefore);
+dayjs.extend(relativeTime);
 
 import "./hompage.css";
 import { FloatButton, Form, Input, Upload } from "antd";
@@ -78,6 +113,7 @@ const HomePage = () => {
     useContext(NotificationsContext);
   const [devNotifications, setDevNotifications] = useState([]);
   const [devNotificationsLoading, setDevNotificationsLoading] = useState(true);
+  const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
   const [selectedNotification, setSelectedNotification] = useState(null);
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState(false);
   const [notificationsLoading, setNotificationsLoading] = useState(true);
@@ -90,32 +126,117 @@ const HomePage = () => {
   const [dtrPreviewLoading, setDtrPreviewLoading] = useState(false);
   const [dtrPreviewRows, setDtrPreviewRows] = useState([]);
   const [dtrPreviewError, setDtrPreviewError] = useState(null);
-  // Demo mode state
-  const { isDemoActive, isDemoUser, demoSettings } = useDemoMode();
-
-  // Bug report state
+  // Bug report modal state
   const [isBugOpen, setIsBugOpen] = useState(false);
   const [bugSubmitting, setBugSubmitting] = useState(false);
-  const [bugScreenshot, setBugScreenshot] = useState(null); // data URI
+  const [bugScreenshot, setBugScreenshot] = useState(null);
   const [bugForm] = Form.useForm();
+  // Bug reports summary modal (developer only)
+  const [bugListOpen, setBugListOpen] = useState(false);
+  const [bugListData, setBugListData] = useState([]);
+  const [bugListLoading, setBugListLoading] = useState(false);
+  const [bugListStats, setBugListStats] = useState({
+    total: 0,
+    open: 0,
+    resolved: 0,
+  });
+  const [unreadMsgCount, setUnreadMsgCount] = useState(0);
+  const [recentConversations, setRecentConversations] = useState([]);
+  const [loadingRecentConvs, setLoadingRecentConvs] = useState(false);
+  const [msgPopoverOpen, setMsgPopoverOpen] = useState(false);
 
-  const beforeUploadScreenshot = async (file) => {
-    const isImg = file.type.startsWith("image/");
-    const isLt2M = file.size / 1024 / 1024 < 2;
-    if (!isImg) {
-      message.error("Only image files are allowed.");
+  // Per-feature maintenance status
+  const [featureMaintenance, setFeatureMaintenance] = useState({});
+
+  // Listen for permission revocations and redirect if user loses access to current page
+  useEffect(() => {
+    const handler = (e) => {
+      const { revokedKeys } = e.detail || {};
+      if (!revokedKeys?.length) return;
+      // Show notification about access change
+      Modal.warning({
+        title: "Access Updated",
+        content:
+          "Your account permissions have been updated by an administrator. Some features may no longer be available.",
+        okText: "OK",
+        onOk: () => {
+          // Navigate to dashboard (safe default) - the menu will auto-update
+          navigate("/", { replace: true });
+        },
+      });
+    };
+    window.addEventListener("permissions-revoked", handler);
+    return () => window.removeEventListener("permissions-revoked", handler);
+  }, [navigate]);
+
+  // Fetch unread message count & listen for new messages
+  useEffect(() => {
+    const fetchUnread = async () => {
+      try {
+        const { data } = await axiosInstance.get("/messages/unread-count");
+        setUnreadMsgCount(data.count || 0);
+      } catch {}
+    };
+    fetchUnread();
+
+    const handleNewMsg = () => {
+      fetchUnread();
+      // Refresh recent conversations if popover is open
+      if (msgPopoverOpen) fetchRecentConversations();
+    };
+    socket.on("new-message", handleNewMsg);
+    return () => socket.off("new-message", handleNewMsg);
+  }, [msgPopoverOpen]);
+
+  // Fetch per-feature maintenance status
+  useEffect(() => {
+    const fetchFeatureMaintenance = async () => {
+      try {
+        const { data } = await axiosInstance.get(
+          "/settings/feature-maintenance",
+        );
+        if (data.isDeveloper) {
+          setFeatureMaintenance({}); // Developers see everything
+        } else {
+          setFeatureMaintenance(data.features || {});
+        }
+      } catch {}
+    };
+    fetchFeatureMaintenance();
+    // Re-check every 2 minutes
+    const interval = setInterval(fetchFeatureMaintenance, 120000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Fetch recent conversations for message popup
+  const fetchRecentConversations = async () => {
+    setLoadingRecentConvs(true);
+    try {
+      const { data } = await axiosInstance.get("/messages/conversations");
+      setRecentConversations((data || []).slice(0, 5));
+    } catch {
+    } finally {
+      setLoadingRecentConvs(false);
+    }
+  };
+
+  const beforeUploadScreenshot = (file) => {
+    const isImage = file.type.startsWith("image/");
+    if (!isImage) {
+      swalError("Please upload an image file.");
       return Upload.LIST_IGNORE;
     }
-    if (!isLt2M) {
-      message.error("Image must be smaller than 2MB.");
+    if (file.size > 5 * 1024 * 1024) {
+      swalError("Image must be smaller than 5MB.");
       return Upload.LIST_IGNORE;
     }
     const reader = new FileReader();
-    reader.onload = () => setBugScreenshot(reader.result);
+    reader.onload = () => {
+      setBugScreenshot(reader.result);
+    };
     reader.readAsDataURL(file);
     return false; // prevent auto upload
   };
-
   const submitBugReport = async () => {
     try {
       const values = await bugForm.validateFields();
@@ -127,25 +248,75 @@ const HomePage = () => {
         userAgent: navigator.userAgent,
         email: user?.email,
         name: user?.name,
-        employeeId: user?.empId || user?.employeeId,
+        employeeId: user?.employeeId || user?.id,
         screenshotBase64: bugScreenshot,
       };
-      await axiosInstance.post("/public/bug-report", payload);
-      message.success("Bug report sent. Thank you!");
-      setIsBugOpen(false);
+      await axiosInstance.post("/bug-report", payload);
+      swalSuccess("Bug report sent. Thank you!");
       bugForm.resetFields();
       setBugScreenshot(null);
+      setIsBugOpen(false);
     } catch (err) {
-      if (err?.errorFields) return; // validation error
-      const msg = err?.response?.data?.message || err?.message || "Failed to send bug report";
-      message.error(msg);
+      // Ignore validation errors (they have errorFields)
+      if (err?.errorFields) return;
+      swalError(err?.response?.data?.message || "Failed to send bug report.");
+      console.debug("Bug report failed", err);
     } finally {
       setBugSubmitting(false);
     }
   };
 
+  const handleOpenDevSettings = () => {
+    navigate("/settings/developer-settings");
+  };
+  
+  const handleOpenBugReports = async () => {
+    setBugListOpen(true);
+    setBugListLoading(true);
+    try {
+      const res = await axiosInstance.get("/bug-report", {
+        params: { page: 1, limit: 50 },
+      });
+      const rows = Array.isArray(res.data?.data)
+        ? res.data.data
+        : Array.isArray(res.data)
+          ? res.data
+          : [];
+      setBugListData(rows);
+      const total = res.data?.total ?? rows.length;
+      const open = rows.filter((r) => r.status !== "resolved").length;
+      setBugListStats({ total, open, resolved: total - open });
+    } catch {
+      swalError("Failed to load bug reports");
+    } finally {
+      setBugListLoading(false);
+    }
+  };
+
+  // Demo mode state
+  const { isDemoActive, isDemoUser, demoSettings } = useDemoMode();
+  // Close bug modal if demo mode is turned off
   useEffect(() => {
-    // Persist notifications securely (auto-migrates previous plain value)
+    if (!isDemoActive) setIsBugOpen(false);
+  }, [isDemoActive]);
+
+  // Ant Design breakpoint collapse now manages responsive state; remove manual resize listener.
+
+  useEffect(() => {
+    // 1. Instant preload from secure storage (if any)
+    try {
+      const cached = secureGet("notifications");
+      if (
+        Array.isArray(cached) &&
+        cached.length &&
+        notifications.length === 0
+      ) {
+        // Show cached immediately (optimistic). We'll merge fresh data below.
+        setNotifications(cached.map((n) => ({ ...n, cached: true })));
+      }
+    } catch (_) {
+      /* ignore */
+    }
     try {
       secureStore("notifications", notifications);
     } catch (_) {
@@ -165,9 +336,9 @@ const HomePage = () => {
         const d = payload.data || payload;
         const type = payload.type || d.type;
         let normalized = null;
-        if (type === 'PayslipRequest' || d.period) {
+        if (type === "PayslipRequest" || d.period) {
           normalized = {
-            type: 'PayslipRequest',
+            type: "PayslipRequest",
             id: d._id || d.id || Date.now(),
             _id: d._id || d.id,
             employeeId: d.employeeId,
@@ -175,11 +346,12 @@ const HomePage = () => {
             read: !!d.read,
             hidden: !!d.hidden,
             period: d.period,
+            batchId: d.batchId || null,
             title: `Payslip Request - ${d.employeeId}`,
           };
-        } else if (type === 'DTRRequest' || (d.startDate && d.endDate)) {
+        } else if (type === "DTRRequest" || (d.startDate && d.endDate)) {
           normalized = {
-            type: 'DTRRequest',
+            type: "DTRRequest",
             id: d._id || d.id || Date.now(),
             _id: d._id || d.id,
             employeeId: d.employeeId,
@@ -199,9 +371,33 @@ const HomePage = () => {
         // ignore malformed payload
       }
     };
-    socket.on('newNotification', handler);
+    socket.on("newNotification", handler);
     return () => {
-      socket.off('newNotification', handler);
+      socket.off("newNotification", handler);
+    };
+  }, [setNotifications]);
+
+  // Socket.io: remove dispatched notifications in real-time (for all connected admins)
+  useEffect(() => {
+    const handleDtrSent = (payload) => {
+      if (payload?.id) {
+        setNotifications((prev) =>
+          prev.filter((n) => (n._id || n.id) !== String(payload.id)),
+        );
+      }
+    };
+    const handlePayslipSent = (payload) => {
+      if (payload?.id) {
+        setNotifications((prev) =>
+          prev.filter((n) => (n._id || n.id) !== String(payload.id)),
+        );
+      }
+    };
+    socket.on("dtrSent", handleDtrSent);
+    socket.on("payslipSent", handlePayslipSent);
+    return () => {
+      socket.off("dtrSent", handleDtrSent);
+      socket.off("payslipSent", handlePayslipSent);
     };
   }, [setNotifications]);
 
@@ -209,22 +405,29 @@ const HomePage = () => {
   useEffect(() => {
     let mounted = true;
     const fetchDev = async () => {
-    if (!(hasPermission(["canAccessDeveloper"]) || (user && user.userType === 'developer'))) {
-      // Not permitted: ensure loading is not stuck
-      setDevNotificationsLoading(false);
-      return;
-    }
+      if (
+        !(
+          hasPermission(["canAccessDeveloper"]) ||
+          (user && user.userType === "developer")
+        )
+      ) {
+        // Not permitted: ensure loading is not stuck
+        setDevNotificationsLoading(false);
+        return;
+      }
       try {
         setDevNotificationsLoading(true);
-        const { data } = await axiosInstance.get('/dev/notifications');
+        const { data } = await axiosInstance.get("/dev/notifications");
         if (!mounted) return;
-        const items = (data?.data || []).map((n) => ({ ...n, id: n._id || Date.now() }));
+        const items = (data?.data || []).map((n) => ({
+          ...n,
+          id: n._id || Date.now(),
+        }));
         setDevNotifications(items);
       } catch (err) {
         // ignore dev notification load errors
-        console.debug('Failed to load dev notifications', err);
-      }
-      finally {
+        console.debug("Failed to load dev notifications", err);
+      } finally {
         if (mounted) setDevNotificationsLoading(false);
       }
     };
@@ -233,14 +436,17 @@ const HomePage = () => {
 
     const handler = (e) => {
       if (!e || !e.detail) return;
-      const payload = (e.detail || []).map((n) => ({ ...n, id: n._id || Date.now() }));
+      const payload = (e.detail || []).map((n) => ({
+        ...n,
+        id: n._id || Date.now(),
+      }));
       setDevNotifications(payload);
     };
-    window.addEventListener('devNotificationsUpdated', handler);
+    window.addEventListener("devNotificationsUpdated", handler);
 
     return () => {
       mounted = false;
-      window.removeEventListener('devNotificationsUpdated', handler);
+      window.removeEventListener("devNotificationsUpdated", handler);
     };
   }, [hasPermission]);
 
@@ -249,11 +455,17 @@ const HomePage = () => {
     // 1. Instant preload from secure storage (if any)
     try {
       const cached = secureGet("notifications");
-      if (Array.isArray(cached) && cached.length && notifications.length === 0) {
+      if (
+        Array.isArray(cached) &&
+        cached.length &&
+        notifications.length === 0
+      ) {
         // Show cached immediately (optimistic). We'll merge fresh data below.
-        setNotifications(cached.map(n => ({ ...n, cached: true })));
+        setNotifications(cached.map((n) => ({ ...n, cached: true })));
       }
-    } catch (_) { /* ignore */ }
+    } catch (_) {
+      /* ignore */
+    }
 
     let aborted = false;
     const controller = new AbortController();
@@ -268,19 +480,31 @@ const HomePage = () => {
       setNotificationsLoading(true); // Set loading BEFORE network requests
       // Use Promise.allSettled so one slow endpoint doesn't block the other
       const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
-      const relPayslip = axiosInstance.get("/payslip-requests", { signal }).catch(e => ({ error: e }));
-      const relDtr = axiosInstance.get("/dtr-requests", { signal }).catch(e => ({ error: e }));
+      const relPayslip = axiosInstance
+        .get("/payslip-requests", { signal })
+        .catch((e) => ({ error: e }));
+      const relDtr = axiosInstance
+        .get("/dtr-requests", { signal })
+        .catch((e) => ({ error: e }));
       const results = await Promise.allSettled([relPayslip, relDtr]);
-      let payslipRes = results[0].status === 'fulfilled' ? results[0].value : null;
-      let dtrReqRes = results[1].status === 'fulfilled' ? results[1].value : null;
+      let payslipRes =
+        results[0].status === "fulfilled" ? results[0].value : null;
+      let dtrReqRes =
+        results[1].status === "fulfilled" ? results[1].value : null;
 
       // Fallback if both failed and VITE_API_URL exists
       if (!payslipRes && !dtrReqRes && base) {
-        const absPayslip = axiosInstance.get(`${base}/payslip-requests`, { signal }).catch(e => ({ error: e }));
-        const absDtr = axiosInstance.get(`${base}/dtr-requests`, { signal }).catch(e => ({ error: e }));
+        const absPayslip = axiosInstance
+          .get(`${base}/payslip-requests`, { signal })
+          .catch((e) => ({ error: e }));
+        const absDtr = axiosInstance
+          .get(`${base}/dtr-requests`, { signal })
+          .catch((e) => ({ error: e }));
         const absResults = await Promise.allSettled([absPayslip, absDtr]);
-        payslipRes = absResults[0].status === 'fulfilled' ? absResults[0].value : null;
-        dtrReqRes = absResults[1].status === 'fulfilled' ? absResults[1].value : null;
+        payslipRes =
+          absResults[0].status === "fulfilled" ? absResults[0].value : null;
+        dtrReqRes =
+          absResults[1].status === "fulfilled" ? absResults[1].value : null;
       }
 
       if (aborted) return;
@@ -288,7 +512,7 @@ const HomePage = () => {
         const payslipRaw = payslipRes?.data?.data || payslipRes?.data || [];
         const dtrRaw = dtrReqRes?.data?.data || dtrReqRes?.data || [];
         const payslip = payslipRaw.map((d) => ({
-          type: 'PayslipRequest',
+          type: "PayslipRequest",
           id: d._id || d.id || `${Date.now()}_${Math.random()}`,
           _id: d._id,
           employeeId: d.employeeId,
@@ -296,11 +520,12 @@ const HomePage = () => {
           read: !!d.read,
           hidden: !!d.hidden,
           period: d.period,
+          batchId: d.batchId || null, // groups multi-month requests
           title: `Payslip Request - ${d.employeeId}`,
         }));
         const dtr = dtrRaw.map((d) => ({
-          type: 'DTRRequest',
-            id: d._id || d.id || `${Date.now()}_${Math.random()}`,
+          type: "DTRRequest",
+          id: d._id || d.id || `${Date.now()}_${Math.random()}`,
           _id: d._id || d.id,
           employeeId: d.employeeId,
           createdAt: d.createdAt,
@@ -309,88 +534,121 @@ const HomePage = () => {
           startDate: d.startDate,
           endDate: d.endDate,
           title: `DTR Request - ${d.employeeId}`,
-          body: `${d.startDate ? new Date(d.startDate).toLocaleDateString() : ''} - ${d.endDate ? new Date(d.endDate).toLocaleDateString() : ''}`
+          body: `${
+            d.startDate ? new Date(d.startDate).toLocaleDateString() : ""
+          } - ${d.endDate ? new Date(d.endDate).toLocaleDateString() : ""}`,
         }));
 
-        // Merge with any cached notifications avoiding duplicates by _id
-        setNotifications(prev => {
+        // Replace notifications with fresh server data (source of truth)
+        setNotifications(() => {
           const seen = new Set();
-          const combined = [...payslip, ...dtr, ...prev];
+          const combined = [...payslip, ...dtr];
           const deduped = [];
           for (const n of combined) {
             const key = n._id || n.id;
-            if (!seen.has(key)) { seen.add(key); deduped.push({ ...n, cached: false }); }
+            if (!seen.has(key)) {
+              seen.add(key);
+              deduped.push(n);
+            }
           }
           return deduped;
         });
       } catch (e) {
-        console.error('Failed to process notifications', e);
+        console.error("Failed to process notifications", e);
       } finally {
         if (!aborted) setNotificationsLoading(false);
       }
     };
     fetchData();
-    return () => { aborted = true; controller.abort(); };
+    return () => {
+      aborted = true;
+      controller.abort();
+    };
   }, [user?.id, isDemoActive, isDemoUser]);
 
   // Socket.io connection is managed by AuthContext; listeners are attached above.
 
   const handleLogout = () => {
-    message.success("Logging out...");
+    swalInfo("Logging out...");
     // AuthContext.logout will handle redirect to /auth
     logout();
   };
-
-  const IDLE_TIMEOUT = 10 * 60 * 1000;
-  const idleTimer = useRef(null);
-
-  const resetIdleTimer = useCallback(() => {
-    if (idleTimer.current) clearTimeout(idleTimer.current);
-    idleTimer.current = setTimeout(handleLogout, IDLE_TIMEOUT);
-  }, [handleLogout]);
-
-  useEffect(() => {
-    window.addEventListener("mousemove", resetIdleTimer);
-    window.addEventListener("keydown", resetIdleTimer);
-    return () => {
-      clearTimeout(idleTimer.current);
-      window.removeEventListener("mousemove", resetIdleTimer);
-      window.removeEventListener("keydown", resetIdleTimer);
-    };
-  }, [resetIdleTimer]);
 
   const handleViewProfile = () => setIsProfileModalOpen(true);
   const handleSuggestFeature = () => setIsFeatureModalOpen(true);
 
   const getMenuItems = () => {
-    const { isDemoActive, isDemoUser, demoSettings } = useDemoMode();
-    const demoAllowed = (demoSettings && Array.isArray(demoSettings.allowedPermissions)) ? demoSettings.allowedPermissions : null;
+    const demoAllowed =
+      demoSettings && Array.isArray(demoSettings.allowedPermissions)
+        ? demoSettings.allowedPermissions
+        : null;
     const allItems = [
       {
         key: "/",
         icon: <DashboardOutlined />,
-            label: "Overview",
+        label: "Overview",
         permissions: ["canViewDashboard"],
+      },
+      {
+        key: "messaging",
+        icon: <MessageOutlined />,
+        label:
+          unreadMsgCount > 0 ? (
+            <span>
+              Messaging{" "}
+              <Badge count={unreadMsgCount} size="small" overflowCount={99} />
+            </span>
+          ) : (
+            "Messaging"
+          ),
+        className: "messaging-menu-item",
+        permissions: ["canViewMessages"],
+        children: [
+          {
+            key: "/messaging/inbox",
+            label: "Inbox",
+            className: "messaging-menu-item",
+            permissions: ["canViewMessages"],
+          },
+          {
+            key: "/messaging/sent",
+            label: "Sent",
+            className: "messaging-menu-item",
+            permissions: ["canViewMessages"],
+          },
+          {
+            key: "/messaging/drafts",
+            label: "Drafts",
+            className: "messaging-menu-item",
+            permissions: ["canViewMessages"],
+          },
+          {
+            key: "/messaging/archived",
+            label: "Archived",
+            className: "messaging-menu-item",
+            permissions: ["canViewMessages"],
+          },
+        ],
       },
       {
         key: "employees",
         icon: <TeamOutlined />,
-            label: "Personnel",
+        label: "Personnel",
         permissions: ["canViewEmployees"],
         children: [
           {
             key: "/employeeinfo",
-                label: "Employee Profile",
+            label: "Employee Profile",
             permissions: ["canViewEmployees"],
           },
           {
             key: "/trainings",
-                label: "Training Records",
+            label: "Training Records",
             permissions: ["canViewTrainings"],
           },
           {
             key: "/benefitsinfo",
-                label: "Compensation",
+            label: "Compensation",
             permissions: ["canViewPayroll"],
           },
         ],
@@ -398,47 +656,68 @@ const HomePage = () => {
       {
         key: "dtr",
         icon: <FieldTimeOutlined />,
-            label: "Timekeeping",
+        label: "Timekeeping",
         permissions: ["canViewDTR"],
         children: [
-              { key: "/dtr/logs", label: "Biometric Logs", permissions: ["canViewDTR"] },
+          {
+            key: "/dtr/logs",
+            label: "Biometric Logs",
+            permissions: ["canViewDTR"],
+          },
           {
             key: "/dtr/process",
-                label: "Generate DTR",
+            label: "Generate DTR",
             permissions: ["canProcessDTR"],
           },
           {
             key: "/dtr/reports",
-                label: "DTR Reports",
+            label: "DTR Reports",
             permissions: ["canViewDTR"],
           },
-              {
-                key: "/dtr/holidays",
-                label: "Holidays & Suspensions",
-                permissions: ["canViewDTR"],
-              },
+          {
+            key: "/dtr/holidays",
+            label: "Holidays & Suspensions",
+            permissions: ["canViewDTR"],
+          },
         ],
       },
       {
+        key: "payroll",
+        icon: <CalculatorOutlined />,
+        label: "Payroll",
+        permissions: ["canViewPayroll"],
+        children: [
+          {
+            key: "/payroll",
+            label: "Payroll Management",
+            permissions: ["canViewPayroll"],
+            // TEMPORARY PAYROLL RESTRICTION: Developer-only while under development.
+            developerOnly: true,
+          },
+          {
+            key: "/settings/timekeeping",
+            label: "Settings",
+            permissions: ["canAccessSettings"],
+          },
+        ],
+      },
+      // ── Settings group (self-service configuration) ──
+      // The parent has no explicit permission; it is shown automatically when at
+      // least one child the user is permitted to access survives filtering.
+      {
         key: "settings",
         icon: <SettingOutlined />,
-            label: "Administration",
-        permissions: ["canAccessSettings"],
+        label: "Settings",
         children: [
           {
             key: "/settings/account",
-                label: "Account Preferences",
+            label: "Account Preferences",
             permissions: ["canAccessSettings"],
           },
           {
             key: "/settings/deductions",
-                label: "Deductions",
+            label: "Deductions",
             permissions: ["canChangeDeductions"],
-          },
-          {
-            key: "/settings/access",
-                label: "User Access",
-            permissions: ["canManageUsers"],
           },
           // {
           //   key: "/settings/record-config",
@@ -447,8 +726,31 @@ const HomePage = () => {
           // },
           {
             key: "/settings/backup",
-                label: "Backup",
+            label: "Backup",
             permissions: ["canPerformBackup"],
+          },
+        ],
+      },
+      // ── Administrator group (notices, developer tools, accounts & access) ──
+      {
+        key: "administrator",
+        icon: <ControlOutlined />,
+        label: "Administrator",
+        children: [
+          {
+            key: "/settings/announcements",
+            label: "Announcements",
+            permissions: ["canManageNotifications"],
+          },
+          {
+            key: "/settings/access",
+            label: "User Accounts",
+            permissions: ["canManageUsers"],
+          },
+          {
+            key: "/notifications",
+            label: "Notifications",
+            permissions: ["canManageNotifications"],
           },
           {
             key: "/settings/developer-settings",
@@ -460,25 +762,68 @@ const HomePage = () => {
       },
     ];
 
-    const filterItems = (items) => items.reduce((acc, item) => {
-      const permitted = hasPermission(item.permissions);
-      // In demo mode for the demo user, restrict to allowedPermissions when configured; otherwise don't hide menus.
-      const demoFilterActive = isDemoActive && isDemoUser;
-      const demoPermitted = !demoFilterActive || (
-        Array.isArray(demoAllowed) && demoAllowed.length > 0
-          ? (item.permissions || []).some((p) => demoAllowed.includes(p))
-          : true
-      );
-      if (permitted && demoPermitted) {
-        if (item.children) {
-          const filteredChildren = filterItems(item.children);
-          if (filteredChildren.length) acc.push({ ...item, children: filteredChildren });
-        } else {
-          acc.push(item);
+    const filterItems = (items) =>
+      items.reduce((acc, item) => {
+        // TEMPORARY PAYROLL RESTRICTION: Developer-only while under development.
+        if (item.developerOnly && user?.userType !== "developer") return acc;
+
+        const permitted = hasPermission(item.permissions);
+        // In demo mode for the demo user, restrict to allowedPermissions when configured; otherwise don't hide menus.
+        const demoFilterActive = isDemoActive && isDemoUser;
+        const demoPermitted =
+          !demoFilterActive ||
+          (Array.isArray(demoAllowed) && demoAllowed.length > 0
+            ? (item.permissions || []).some((p) => demoAllowed.includes(p))
+            : true);
+
+        // Per-feature maintenance: check if this feature is hidden
+        const featureKey = item.featureKey || item.key;
+        const fm = featureMaintenance[featureKey];
+        if (fm && fm.enabled && fm.hidden) return acc; // Hidden entirely
+
+        if (permitted && demoPermitted) {
+          // If feature is under maintenance (but not hidden), mark it
+          const isUnderMaintenance = fm && fm.enabled && !fm.hidden;
+          const itemWithMaint = isUnderMaintenance
+            ? {
+                ...item,
+                disabled: true,
+                label: (
+                  <span
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 6,
+                      opacity: 0.6,
+                    }}
+                  >
+                    {typeof item.label === "string" ? item.label : item.label}
+                    <Tag
+                      color="orange"
+                      style={{
+                        fontSize: 10,
+                        lineHeight: "16px",
+                        padding: "0 4px",
+                        marginLeft: 4,
+                      }}
+                    >
+                      Maintenance
+                    </Tag>
+                  </span>
+                ),
+              }
+            : item;
+
+          if (item.children) {
+            const filteredChildren = filterItems(item.children);
+            if (filteredChildren.length)
+              acc.push({ ...itemWithMaint, children: filteredChildren });
+          } else {
+            acc.push(itemWithMaint);
+          }
         }
-      }
-      return acc;
-    }, []);
+        return acc;
+      }, []);
     return filterItems(allItems);
   };
 
@@ -488,20 +833,20 @@ const HomePage = () => {
     try {
       if (!n.read) {
         // Route to correct endpoint depending on request type
-        if (n.type === 'PayslipRequest' || n.period) {
+        if (n.type === "PayslipRequest" || n.period) {
           await axiosInstance.put(`/payslip-requests/${n.id}/read`);
-        } else if (n.type === 'DTRRequest' || (n.startDate && n.endDate)) {
+        } else if (n.type === "DTRRequest" || (n.startDate && n.endDate)) {
           await axiosInstance.put(`/dtr-requests/${n.id}/read`);
         }
         setNotifications((prev) =>
           prev.map((notif) =>
-            notif.id === n.id ? { ...notif, read: true } : notif
-          )
+            notif.id === n.id ? { ...notif, read: true } : notif,
+          ),
         );
       }
     } catch (error) {
       // Non-fatal; still show modal
-      message.error("Failed to update notification status");
+      swalError("Failed to update notification status");
     }
     setSelectedNotification(n);
     setIsNotificationModalOpen(true);
@@ -516,14 +861,22 @@ const HomePage = () => {
         const rawId = String(n.employeeId || "");
         const digitsOnly = (rawId.match(/\d+/g) || []).join("");
         const noLeadingZeros = digitsOnly.replace(/^0+/, "");
-        const candidates = Array.from(new Set([
-          rawId,
-          noLeadingZeros && noLeadingZeros !== rawId ? noLeadingZeros : null,
-        ].filter(Boolean)));
+        const candidates = Array.from(
+          new Set(
+            [
+              rawId,
+              noLeadingZeros && noLeadingZeros !== rawId
+                ? noLeadingZeros
+                : null,
+            ].filter(Boolean),
+          ),
+        );
 
         // Helper to try fetch against a base prefix ("" for relative, or absolute base)
         const tryFetch = async (basePrefix, id) => {
-          const path = `${basePrefix}/employees/by-emp-id/${encodeURIComponent(id)}`.replace(/([^:]\/)\/+/g, "$1/");
+          const path = `${basePrefix}/employees/by-emp-id/${encodeURIComponent(
+            id,
+          )}`.replace(/([^:]\/)\/+/g, "$1/");
           return axiosInstance.get(path);
         };
 
@@ -550,7 +903,7 @@ const HomePage = () => {
         if (found) {
           setEmployeeDetails(found);
         } else {
-          setEmployeeError('Employee not found');
+          setEmployeeError("Employee not found");
         }
       } catch (err) {
         setEmployeeError("Failed to load employee details");
@@ -562,14 +915,40 @@ const HomePage = () => {
     }
   };
 
-  // Load inline DTR preview for DTRRequest notifications
+  // Load inline time log preview for DTR or Payslip notifications (payslip uses whole month)
   useEffect(() => {
     const n = selectedNotification;
-    const isDTR = n && n.type === 'DTRRequest' && n.startDate && n.endDate && n.employeeId;
-    if (!isNotificationModalOpen || !isDTR) {
+    const isOpen = isNotificationModalOpen && n && n.employeeId;
+    if (!isOpen) {
       setDtrPreviewRows([]);
       setDtrPreviewError(null);
       setDtrPreviewLoading(false);
+      return;
+    }
+    // Determine range: DTRRequest uses explicit start/end; PayslipRequest uses period month (YYYY-MM)
+    let rangeStart = null;
+    let rangeEnd = null;
+    if (n.type === "DTRRequest") {
+      // Use the request's Start Date / End Date as the definitive coverage range
+      if (n.startDate && n.endDate) {
+        rangeStart = dayjs(n.startDate).tz("Asia/Manila").startOf("day");
+        rangeEnd = dayjs(n.endDate).tz("Asia/Manila").startOf("day");
+      } else if (n.startDate) {
+        // Single date — treat as full-month request
+        const d = dayjs(n.startDate).tz("Asia/Manila");
+        rangeStart = d.startOf("month");
+        rangeEnd = d.endOf("month").startOf("day");
+      }
+    } else if ((n.type === "PayslipRequest" || n.period) && n.period) {
+      // Expect n.period like YYYY-MM; fallback skip if malformed
+      const parsed = dayjs.tz(n.period + "-01", "Asia/Manila");
+      if (parsed.isValid()) {
+        rangeStart = parsed.startOf("month");
+        rangeEnd = parsed.endOf("month").startOf("day");
+      }
+    }
+    if (!rangeStart || !rangeEnd) {
+      setDtrPreviewRows([]);
       return;
     }
     let cancelled = false;
@@ -578,58 +957,132 @@ const HomePage = () => {
         setDtrPreviewLoading(true);
         setDtrPreviewError(null);
         setDtrPreviewRows([]);
-        const { data } = await axiosInstance.get('/dtrlogs/merged', {
+
+        // Fetch ALL logs for the employee within the date range (limit=500 to avoid default pagination of 20)
+        const { data } = await axiosInstance.get("/dtrlogs/merged", {
           params: {
-            startDate: dayjs(n.startDate).format('YYYY-MM-DD'),
-            endDate: dayjs(n.endDate).format('YYYY-MM-DD'),
+            startDate: rangeStart.format("YYYY-MM-DD"),
+            endDate: rangeEnd.format("YYYY-MM-DD"),
             empIds: n.employeeId,
+            limit: 500,
           },
         });
         if (cancelled) return;
         const logs = data?.data || [];
-        // Group logs by day
+
+        // Fetch holidays, local holidays, and suspensions in parallel
+        const startStr = rangeStart.format("YYYY-MM-DD");
+        const endStr = rangeEnd.format("YYYY-MM-DD");
+        let allHolidays = [];
+        try {
+          const yearStart = rangeStart.year();
+          const yearEnd = rangeEnd.year();
+          const [phRes, lhRes, sRes] = await Promise.all([
+            fetchPhilippineHolidays(yearStart).catch(() => []),
+            axiosInstance
+              .get("/local-holidays/public", {
+                params: { start: startStr, end: endStr },
+              })
+              .catch(() => ({ data: { data: [] } })),
+            axiosInstance
+              .get("/suspensions/public", {
+                params: { start: startStr, end: endStr },
+              })
+              .catch(() => ({ data: { data: [] } })),
+          ]);
+          let phHolidays = phRes || [];
+          if (yearEnd !== yearStart) {
+            const ph2 = await fetchPhilippineHolidays(yearEnd).catch(() => []);
+            phHolidays = [...phHolidays, ...(ph2 || [])];
+          }
+          const localHolidays = (lhRes?.data?.data || []).map((h) => ({
+            date: dayjs(h.date).format("YYYY-MM-DD"),
+            endDate: h.endDate ? dayjs(h.endDate).format("YYYY-MM-DD") : null,
+            name: h.name,
+            type: "Local Holiday",
+          }));
+          const suspensions = (sRes?.data?.data || []).map((s) => ({
+            date: dayjs(s.date).format("YYYY-MM-DD"),
+            endDate: s.endDate ? dayjs(s.endDate).format("YYYY-MM-DD") : null,
+            name: s.title || s.name,
+            type: "Suspension",
+          }));
+          allHolidays = [
+            ...phHolidays.map((h) => ({
+              date: h.date,
+              name: h.localName,
+              type: h.type,
+            })),
+            ...localHolidays,
+            ...suspensions,
+          ];
+        } catch (_) {}
+
+        const getHolidayName = (dateKey) => {
+          const found = allHolidays.find((h) => {
+            const s = h.date || null;
+            const e = h.endDate || null;
+            if (s && e)
+              return (
+                dayjs(dateKey).isSameOrAfter(s, "day") &&
+                dayjs(dateKey).isSameOrBefore(e, "day")
+              );
+            return s === dateKey;
+          });
+          if (!found) return "";
+          return found.type === "Suspension"
+            ? `Suspension: ${found.name}`
+            : found.name || "Holiday";
+        };
+
+        // Group logs by date using Asia/Manila timezone
         const byDate = logs.reduce((acc, log) => {
-          const dateKey = dayjs(log.time).format('YYYY-MM-DD');
+          const dateKey = dayjs(log.time)
+            .tz("Asia/Manila")
+            .format("YYYY-MM-DD");
           if (!acc[dateKey]) acc[dateKey] = [];
           acc[dateKey].push(log);
           return acc;
         }, {});
-
-        const start = dayjs(n.startDate).startOf('day');
-        const end = dayjs(n.endDate).startOf('day');
-        const totalDays = end.diff(start, 'day') + 1;
+        const totalDays = rangeEnd.diff(rangeStart, "day") + 1;
         const rows = Array.from({ length: totalDays }).map((_, idx) => {
-          const date = start.add(idx, 'day');
-          const key = date.format('YYYY-MM-DD');
-          const list = (byDate[key] || []).map(l => ({ time: dayjs(l.time), state: l.state }));
+          const date = rangeStart.add(idx, "day");
+          const key = date.format("YYYY-MM-DD");
+          const dayLogs = byDate[key] || [];
 
-          const timeInCandidates = list.filter(l => l.state === 'C/In' && l.time.hour() < 12).sort((a,b) => a.time - b.time);
-          const timeOutCandidates = list.filter(l => l.state === 'C/Out' && l.time.hour() >= 12).sort((a,b) => a.time - b.time);
-          const breakOutCandidates = list.filter(l => l.state === 'Out' && l.time.hour() >= 12 && l.time.hour() < 13).sort((a,b) => a.time - b.time);
-          const breakInCandidates = list.filter(l => l.state === 'Out Back' && l.time.hour() >= 12 && l.time.hour() < 14).sort((a,b) => a.time - b.time);
+          // Use shared chronological position-based detection
+          const resolved = resolveTimePunches(dayLogs, {
+            format: "h:mm",
+            defaultBreak: true,
+          });
+          const { timeIn, breakOut, breakIn, timeOut } = resolved;
 
-          let timeIn = timeInCandidates.length ? timeInCandidates[0].time.format('h:mm') : '';
-          let timeOut = timeOutCandidates.length ? timeOutCandidates[timeOutCandidates.length - 1].time.format('h:mm') : '';
-          let breakOut = breakOutCandidates.length ? breakOutCandidates[0].time.format('h:mm') : '';
-          let breakIn = breakInCandidates.length ? breakInCandidates[0].time.format('h:mm') : '';
-
-          if (timeIn && timeOut && !breakOut && !breakIn) {
-            breakOut = '12:00';
-            breakIn = '1:00';
-          }
-
+          const dayOfWeek = date.day();
+          let status = "";
+          const holidayName = getHolidayName(key);
+          if (holidayName) status = holidayName;
+          else if (dayOfWeek === 0) status = "Sunday";
+          else if (dayOfWeek === 6) status = "Saturday";
+          const hasLogs = Boolean(timeIn || timeOut || breakOut || breakIn);
           return {
             key,
-            date: date.format('MM/DD/YYYY'),
-            timeIn: timeIn || '---',
-            breakOut: breakOut || '---',
-            breakIn: breakIn || '---',
-            timeOut: timeOut || '---',
+            date: date.format("MM/DD/YYYY"),
+            timeIn: timeIn || "---",
+            breakOut: breakOut || "---",
+            breakIn: breakIn || "---",
+            timeOut: timeOut || "---",
+            status,
+            hasLogs,
           };
         });
         setDtrPreviewRows(rows);
       } catch (err) {
-        if (!cancelled) setDtrPreviewError(err?.response?.data?.message || err.message || 'Failed to load DTR preview');
+        if (!cancelled)
+          setDtrPreviewError(
+            err?.response?.data?.message ||
+              err.message ||
+              "Failed to load time logs",
+          );
       } finally {
         if (!cancelled) setDtrPreviewLoading(false);
       }
@@ -653,7 +1106,7 @@ const HomePage = () => {
       setEmployeeDetails(null);
       try {
         const { data } = await axiosInstance.get(
-          `/employees/by-emp-id/${encodeURIComponent(m.employeeId)}`
+          `/employees/by-emp-id/${encodeURIComponent(m.employeeId)}`,
         );
         if (data?.success) {
           setEmployeeDetails(data.data);
@@ -680,27 +1133,27 @@ const HomePage = () => {
         }}
       >
         <Text strong>Notifications</Text>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           {hasAccess("canManageNotifications") && (
-          <Button
-            type="link"
-            size="small"
-            onClick={async () => {
-              try {
-                await Promise.all([
-                  axiosInstance.put("/payslip-requests/read-all"),
-                  axiosInstance.put("/dtr-requests/read-all"),
-                ]);
-                setNotifications((prev) =>
-                  prev.map((n) => ({ ...n, read: true }))
-                );
-              } catch (error) {
-                message.error("Failed to mark all notifications as read");
-              }
-            }}
-          >
-            Mark all as read
-          </Button>
+            <Button
+              type="link"
+              size="small"
+              onClick={async () => {
+                try {
+                  await Promise.all([
+                    axiosInstance.put("/payslip-requests/read-all"),
+                    axiosInstance.put("/dtr-requests/read-all"),
+                  ]);
+                  setNotifications((prev) =>
+                    prev.map((n) => ({ ...n, read: true })),
+                  );
+                } catch (error) {
+                  swalError("Failed to mark all notifications as read");
+                }
+              }}
+            >
+              Mark all as read
+            </Button>
           )}
 
           {/* Developer notifications are shown but hidden items are excluded */}
@@ -711,71 +1164,164 @@ const HomePage = () => {
         <div style={{ padding: 12 }}>
           <Skeleton active paragraph={{ rows: 3 }} />
         </div>
-      ) : (() => {
-        // Always exclude hidden dev notifications from the bell popover
-        const visibleDev = devNotifications.filter((d) => !d.hidden);
-        // Respect dataVisible flag: if a dev notification has dataVisible === false
-        // replace its body/title with a placeholder when merging for the bell popover
-        const normalizedDev = visibleDev.map((d) => ({
-          ...d,
-          title: d.dataVisible === false ? '[hidden]' : d.title,
-          body: d.dataVisible === false ? '[hidden]' : d.body,
-        }));
-        // Exclude hidden regular notifications as well
-        let merged = [...normalizedDev, ...notifications.filter((n) => !n.hidden)];
+      ) : (
+        (() => {
+          // Always exclude hidden dev notifications from the bell popover
+          const visibleDev = devNotifications.filter((d) => !d.hidden);
+          // Respect dataVisible flag: if a dev notification has dataVisible === false
+          // replace its body/title with a placeholder when merging for the bell popover
+          const normalizedDev = visibleDev.map((d) => ({
+            ...d,
+            title: d.dataVisible === false ? "[hidden]" : d.title,
+            body: d.dataVisible === false ? "[hidden]" : d.body,
+          }));
+          // Exclude hidden regular notifications as well
+          let merged = [
+            ...normalizedDev,
+            ...notifications.filter((n) => !n.hidden),
+          ];
 
-        if (merged.length === 0) {
-          return (
-            <Text type="secondary" style={{ padding: "8px 12px", display: "block" }}>
-              No new notifications
-            </Text>
-          );
-        }
+          // Hide notifications older than 2 months in the bell popover
+          const twoMonthsAgo = new Date();
+          twoMonthsAgo.setMonth(twoMonthsAgo.getMonth() - 2);
+          merged = merged.filter((n) => {
+            if (!n.createdAt) return true;
+            return new Date(n.createdAt).getTime() >= twoMonthsAgo.getTime();
+          });
 
-        // Sort: unread first, then by createdAt descending (newest first)
-        merged = merged.sort((a, b) => {
-          if ((a.read ? 1 : 0) !== (b.read ? 1 : 0)) {
-            return (a.read ? 1 : 0) - (b.read ? 1 : 0);
-          }
-          const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-          const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-          return tb - ta;
-        });
-
-        return merged.map((n) => (
-          <div
-            key={n.id}
-            style={{
-              padding: "8px 12px",
-              borderBottom: "1px solid #f0f0f0",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              opacity: n.read ? 0.6 : 1,
-            }}
-          >
-            <div>
-              <Text strong>{n.title || `Notification${n.employeeId ? ' - ' + n.employeeId : ''}`}</Text>
-              <br />
-              <Text type="secondary" style={{ fontSize: "12px" }}>
-                {n.createdAt ? new Date(n.createdAt).toLocaleString() : ''}
+          if (merged.length === 0) {
+            return (
+              <Text
+                type="secondary"
+                style={{ padding: "8px 12px", display: "block" }}
+              >
+                No new notifications
               </Text>
-            </div>
-            {!(isDemoActive && isDemoUser) && (
-              <Button
-                size="small"
-                type="link"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openNotificationModal(n);
+            );
+          }
+
+          // Sort: unread first, then by createdAt descending (newest first)
+          merged = merged.sort((a, b) => {
+            if ((a.read ? 1 : 0) !== (b.read ? 1 : 0)) {
+              return (a.read ? 1 : 0) - (b.read ? 1 : 0);
+            }
+            const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            return tb - ta;
+          });
+
+          // Group multi-month payslip requests (same batchId) into one card so
+          // the admin sees all requested months together instead of N rows.
+          const grouped = [];
+          const batchIndex = new Map();
+          for (const n of merged) {
+            if (n.type === "PayslipRequest" && n.batchId) {
+              if (batchIndex.has(n.batchId)) {
+                const g = grouped[batchIndex.get(n.batchId)];
+                if (n.period) g.periods.push(n.period);
+                if (!n.read) g.read = false;
+                continue;
+              }
+              batchIndex.set(n.batchId, grouped.length);
+              grouped.push({ ...n, periods: n.period ? [n.period] : [] });
+            } else {
+              grouped.push({ ...n, periods: n.period ? [n.period] : [] });
+            }
+          }
+
+          const fmtMonth = (p) => {
+            const d = dayjs(`${p}-01`);
+            return d.isValid() ? d.format("MMM YYYY") : p;
+          };
+
+          return grouped.map((n) => {
+            const isPayslip = n.type === "PayslipRequest";
+            const isDtr = n.type === "DTRRequest";
+            const typeIcon = isPayslip ? (
+              <FileTextOutlined style={{ color: "#1677ff" }} />
+            ) : isDtr ? (
+              <FieldTimeOutlined style={{ color: "#52c41a" }} />
+            ) : (
+              <BellOutlined style={{ color: "#8c8c8c" }} />
+            );
+            const typeLabel = isPayslip ? "Payslip" : isDtr ? "DTR" : "Notice";
+            const uniquePeriods = [...new Set(n.periods || [])].sort();
+            return (
+              <div
+                key={n.id}
+                style={{
+                  padding: "10px 12px",
+                  borderBottom: "1px solid var(--app-border-color, #f0f0f0)",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  gap: 8,
+                  opacity: n.read ? 0.6 : 1,
                 }}
               >
-                View
-              </Button>
-            )}
-          </div>
-        ));
-      })()}
+                <div style={{ minWidth: 0 }}>
+                  <Space size={6} align="center" style={{ marginBottom: 2 }}>
+                    {typeIcon}
+                    <Text strong style={{ fontSize: 13 }}>
+                      {n.employeeId || n.title || "Notification"}
+                    </Text>
+                    <Tag color={isPayslip ? "blue" : isDtr ? "green" : "default"} style={{ fontSize: 10, marginInlineEnd: 0 }}>
+                      {typeLabel}
+                    </Tag>
+                    {!n.read && <Tag color="volcano" style={{ fontSize: 10, marginInlineEnd: 0 }}>New</Tag>}
+                  </Space>
+                  {uniquePeriods.length > 0 && (
+                    <div style={{ margin: "2px 0", display: "flex", flexWrap: "wrap", gap: 4 }}>
+                      <CalendarOutlined style={{ fontSize: 11, color: "#8c8c8c" }} />
+                      {uniquePeriods.map((p) => (
+                        <Tag key={p} style={{ fontSize: 10, marginInlineEnd: 0 }}>{fmtMonth(p)}</Tag>
+                      ))}
+                    </div>
+                  )}
+                  {isDtr && n.body && (
+                    <Text type="secondary" style={{ fontSize: 11 }}>{n.body}</Text>
+                  )}
+                  <div>
+                    <Text type="secondary" style={{ fontSize: 11 }}>
+                      {n.createdAt ? new Date(n.createdAt).toLocaleString() : ""}
+                    </Text>
+                  </div>
+                </div>
+                {!(isDemoActive && isDemoUser) && (
+                  <Button
+                    size="small"
+                    type="link"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openNotificationModal(n);
+                    }}
+                  >
+                    View
+                  </Button>
+                )}
+              </div>
+            );
+          });
+        })()
+      )}
+      <div
+        style={{
+          textAlign: "center",
+          padding: "8px 0",
+          borderTop: "1px solid var(--app-border-color, #f0f0f0)",
+        }}
+      >
+        <Button
+          type="link"
+          size="small"
+          onClick={() => {
+            setNotifPopoverOpen(false);
+            navigate("/notifications");
+          }}
+        >
+          See full notifications
+        </Button>
+      </div>
     </div>
   );
 
@@ -784,8 +1330,12 @@ const HomePage = () => {
       open={isNotificationModalOpen}
       title={
         selectedNotification
-          ? `${selectedNotification.type === 'DTRRequest' ? 'DTR Request' : 'Payslip Request'} - ${selectedNotification.employeeId}`
-          : 'Notification'
+          ? `${
+              selectedNotification.type === "DTRRequest"
+                ? "DTR Request"
+                : "Payslip Request"
+            } - ${selectedNotification.employeeId}`
+          : "Notification"
       }
       onCancel={() => setIsNotificationModalOpen(false)}
       className="dtr-admin-modal"
@@ -794,42 +1344,118 @@ const HomePage = () => {
           Close
         </Button>,
         // If this is a payslip request, provide a quick "Send Payslip" action when HR already has a generated PDF
-        selectedNotification && (selectedNotification.type === 'PayslipRequest' || selectedNotification.period) && (
+        selectedNotification &&
+          (selectedNotification.type === "PayslipRequest" ||
+            selectedNotification.period) && (
+            <Button
+              key="sendPayout"
+              onClick={async () => {
+                try {
+                  // Ask for a pre-generated base64 PDF data URI
+                  const pdfBase64 = window.__LAST_GENERATED_PAYSLIP_BASE64__;
+                  if (!pdfBase64) {
+                    swalAlert({
+                      title: "Attach Payslip PDF",
+                      text: 'Please generate or open the payslip first so it can be attached. After generating, click "Send Payslip" again.',
+                      icon: "info",
+                    });
+                    return;
+                  }
+                  const n = selectedNotification;
+                  const result = await swalConfirm({
+                    title: "Send payslip to employee?",
+                    text: `Employee ${n.employeeId} • Period ${
+                      n.period || ""
+                    }\n\nThe payslip PDF will be sent to: ${n.email || "the email on file"}`,
+                    icon: "question",
+                    confirmText: "Send",
+                  });
+                  if (!result.isConfirmed) return;
+                  // Call backend to send email
+                  await axiosInstance.post(
+                    `/payslip-requests/${encodeURIComponent(
+                      n._id || n.id,
+                    )}/send-email`,
+                    {
+                      pdfBase64,
+                      filename: `payslip_${n.employeeId}_${(
+                        n.period || ""
+                      ).replace(/\//g, "-")}.pdf`,
+                    },
+                  );
+                  swalSuccess("Payslip emailed successfully");
+                  // Remove dispatched notification in real-time and close modal
+                  setNotifications((prev) =>
+                    prev.filter(
+                      (item) => (item._id || item.id) !== (n._id || n.id),
+                    ),
+                  );
+                  setIsNotificationModalOpen(false);
+                  setSelectedNotification(null);
+                } catch (err) {
+                  swalError(
+                    err?.response?.data?.message ||
+                      "Failed to send payslip email",
+                  );
+                }
+              }}
+            >
+              Send Payslip
+            </Button>
+          ),
+        // If this is a DTR request, provide a quick "Send DTR" action when HR already has a generated PDF
+        selectedNotification && selectedNotification.type === "DTRRequest" && (
           <Button
-            key="sendPayout"
+            key="sendDTR"
             onClick={async () => {
               try {
-                // Ask for a pre-generated base64 PDF data URI
-                const pdfBase64 = window.__LAST_GENERATED_PAYSLIP_BASE64__;
+                const pdfBase64 = window.__LAST_GENERATED_DTR_BASE64__;
                 if (!pdfBase64) {
-                  Modal.info({
-                    title: 'Attach Payslip PDF',
-                    content: 'Please generate or open the payslip first so it can be attached. After generating, click "Send Payslip" again.'
+                  swalAlert({
+                    title: "Attach DTR PDF",
+                    text: 'Please generate or open the DTR first so it can be attached. After generating, click "Send DTR" again.',
+                    icon: "info",
                   });
                   return;
                 }
                 const n = selectedNotification;
-                const confirm = await new Promise((resolve) => {
-                  Modal.confirm({
-                    title: 'Send payslip to employee? ',
-                    content: `Employee ${n.employeeId} • Period ${n.period || ''}`,
-                    onOk: () => resolve(true),
-                    onCancel: () => resolve(false),
-                  });
+                const startLabel = n.startDate
+                  ? new Date(n.startDate).toLocaleDateString()
+                  : "";
+                const endLabel = n.endDate
+                  ? new Date(n.endDate).toLocaleDateString()
+                  : "";
+                const result = await swalConfirm({
+                  title: "Send DTR to employee?",
+                  text: `Employee ${n.employeeId} • ${startLabel} – ${endLabel}\n\nThe DTR PDF will be sent to: ${n.email || "the email on file"}`,
+                  icon: "question",
+                  confirmText: "Send",
                 });
-                if (!confirm) return;
-                // Call backend to send email
-                await axiosInstance.post(`/payslip-requests/${encodeURIComponent(n._id || n.id)}/send-email`, {
-                  pdfBase64,
-                  filename: `payslip_${n.employeeId}_${(n.period || '').replace(/\//g,'-')}.pdf`,
-                });
-                message.success('Payslip emailed successfully');
+                if (!result.isConfirmed) return;
+                await axiosInstance.post(
+                  `/dtr-requests/${encodeURIComponent(n._id || n.id)}/send-email`,
+                  {
+                    pdfBase64,
+                    filename: `dtr_${n.employeeId}_${startLabel.replace(/\//g, "-")}.pdf`,
+                  },
+                );
+                swalSuccess("DTR emailed successfully");
+                // Remove dispatched notification in real-time and close modal
+                setNotifications((prev) =>
+                  prev.filter(
+                    (item) => (item._id || item.id) !== (n._id || n.id),
+                  ),
+                );
+                setIsNotificationModalOpen(false);
+                setSelectedNotification(null);
               } catch (err) {
-                message.error(err?.response?.data?.message || 'Failed to send payslip email');
+                swalError(
+                  err?.response?.data?.message || "Failed to send DTR email",
+                );
               }
             }}
           >
-            Send Payslip
+            Send DTR
           </Button>
         ),
         selectedNotification && (
@@ -841,15 +1467,21 @@ const HomePage = () => {
               const notif = selectedNotification;
               let target = null;
               // Simple heuristic: payslip requests go to benefits/payroll page, others maybe DTR
-              if (notif.period || notif.reason === 'payslip' || /payslip/i.test(notif.type || '')) {
-                const empQ = notif.employeeId ? `&empId=${encodeURIComponent(notif.employeeId)}` : '';
+              if (
+                notif.period ||
+                notif.reason === "payslip" ||
+                /payslip/i.test(notif.type || "")
+              ) {
+                const empQ = notif.employeeId
+                  ? `&empId=${encodeURIComponent(notif.employeeId)}`
+                  : "";
                 target = `/dtr/reports?payslip=1${empQ}`;
-              } else if (/dtr/i.test(notif.type || '') || notif.dtrId) {
-                target = '/dtr/process';
+              } else if (/dtr/i.test(notif.type || "") || notif.dtrId) {
+                target = "/dtr/process";
               }
               if (!target) {
                 // default fallback
-                target = '/dtr/reports';
+                target = "/dtr/reports";
               }
               setIsNotificationModalOpen(false);
               navigate(target);
@@ -857,136 +1489,308 @@ const HomePage = () => {
           >
             Process Request
           </Button>
-        )
+        ),
       ]}
     >
       {selectedNotification && (
         <>
-        <Descriptions
-          size="small"
-          column={1}
-          bordered
-          styles={{ label: { width: 130 }, content: { background: "transparent" } }}
-        >
-          {selectedNotification.employeeName && (
-            <Descriptions.Item label="Employee">
-              {selectedNotification.employeeName} ({selectedNotification.employeeId})
-            </Descriptions.Item>
-          )}
-          {!selectedNotification.employeeName && selectedNotification.employeeId && (
-            <Descriptions.Item label="Employee">
-              {selectedNotification.employeeId}
-            </Descriptions.Item>
-          )}
-          {employeeLoading && (
-            <Descriptions.Item label="Employee Details">
-              Loading...
-            </Descriptions.Item>
-          )}
-          {employeeError && (
-            <Descriptions.Item label="Employee Details">
-              <span style={{ color: 'red' }}>{employeeError}</span>
-            </Descriptions.Item>
-          )}
-          {employeeDetails && (
-            <>
-              <Descriptions.Item label="Full Name">
-                {employeeDetails.fullName || employeeDetails.name || `${employeeDetails.firstName || ''} ${employeeDetails.lastName || ''}`.trim()}
+          <Descriptions
+            size="small"
+            column={1}
+            bordered
+            styles={{
+              label: { width: 130 },
+              content: { background: "transparent" },
+            }}
+          >
+            {selectedNotification.employeeName && (
+              <Descriptions.Item label="Employee">
+                {selectedNotification.employeeName} (
+                {selectedNotification.employeeId})
               </Descriptions.Item>
-              {employeeDetails.position && (
-                <Descriptions.Item label="Position">
-                  {employeeDetails.position}
+            )}
+            {!selectedNotification.employeeName &&
+              selectedNotification.employeeId && (
+                <Descriptions.Item label="Employee">
+                  {selectedNotification.employeeId}
                 </Descriptions.Item>
               )}
-              {employeeDetails.division && (
-                <Descriptions.Item label="Division">
-                  {employeeDetails.division}
+            {employeeLoading && (
+              <Descriptions.Item label="Employee Details">
+                Loading...
+              </Descriptions.Item>
+            )}
+            {employeeError && (
+              <Descriptions.Item label="Employee Details">
+                <span style={{ color: "red" }}>{employeeError}</span>
+              </Descriptions.Item>
+            )}
+            {employeeDetails && (
+              <>
+                <Descriptions.Item label="Full Name">
+                  {employeeDetails.fullName ||
+                    employeeDetails.name ||
+                    `${employeeDetails.firstName || ""} ${
+                      employeeDetails.lastName || ""
+                    }`.trim()}
                 </Descriptions.Item>
+                {employeeDetails.position && (
+                  <Descriptions.Item label="Position">
+                    {employeeDetails.position}
+                  </Descriptions.Item>
+                )}
+                {employeeDetails.division && (
+                  <Descriptions.Item label="Division">
+                    {employeeDetails.division}
+                  </Descriptions.Item>
+                )}
+                {(employeeDetails.sectionOrUnit ||
+                  employeeDetails.section ||
+                  employeeDetails.unit) && (
+                  <Descriptions.Item label="Section / Unit">
+                    {employeeDetails.sectionOrUnit ||
+                      employeeDetails.section ||
+                      employeeDetails.unit}
+                  </Descriptions.Item>
+                )}
+                {employeeDetails.employmentStatus && (
+                  <Descriptions.Item label="Employment Status">
+                    {employeeDetails.employmentStatus}
+                  </Descriptions.Item>
+                )}
+                {employeeDetails.empType &&
+                  !employeeDetails.employmentStatus && (
+                    <Descriptions.Item label="Employment Type">
+                      {employeeDetails.empType}
+                    </Descriptions.Item>
+                  )}
+              </>
+            )}
+            {selectedNotification.reason && (
+              <Descriptions.Item label="Reason">
+                {selectedNotification.dataVisible === false
+                  ? "[hidden]"
+                  : selectedNotification.reason}
+              </Descriptions.Item>
+            )}
+            {selectedNotification.type === "DTRRequest" && (
+              <>
+                {selectedNotification.startDate && (
+                  <Descriptions.Item label="Start Date">
+                    {new Date(
+                      selectedNotification.startDate,
+                    ).toLocaleDateString()}
+                  </Descriptions.Item>
+                )}
+                {selectedNotification.endDate && (
+                  <Descriptions.Item label="End Date">
+                    {new Date(
+                      selectedNotification.endDate,
+                    ).toLocaleDateString()}
+                  </Descriptions.Item>
+                )}
+              </>
+            )}
+            {selectedNotification.period && (
+              <Descriptions.Item label="Period">
+                {selectedNotification.period}
+              </Descriptions.Item>
+            )}
+            {selectedNotification.createdAt && (
+              <Descriptions.Item label="Requested At">
+                {new Date(selectedNotification.createdAt).toLocaleString()}
+              </Descriptions.Item>
+            )}
+            <Descriptions.Item label="Status">
+              <Tag color={selectedNotification.read ? "green" : "blue"}>
+                {selectedNotification.read ? "Read" : "Unread"}
+              </Tag>
+              {selectedNotification.status === "sent" && (
+                <Tag color="green" style={{ marginLeft: 4 }}>
+                  Sent
+                </Tag>
               )}
-              {(employeeDetails.sectionOrUnit || employeeDetails.section || employeeDetails.unit) && (
-                <Descriptions.Item label="Section / Unit">
-                  {employeeDetails.sectionOrUnit || employeeDetails.section || employeeDetails.unit}
-                </Descriptions.Item>
-              )}
-              {employeeDetails.employmentStatus && (
-                <Descriptions.Item label="Employment Status">
-                  {employeeDetails.employmentStatus}
-                </Descriptions.Item>
-              )}
-              {employeeDetails.empType && !employeeDetails.employmentStatus && (
-                <Descriptions.Item label="Employment Type">
-                  {employeeDetails.empType}
-                </Descriptions.Item>
-              )}
-            </>
-          )}
-          {selectedNotification.reason && (
-            <Descriptions.Item label="Reason">
-              {selectedNotification.dataVisible === false ? '[hidden]' : selectedNotification.reason}
             </Descriptions.Item>
-          )}
-          {selectedNotification.type === 'DTRRequest' && (
-            <>
-              {selectedNotification.startDate && (
-                <Descriptions.Item label="Start Date">
-                  {new Date(selectedNotification.startDate).toLocaleDateString()}
-                </Descriptions.Item>
-              )}
-              {selectedNotification.endDate && (
-                <Descriptions.Item label="End Date">
-                  {new Date(selectedNotification.endDate).toLocaleDateString()}
-                </Descriptions.Item>
-              )}
-            </>
-          )}
-          {selectedNotification.period && (
-            <Descriptions.Item label="Period">
-              {selectedNotification.period}
-            </Descriptions.Item>
-          )}
-          {selectedNotification.createdAt && (
-            <Descriptions.Item label="Requested At">
-              {new Date(selectedNotification.createdAt).toLocaleString()}
-            </Descriptions.Item>
-          )}
-          <Descriptions.Item label="Status">
-            <Tag color={selectedNotification.read ? "green" : "blue"}>
-              {selectedNotification.read ? "Read" : "Unread"}
-            </Tag>
-          </Descriptions.Item>
-          {selectedNotification.notes && (
-            <Descriptions.Item label="Notes">
-              {selectedNotification.dataVisible === false ? '[hidden]' : selectedNotification.notes}
-            </Descriptions.Item>
-          )}
-          {selectedNotification._id && (
-            <Descriptions.Item label="Internal ID">
-              {selectedNotification._id}
-            </Descriptions.Item>
-          )}
-        </Descriptions>
-          {!dtrPreviewLoading && !dtrPreviewError && dtrPreviewRows.length > 0 && (
-            <Table
+            {selectedNotification.email && (
+              <Descriptions.Item label="Recipient Email">
+                {selectedNotification.email}
+              </Descriptions.Item>
+            )}
+            {selectedNotification.sentAt && (
+              <Descriptions.Item label="Sent At">
+                {new Date(selectedNotification.sentAt).toLocaleString()}
+              </Descriptions.Item>
+            )}
+            {selectedNotification.notes && (
+              <Descriptions.Item label="Notes">
+                {selectedNotification.dataVisible === false
+                  ? "[hidden]"
+                  : selectedNotification.notes}
+              </Descriptions.Item>
+            )}
+            {selectedNotification._id && (
+              <Descriptions.Item label="Internal ID">
+                {selectedNotification._id}
+              </Descriptions.Item>
+            )}
+          </Descriptions>
+          {/* Collapsible Quick DTR Summary */}
+          {(selectedNotification?.type === "DTRRequest" ||
+            selectedNotification?.type === "PayslipRequest" ||
+            selectedNotification?.period) && (
+            <Collapse
               size="small"
-              className="dtr-table-compact compact-table"
-              dataSource={dtrPreviewRows}
-              pagination={false}
-              rowKey={(r) => r.key}
-              bordered
-              columns={[
-                { title: 'Date', dataIndex: 'date', key: 'date', width: 120, onCell: () => ({ className: 'date-cell' }) },
-                { title: 'Time In', dataIndex: 'timeIn', key: 'timeIn', width: 100, onCell: () => ({ className: 'time-cell' }) },
-                { title: 'Break Out', dataIndex: 'breakOut', key: 'breakOut', width: 100, onCell: () => ({ className: 'time-cell' }) },
-                { title: 'Break In', dataIndex: 'breakIn', key: 'breakIn', width: 100, onCell: () => ({ className: 'time-cell' }) },
-                { title: 'Time Out', dataIndex: 'timeOut', key: 'timeOut', width: 100, onCell: () => ({ className: 'time-cell' }) },
+              style={{ marginTop: 12 }}
+              items={[
+                {
+                  key: "dtr-summary",
+                  label: `Quick DTR Summary${dtrPreviewRows.length ? ` (${dtrPreviewRows.filter((r) => r.hasLogs).length} days with logs)` : ""}`,
+                  children: (
+                    <>
+                      {dtrPreviewLoading && (
+                        <Skeleton active paragraph={{ rows: 4 }} />
+                      )}
+                      {dtrPreviewError && (
+                        <Alert
+                          type="error"
+                          showIcon
+                          message={dtrPreviewError}
+                        />
+                      )}
+                      {!dtrPreviewLoading &&
+                        !dtrPreviewError &&
+                        dtrPreviewRows.length > 0 && (
+                          <Table
+                            size="small"
+                            className="dtr-table-compact compact-table"
+                            dataSource={dtrPreviewRows}
+                            pagination={false}
+                            rowKey={(r) => r.key}
+                            bordered
+                            scroll={{ x: 420 }}
+                            columns={[
+                              {
+                                title: "Date",
+                                dataIndex: "date",
+                                key: "date",
+                                width: 85,
+                                onCell: () => ({
+                                  className: "date-cell",
+                                  style: { fontSize: 11, padding: "4px 6px" },
+                                }),
+                              },
+                              {
+                                title: "In",
+                                dataIndex: "timeIn",
+                                key: "timeIn",
+                                width: 55,
+                                render: (value, record) =>
+                                  !record.hasLogs && record.status
+                                    ? record.status
+                                    : value,
+                                onCell: (record) =>
+                                  !record.hasLogs && record.status
+                                    ? {
+                                        colSpan: 4,
+                                        style: {
+                                          background: "#f5f5f5",
+                                          textAlign: "center",
+                                          fontWeight: 500,
+                                          color: "#888",
+                                          fontSize: 11,
+                                          padding: "4px 6px",
+                                        },
+                                      }
+                                    : {
+                                        className: "time-cell",
+                                        style: {
+                                          fontSize: 11,
+                                          padding: "4px 6px",
+                                        },
+                                      },
+                              },
+                              {
+                                title: "B-Out",
+                                dataIndex: "breakOut",
+                                key: "breakOut",
+                                width: 55,
+                                onCell: (record) =>
+                                  !record.hasLogs && record.status
+                                    ? { colSpan: 0 }
+                                    : {
+                                        className: "time-cell",
+                                        style: {
+                                          fontSize: 11,
+                                          padding: "4px 6px",
+                                        },
+                                      },
+                              },
+                              {
+                                title: "B-In",
+                                dataIndex: "breakIn",
+                                key: "breakIn",
+                                width: 55,
+                                onCell: (record) =>
+                                  !record.hasLogs && record.status
+                                    ? { colSpan: 0 }
+                                    : {
+                                        className: "time-cell",
+                                        style: {
+                                          fontSize: 11,
+                                          padding: "4px 6px",
+                                        },
+                                      },
+                              },
+                              {
+                                title: "Out",
+                                dataIndex: "timeOut",
+                                key: "timeOut",
+                                width: 55,
+                                onCell: (record) =>
+                                  !record.hasLogs && record.status
+                                    ? { colSpan: 0 }
+                                    : {
+                                        className: "time-cell",
+                                        style: {
+                                          fontSize: 11,
+                                          padding: "4px 6px",
+                                        },
+                                      },
+                              },
+                            ]}
+                          />
+                        )}
+                      {!dtrPreviewLoading &&
+                        !dtrPreviewError &&
+                        dtrPreviewRows.length > 0 &&
+                        dtrPreviewRows.every(
+                          (r) =>
+                            r.timeIn === "---" &&
+                            r.breakOut === "---" &&
+                            r.breakIn === "---" &&
+                            r.timeOut === "---",
+                        ) && (
+                          <Alert
+                            style={{ marginTop: 8 }}
+                            type="warning"
+                            showIcon
+                            message="No biometrics encoded yet for the selected period."
+                          />
+                        )}
+                      {!dtrPreviewLoading &&
+                        !dtrPreviewError &&
+                        dtrPreviewRows.length === 0 && (
+                          <Alert
+                            type="warning"
+                            showIcon
+                            message="No biometrics encoded yet for the selected period."
+                          />
+                        )}
+                    </>
+                  ),
+                },
               ]}
             />
-          )}
-          {!dtrPreviewLoading && !dtrPreviewError && dtrPreviewRows.length > 0 && dtrPreviewRows.every(r => r.timeIn === '---' && r.breakOut === '---' && r.breakIn === '---' && r.timeOut === '---') && (
-            <Alert style={{ marginTop: 8 }} type="warning" showIcon message="No biometrics encoded yet for the selected period." />
-          )}
-          {!dtrPreviewLoading && !dtrPreviewError && dtrPreviewRows.length === 0 && (
-            <Alert type="warning" showIcon message="No biometrics encoded yet for the selected period." />
           )}
         </>
       )}
@@ -1027,7 +1831,10 @@ const HomePage = () => {
           size="small"
           column={1}
           bordered
-          styles={{ label: { width: 130 }, content: { background: "transparent" } }}
+          styles={{
+            label: { width: 130 },
+            content: { background: "transparent" },
+          }}
         >
           {selectedMessage.employeeId && (
             <Descriptions.Item label="Employee ID">
@@ -1041,13 +1848,17 @@ const HomePage = () => {
           )}
           {employeeError && (
             <Descriptions.Item label="Employee Details">
-              <span style={{ color: 'red' }}>{employeeError}</span>
+              <span style={{ color: "red" }}>{employeeError}</span>
             </Descriptions.Item>
           )}
           {employeeDetails && (
             <>
               <Descriptions.Item label="Full Name">
-                {employeeDetails.fullName || employeeDetails.name || `${employeeDetails.firstName || ''} ${employeeDetails.lastName || ''}`.trim()}
+                {employeeDetails.fullName ||
+                  employeeDetails.name ||
+                  `${employeeDetails.firstName || ""} ${
+                    employeeDetails.lastName || ""
+                  }`.trim()}
               </Descriptions.Item>
               {employeeDetails.position && (
                 <Descriptions.Item label="Position">
@@ -1096,68 +1907,210 @@ const HomePage = () => {
     </Modal>
   );
 
-  // ---- Messages Popover ----
+  // ---- Messages Popover (recent conversations popup) ----
   const messageContent = hasAccess("canViewMessages") && (
-    <div style={{ maxHeight: 350, overflowY: "auto", width: 320 }}>
+    <div style={{ width: 360, maxHeight: 440, overflowY: "auto" }}>
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
-          padding: "4px 8px",
+          alignItems: "center",
+          padding: "12px 16px",
+          borderBottom: "1px solid #f0f0f0",
         }}
       >
-        <Text strong>Messages</Text>
-        {hasAccess("canManageMessages") && (
+        <Text strong style={{ fontSize: 15 }}>
+          Messages
+        </Text>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <Button
+            size="small"
+            icon={<PlusOutlined />}
+            type="primary"
+            style={{ borderRadius: 6 }}
+            onClick={() => {
+              setMsgPopoverOpen(false);
+              navigate("/messaging/inbox");
+            }}
+          >
+            New
+          </Button>
           <Button
             type="link"
             size="small"
-            onClick={async () => {
-              // Messages are reserved; just mark locally (no-op setter) for now
-              setMessages((prev) => prev.map((m) => ({ ...m, read: true })));
-              message.success("Marked all as read (local)");
+            onClick={() => {
+              setMsgPopoverOpen(false);
+              navigate("/messaging/inbox");
             }}
           >
-            Mark all as read
+            View All
           </Button>
-        )}
+        </div>
       </div>
-
-      {messages.length > 0 ? (
-        messages.map((m) => (
+      {loadingRecentConvs ? (
+        <div style={{ textAlign: "center", padding: 30 }}>
+          <Skeleton active paragraph={{ rows: 3 }} />
+        </div>
+      ) : recentConversations.length === 0 ? (
+        <div style={{ padding: "32px 16px", textAlign: "center" }}>
           <div
-            key={m._id} // ✅ use _id instead of id
             style={{
-              padding: "8px 12px",
-              borderBottom: "1px solid #f0f0f0",
+              width: 56,
+              height: 56,
+              borderRadius: "50%",
+              background: "linear-gradient(135deg, #e6f4ff, #f0f5ff)",
               display: "flex",
-              justifyContent: "space-between",
               alignItems: "center",
-              opacity: m.read ? 0.6 : 1,
+              justifyContent: "center",
+              margin: "0 auto 12px",
             }}
           >
-            <div>
-              <Text strong>{`DTR Log - ${m.employeeId}`}</Text>
-              <br />
-              <Text type="secondary" style={{ fontSize: "12px" }}>
-                {new Date(m.createdAt).toLocaleString()}
-              </Text>
-            </div>
-            <Button
-              size="small"
-              type="link"
-              onClick={() => openMessageModal(m)}
-            >
-              View
-            </Button>
+            <MessageOutlined style={{ fontSize: 24, color: "#1677ff" }} />
           </div>
-        ))
+          <Text type="secondary" style={{ fontSize: 13 }}>
+            No conversations yet
+          </Text>
+        </div>
       ) : (
-        <Text
-          type="secondary"
-          style={{ padding: "8px 12px", display: "block" }}
-        >
-          No new messages
-        </Text>
+        recentConversations.map((conv) => {
+          const other = (conv.participants || []).find(
+            (p) => String(p._id) !== String(user?._id),
+          );
+          const name = conv.isGroup
+            ? conv.groupName || "Group Chat"
+            : other?.name || "Unknown";
+          const preview = conv.lastMessage
+            ? conv.lastMessage.isDeleted
+              ? "Message deleted"
+              : conv.lastMessage.priority === "urgent"
+                ? `🔴 ${(conv.lastMessage.content || "").slice(0, 45)}`
+                : (conv.lastMessage.content || "").slice(0, 50)
+            : "No messages yet";
+          return (
+            <div
+              key={conv._id}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                padding: "10px 16px",
+                borderBottom: "1px solid #fafafa",
+                cursor: "pointer",
+                background: conv.unreadCount > 0 ? "#f0f7ff" : "transparent",
+                transition: "background 0.15s",
+              }}
+              onMouseEnter={(e) => {
+                if (!conv.unreadCount)
+                  e.currentTarget.style.background = "#f9f9fb";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background =
+                  conv.unreadCount > 0 ? "#f0f7ff" : "transparent";
+              }}
+              onClick={() => {
+                setMsgPopoverOpen(false);
+                navigate(`/messaging/inbox?cid=${conv._id}`);
+              }}
+            >
+              <div style={{ position: "relative", flexShrink: 0 }}>
+                {conv.isGroup ? (
+                  <Avatar
+                    style={{
+                      background: "linear-gradient(135deg, #667eea, #764ba2)",
+                    }}
+                    icon={<TeamOutlined />}
+                    size={40}
+                  />
+                ) : other ? (
+                  <UserAvatar user={other} size={40} />
+                ) : (
+                  <Avatar
+                    style={{ backgroundColor: "#1677ff" }}
+                    icon={<MessageOutlined />}
+                    size={40}
+                  />
+                )}
+                {!conv.isGroup && other?.isOnline && (
+                  <span
+                    style={{
+                      position: "absolute",
+                      bottom: 2,
+                      right: 2,
+                      width: 10,
+                      height: 10,
+                      background: "#52c41a",
+                      border: "2px solid #fff",
+                      borderRadius: "50%",
+                      zIndex: 1,
+                    }}
+                  />
+                )}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div
+                  style={{
+                    fontWeight: conv.unreadCount > 0 ? 600 : 500,
+                    fontSize: 13,
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                  }}
+                >
+                  {conv.isConfidential && (
+                    <LockOutlined style={{ fontSize: 11, color: "#faad14" }} />
+                  )}
+                  {name}
+                  {conv.isGroup && (
+                    <span
+                      style={{
+                        fontSize: 10,
+                        color: "#8c8c8c",
+                        background: "#f0f0f0",
+                        borderRadius: 10,
+                        padding: "0 5px",
+                        height: 16,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        marginLeft: 4,
+                      }}
+                    >
+                      {(conv.participants || []).length}
+                    </span>
+                  )}
+                </div>
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: "#8c8c8c",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    marginTop: 1,
+                  }}
+                >
+                  {preview}
+                </div>
+              </div>
+              <div style={{ textAlign: "right", flexShrink: 0 }}>
+                {conv.lastMessageAt && (
+                  <div style={{ fontSize: 11, color: "#bfbfbf" }}>
+                    {dayjs(conv.lastMessageAt).fromNow(true)}
+                  </div>
+                )}
+                {conv.unreadCount > 0 && (
+                  <Badge
+                    count={conv.unreadCount}
+                    size="small"
+                    style={{ marginTop: 4 }}
+                  />
+                )}
+              </div>
+            </div>
+          );
+        })
       )}
     </div>
   );
@@ -1176,6 +2129,13 @@ const HomePage = () => {
           <EyeOutlined style={{ marginRight: 8 }} />
           View Profile
         </div>
+        {/* Developer Settings item removed as requested */}
+        {user?.userType === "developer" && (
+          <div className="popover-item" onClick={handleOpenBugReports}>
+            <BugOutlined style={{ marginRight: 8 }} />
+            Bug Reports
+          </div>
+        )}
         <div className="popover-item" onClick={handleSuggestFeature}>
           <BulbOutlined style={{ marginRight: 8 }} />
           Suggest a Feature
@@ -1189,23 +2149,21 @@ const HomePage = () => {
   );
 
   return (
-    <Layout
-      className="homepage-root-layout"
-      style={{
-        marginLeft: collapsed ? 80 : 220,
-        transition: "margin-left 0.2s",
-      }}
-    >
+    <Layout className="homepage-root-layout">
       {notificationModal}
       {messageModal}
       <Sider
+        breakpoint="lg"
+        collapsedWidth={80}
         width={220}
         collapsible
         collapsed={collapsed}
-        onCollapse={setCollapsed}
-        collapsedWidth={80}
+        onCollapse={(val) => setCollapsed(val)}
+        onBreakpoint={(broken) => {
+          if (broken) setCollapsed(true);
+        }}
         className="sider"
-        style={{ background: 'var(--app-sider-bg, #001529)' }}
+        style={{ background: "var(--app-sider-bg, #001529)" }}
       >
         <div className={`logo-container ${collapsed ? "collapsed" : ""}`}>
           <Tooltip title="EMBR3 DTR Management System" placement="right">
@@ -1216,37 +2174,40 @@ const HomePage = () => {
           )}
         </div>
         {/* Import Biometrics button visibility now also considers demo exposed menus when in demo */}
-        {hasPermission(["canManipulateBiometrics"]) && (
-          !isDemoActive || !isDemoUser ||
-          (demoSettings?.allowedPermissions || []).includes("canManipulateBiometrics")
-        ) && (
-          <div style={{ padding: "12px", textAlign: "center" }}>
-            {collapsed ? (
-              <Tooltip title="Import Biometrics" placement="right">
+        {hasPermission(["canManipulateBiometrics"]) &&
+          (!isDemoActive ||
+            !isDemoUser ||
+            (demoSettings?.allowedPermissions || []).includes(
+              "canManipulateBiometrics",
+            )) && (
+            <div style={{ padding: "12px", textAlign: "center" }}>
+              {collapsed ? (
+                <Tooltip title="Import Biometrics" placement="right">
+                  <Button
+                    shape="circle"
+                    icon={<FieldTimeOutlined />}
+                    onClick={() => setIsImportModalOpen(true)}
+                    className="animated-gradient-button"
+                  />
+                </Tooltip>
+              ) : (
                 <Button
-                  shape="circle"
-                  icon={<FieldTimeOutlined />}
                   onClick={() => setIsImportModalOpen(true)}
                   className="animated-gradient-button"
-                />
-              </Tooltip>
-            ) : (
-              <Button
-                onClick={() => setIsImportModalOpen(true)}
-                className="animated-gradient-button"
-              >
-                Import Biometrics
-              </Button>
-            )}
-          </div>
-        )}
+                >
+                  Import Biometrics
+                </Button>
+              )}
+            </div>
+          )}
         <Menu
           theme="dark"
           mode="inline"
           defaultSelectedKeys={["/"]}
-          onClick={({ key }) =>
-            key === "logout" ? handleLogout() : navigate(key)
-          }
+          onClick={({ key }) => {
+            if (key === "logout") return handleLogout();
+            navigate(key);
+          }}
           items={getMenuItems()}
         />
       </Sider>
@@ -1260,43 +2221,61 @@ const HomePage = () => {
         />
       )}
 
-  <Layout>
-  <Header className="header" style={{ background: 'var(--app-header-bg, #ffffff)' }}>
+      <Layout
+        style={{
+          marginLeft: collapsed ? 80 : 220,
+          transition: "margin-left 0.2s",
+        }}
+      >
+        <Header
+          className="header"
+          style={{ background: "var(--app-header-bg, #ffffff)" }}
+        >
           <div
             style={{
               display: "flex",
               alignItems: "center",
-              gap: "15px",
-              marginRight: "10px",
+              gap: "10px",
+              marginRight: "5px",
             }}
           >
             <Popover
               content={notificationContent}
               trigger="click"
               placement="bottomRight"
+              open={notifPopoverOpen}
               onOpenChange={(visible) => {
+                setNotifPopoverOpen(visible);
                 // Lazy refresh when popover is opened and data is stale (>60s old)
                 if (visible) {
                   if (isDemoActive && isDemoUser) return; // skip refresh in demo for fast open
-                  const newest = notifications.reduce((a,b)=>{
-                    const ta = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
-                    const tb = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+                  const newest = notifications.reduce((a, b) => {
+                    const ta = a?.createdAt
+                      ? new Date(a.createdAt).getTime()
+                      : 0;
+                    const tb = b?.createdAt
+                      ? new Date(b.createdAt).getTime()
+                      : 0;
                     return tb > ta ? b : a;
                   }, null);
-                  const ageMs = newest ? Date.now() - new Date(newest.createdAt).getTime() : Infinity;
+                  const ageMs = newest
+                    ? Date.now() - new Date(newest.createdAt).getTime()
+                    : Infinity;
                   if (ageMs > 60_000 && !notificationsLoading) {
                     // trigger lightweight refresh without cached preload logic
                     (async () => {
                       try {
                         setNotificationsLoading(true);
                         const [payslipRes, dtrReqRes] = await Promise.all([
-                          axiosInstance.get('/payslip-requests'),
-                          axiosInstance.get('/dtr-requests'),
+                          axiosInstance.get("/payslip-requests"),
+                          axiosInstance.get("/dtr-requests"),
                         ]);
-                        const payslipRaw = payslipRes.data?.data || payslipRes.data || [];
-                        const dtrRaw = dtrReqRes.data?.data || dtrReqRes.data || [];
+                        const payslipRaw =
+                          payslipRes.data?.data || payslipRes.data || [];
+                        const dtrRaw =
+                          dtrReqRes.data?.data || dtrReqRes.data || [];
                         const payslip = payslipRaw.map((d) => ({
-                          type: 'PayslipRequest',
+                          type: "PayslipRequest",
                           id: d._id || d.id || `${Date.now()}_${Math.random()}`,
                           _id: d._id,
                           employeeId: d.employeeId,
@@ -1307,7 +2286,7 @@ const HomePage = () => {
                           title: `Payslip Request - ${d.employeeId}`,
                         }));
                         const dtr = dtrRaw.map((d) => ({
-                          type: 'DTRRequest',
+                          type: "DTRRequest",
                           id: d._id || d.id || `${Date.now()}_${Math.random()}`,
                           _id: d._id || d.id,
                           employeeId: d.employeeId,
@@ -1317,20 +2296,31 @@ const HomePage = () => {
                           startDate: d.startDate,
                           endDate: d.endDate,
                           title: `DTR Request - ${d.employeeId}`,
-                          body: `${d.startDate ? new Date(d.startDate).toLocaleDateString() : ''} - ${d.endDate ? new Date(d.endDate).toLocaleDateString() : ''}`
+                          body: `${
+                            d.startDate
+                              ? new Date(d.startDate).toLocaleDateString()
+                              : ""
+                          } - ${
+                            d.endDate
+                              ? new Date(d.endDate).toLocaleDateString()
+                              : ""
+                          }`,
                         }));
-                        setNotifications(prev => {
+                        setNotifications(() => {
                           const seen = new Set();
-                          const combined = [...payslip, ...dtr, ...prev];
+                          const combined = [...payslip, ...dtr];
                           const deduped = [];
                           for (const n of combined) {
                             const key = n._id || n.id;
-                            if (!seen.has(key)) { seen.add(key); deduped.push(n); }
+                            if (!seen.has(key)) {
+                              seen.add(key);
+                              deduped.push(n);
+                            }
                           }
                           return deduped;
                         });
                       } catch (e) {
-                        console.debug('Lazy refresh failed', e);
+                        console.debug("Lazy refresh failed", e);
                       } finally {
                         setNotificationsLoading(false);
                       }
@@ -1356,13 +2346,17 @@ const HomePage = () => {
               content={messageContent}
               trigger="click"
               placement="bottomRight"
+              open={msgPopoverOpen}
+              onOpenChange={(open) => {
+                setMsgPopoverOpen(open);
+                if (open) fetchRecentConversations();
+              }}
             >
-              <Badge
-                count={messages.filter((m) => !m.read).length} // Correctly count unread
-                size="small"
-                overflowCount={99}
-              >
-                <MessageOutlined className="icon-trigger" />
+              <Badge count={unreadMsgCount} size="small" overflowCount={99}>
+                <MessageOutlined
+                  className="icon-trigger"
+                  style={{ cursor: "pointer" }}
+                />
               </Badge>
             </Popover>
             <Popover
@@ -1371,97 +2365,116 @@ const HomePage = () => {
               trigger="hover"
               classNames="user-popover"
             >
-              <Avatar className="user-avatar">
-                {user?.name?.charAt(0).toUpperCase() || <UserOutlined />}
-              </Avatar>
+              <UserAvatar
+                className="user-avatar"
+                src={user?.avatarUrl}
+                name={user?.name}
+                size={32}
+              />
             </Popover>
           </div>
         </Header>
 
-  <Content style={{ margin: "16px", paddingBottom: 0 }}>
-          <div className="content-wrapper">
-            <Routes>
-              <Route
-                path="/"
-                element={
-                  <ProtectedRoute requiredPermissions={["canViewDashboard"]}>
-                    <Dashboard />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/employeeinfo"
-                element={
-                  <ProtectedRoute requiredPermissions={["canViewEmployees"]}>
-                    <GenInfo />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/dtr/logs"
-                element={
-                  <ProtectedRoute requiredPermissions={["canViewDTR"]}>
-                    <DTRLogs />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/dtr/process"
-                element={
-                  <ProtectedRoute requiredPermissions={["canProcessDTR"]}>
-                    <DTRProcess currentUser={user} />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/dtr/reports"
-                element={
-                  <ProtectedRoute requiredPermissions={["canViewDTR"]}>
-                    <DTRReports />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/dtr/holidays"
-                element={
-                  <ProtectedRoute requiredPermissions={["canViewDTR"]}>
-                    <Holidays />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/trainings"
-                element={
-                  <ProtectedRoute requiredPermissions={["canViewTrainings"]}>
-                    <Trainings />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/benefitsinfo"
-                element={
-                  <ProtectedRoute requiredPermissions={["canViewPayroll"]}>
-                    <BenefitsInfo />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/settings/account"
-                element={
-                  <ProtectedRoute requiredPermissions={["canAccessSettings"]}>
-                    <AccountSettings />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/settings/access"
-                element={
-                  <ProtectedRoute requiredPermissions={["canManageUsers"]}>
-                    <UserAccess />
-                  </ProtectedRoute>
-                }
-              />
-              {/* <Route
+        <div className="homepage-content-scroll">
+          <Content
+            style={{ margin: "16px", paddingBottom: 0 }}
+            className="main-content"
+          >
+            <div className="content-wrapper">
+              <Routes>
+                <Route
+                  path="/"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canViewDashboard"]}>
+                      <Dashboard />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/employeeinfo"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canViewEmployees"]}>
+                      <GenInfo />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/dtr/logs"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canViewDTR"]}>
+                      <DTRLogs />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/dtr/process"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canProcessDTR"]}>
+                      <DTRProcess currentUser={user} />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/dtr/reports"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canViewDTR"]}>
+                      <DTRReports />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/dtr/holidays"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canViewDTR"]}>
+                      <Holidays />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/payroll"
+                  element={
+                    // TEMPORARY PAYROLL RESTRICTION:
+                    // Payroll is restricted to Developer access while the module is under
+                    // development. HR access will be enabled after Payroll validation and
+                    // stabilization.
+                    <ProtectedRoute requiredPermissions={["canViewPayroll"]} developerOnly>
+                      <PayrollPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/trainings"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canViewTrainings"]}>
+                      <Trainings />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/benefitsinfo"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canViewPayroll"]}>
+                      <BenefitsInfo />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/account"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canAccessSettings"]}>
+                      <AccountSettings />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/access"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canManageUsers"]}>
+                      <UserAccess />
+                    </ProtectedRoute>
+                  }
+                />
+                {/* <Route
                 path="/settings/record-config"
                 element={
                   <ProtectedRoute requiredPermissions={["canAccessSettings"]}>
@@ -1469,77 +2482,192 @@ const HomePage = () => {
                   </ProtectedRoute>
                 }
               /> */}
-              <Route
-                path="/settings/backup"
-                element={
-                  <ProtectedRoute requiredPermissions={["canPerformBackup"]}>
-                    <Backup />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/settings/deductions"
-                element={
-                  <ProtectedRoute requiredPermissions={["canChangeDeductions"]}>
-                    <DeductionSettings />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/settings/developer-settings"
-                element={
-                  <ProtectedRoute requiredPermissions={["canAccessDeveloper"]}>
-                    <DeveloperSettings />
-                  </ProtectedRoute>
-                }
-              />
-            </Routes>
-          </div>
-        </Content>
+                <Route
+                  path="/settings/backup"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canPerformBackup"]}>
+                      <Backup />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/deductions"
+                  element={
+                    <ProtectedRoute
+                      requiredPermissions={["canChangeDeductions"]}
+                    >
+                      <DeductionSettings />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/timekeeping"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canAccessSettings"]}>
+                      <TimekeepingSettings />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/developer-settings"
+                  element={
+                    <ProtectedRoute
+                      requiredPermissions={["canAccessDeveloper"]}
+                    >
+                      <DeveloperSettings />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/notifications"
+                  element={
+                    <ProtectedRoute
+                      requiredPermissions={["canManageNotifications"]}
+                    >
+                      <Notifications />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/announcements"
+                  element={
+                    <ProtectedRoute
+                      requiredPermissions={["canManageNotifications"]}
+                    >
+                      <AnnouncementManager />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/messaging/inbox"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canViewMessages"]}>
+                      <Messaging currentUser={user} tab="inbox" />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/messaging/sent"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canViewMessages"]}>
+                      <Messaging currentUser={user} tab="sent" />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/messaging/drafts"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canViewMessages"]}>
+                      <Messaging currentUser={user} tab="drafts" />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/messaging/archived"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canViewMessages"]}>
+                      <Messaging currentUser={user} tab="archived" />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/messaging"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canViewMessages"]}>
+                      <Messaging currentUser={user} tab="inbox" />
+                    </ProtectedRoute>
+                  }
+                />
+              </Routes>
+            </div>
+          </Content>
 
-        <Footer style={{ textAlign: "center" }}>
-          © {new Date().getFullYear()} EMBR3 Daily Time Record Management System
-        </Footer>
+          <Footer style={{ textAlign: "center" }}>
+            © {new Date().getFullYear()} EMBR3 Daily Time Record Management
+            System
+          </Footer>
+        </div>
       </Layout>
 
-      {/* Report a bug floating button */}
-      <FloatButton
-        icon={<BugOutlined />}
-        tooltip="Report a bug"
-        type="primary"
-        style={{ right: 24, bottom: 96 }}
-        onClick={() => setIsBugOpen(true)}
-      />
+      {isDemoActive && (
+        <>
+          {/* Report a bug floating button (visible only in demo mode) */}
+          <FloatButton
+            icon={<BugOutlined />}
+            tooltip="Report a bug"
+            type="primary"
+            style={{ right: 24, bottom: 24 }}
+            onClick={() => setIsBugOpen(true)}
+          />
 
-      <Modal
-        title="Report a bug"
-        open={isBugOpen}
-        onCancel={() => { if (!bugSubmitting) { setIsBugOpen(false); } }}
-        okText={bugSubmitting ? "Sending..." : "Send"}
-        onOk={submitBugReport}
-        confirmLoading={bugSubmitting}
-        destroyOnClose
-      >
-        <Form form={bugForm} layout="vertical" preserve={false}>
-          <Form.Item name="title" label="Title" rules={[{ required: true, message: "Please add a short title" }]}>
-            <Input maxLength={180} placeholder="Short summary"/>
-          </Form.Item>
-          <Form.Item name="description" label="Description" rules={[{ required: true, message: "Please describe the issue" }]}>
-            <Input.TextArea rows={6} placeholder="What happened? Steps to reproduce, expected vs actual, etc."/>
-          </Form.Item>
-          <Form.Item label="Screenshot (optional)">
-            <Upload beforeUpload={beforeUploadScreenshot} maxCount={1} accept="image/*" listType="picture-card" showUploadList={{ showPreviewIcon: false }}>
-              Upload
-            </Upload>
-            {bugScreenshot && (
-              <div style={{ marginTop: 8 }}>
-                <img src={bugScreenshot} alt="screenshot" style={{ maxWidth: "100%", border: "1px solid #eee", borderRadius: 4 }} />
-              </div>
-            )}
-          </Form.Item>
-          <Alert type="info" showIcon message="Your report will be sent to embrhrpms@gmail.com. We include page URL and browser info for faster fixes."/>
-        </Form>
-      </Modal>
+          <Modal
+            title="Report a bug"
+            open={isBugOpen}
+            onCancel={() => {
+              if (!bugSubmitting) {
+                setIsBugOpen(false);
+              }
+            }}
+            okText={bugSubmitting ? "Sending..." : "Send"}
+            onOk={submitBugReport}
+            confirmLoading={bugSubmitting}
+            destroyOnHidden
+          >
+            <Form form={bugForm} layout="vertical" preserve={false}>
+              <Form.Item
+                name="title"
+                label="Title"
+                rules={[
+                  { required: true, message: "Please add a short title" },
+                ]}
+              >
+                <Input maxLength={180} placeholder="Short summary" />
+              </Form.Item>
+              <Form.Item
+                name="description"
+                label="Description"
+                rules={[
+                  { required: true, message: "Please describe the issue" },
+                ]}
+              >
+                <Input.TextArea
+                  rows={6}
+                  placeholder="What happened? Steps to reproduce, expected vs actual, etc."
+                />
+              </Form.Item>
+              <Form.Item label="Screenshot (optional)">
+                <Upload
+                  beforeUpload={beforeUploadScreenshot}
+                  maxCount={1}
+                  accept="image/*"
+                  listType="picture-card"
+                  showUploadList={{ showPreviewIcon: false }}
+                >
+                  Upload
+                </Upload>
+                {bugScreenshot && (
+                  <div style={{ marginTop: 8 }}>
+                    <img
+                      src={bugScreenshot}
+                      alt="screenshot"
+                      style={{
+                        maxWidth: "100%",
+                        border: "1px solid #eee",
+                        borderRadius: 4,
+                      }}
+                    />
+                  </div>
+                )}
+              </Form.Item>
+              <Alert
+                type="info"
+                showIcon
+                message="Your report will be sent to embrhrpms@gmail.com. We include page URL and browser info for faster fixes."
+              />
+            </Form>
+          </Modal>
+        </>
+      )}
 
       <ProfileModal
         open={isProfileModalOpen}
@@ -1552,6 +2680,95 @@ const HomePage = () => {
         onClose={() => setIsFeatureModalOpen(false)}
         user={user}
       />
+
+      {/* Bug Reports Summary Modal (developer only) */}
+      <Modal
+        open={bugListOpen}
+        onCancel={() => setBugListOpen(false)}
+        footer={<Button onClick={() => setBugListOpen(false)}>Close</Button>}
+        width={720}
+        title="Bug Reports Summary"
+        destroyOnHidden
+      >
+        {bugListLoading ? (
+          <Skeleton active paragraph={{ rows: 4 }} />
+        ) : (
+          <>
+            <div style={{ display: "flex", gap: 16, marginBottom: 16 }}>
+              <Tag color="blue" style={{ fontSize: 14, padding: "4px 12px" }}>
+                Total: {bugListStats.total}
+              </Tag>
+              <Tag
+                color="volcano"
+                style={{ fontSize: 14, padding: "4px 12px" }}
+              >
+                Open: {bugListStats.open}
+              </Tag>
+              <Tag color="green" style={{ fontSize: 14, padding: "4px 12px" }}>
+                Resolved: {bugListStats.resolved}
+              </Tag>
+            </div>
+            <Table
+              size="small"
+              dataSource={bugListData}
+              rowKey={(r) => r._id}
+              pagination={{ pageSize: 5, size: "small" }}
+              columns={[
+                {
+                  title: "Title",
+                  dataIndex: "title",
+                  key: "title",
+                  render: (t) => t || "(no title)",
+                  ellipsis: true,
+                },
+                {
+                  title: "Status",
+                  dataIndex: "status",
+                  key: "status",
+                  width: 90,
+                  render: (s) => (
+                    <Tag color={s === "resolved" ? "green" : "volcano"}>
+                      {s || "open"}
+                    </Tag>
+                  ),
+                },
+                {
+                  title: "Reporter",
+                  key: "reporter",
+                  width: 140,
+                  render: (_, r) => r.reporterName || r.name || "-",
+                },
+                {
+                  title: "Date",
+                  dataIndex: "createdAt",
+                  key: "createdAt",
+                  width: 130,
+                  render: (v) => (v ? dayjs(v).format("MM/DD/YY HH:mm") : "-"),
+                },
+              ]}
+              expandable={{
+                expandedRowRender: (r) => (
+                  <div style={{ fontSize: 13 }}>
+                    {r.description && (
+                      <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>
+                        {r.description}
+                      </p>
+                    )}
+                    {r.pageUrl && (
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        Page: {r.pageUrl}
+                      </Text>
+                    )}
+                  </div>
+                ),
+              }}
+            />
+          </>
+        )}
+      </Modal>
+
+      {/* Show pop-up announcements after login */}
+      <AnnouncementPopup />
     </Layout>
   );
 };

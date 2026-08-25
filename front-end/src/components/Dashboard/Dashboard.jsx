@@ -1,4 +1,5 @@
 import React, { useEffect, useState, lazy, Suspense, useRef } from "react";
+import dayjs from "dayjs";
 import {
   Alert,
   Row,
@@ -12,12 +13,13 @@ import {
   Button,
   Space,
   Divider,
-  message,
   Spin,
   DatePicker,
 } from "antd";
 import axiosInstance from "../../api/axiosInstance";
+import { swalConfirm, swalSuccess, swalError, swalWarning } from "../../utils/swalHelper";
 import { generateDTRPdf } from "../../../utils/generateDTRpdf";
+import { resolveTimePunches } from "../../../utils/resolveTimePunches";
 import {
   EyeOutlined,
   FileTextOutlined,
@@ -38,6 +40,7 @@ const PieChartComponent = lazy(() =>
 
 import EmployeeStatsCards from "./component/EmployeeStatsCards";
 import RecentAttendanceTable from "./component/RecentAttendanceTable";
+import { getRecentAttendance } from "../../api/dtrAPI";
 import EmployeesPerSectionTable from "./component/EmployeesPerSectionTable";
 
 const Dashboard = () => {
@@ -46,10 +49,19 @@ const Dashboard = () => {
   const employeesRef = useRef(employees);
   employeesRef.current = employees;
 
+  const [appSettings, setAppSettings] = useState(null);
+  const [attendanceRefresh, setAttendanceRefresh] = useState(0);
+
   const [totalEmployees, setTotalEmployees] = useState(0);
   const [employeeTypeCounts, setEmployeeTypeCounts] = useState({});
   const [presentCount, setPresentCount] = useState(0);
   const [lastAttendanceDate, setLastAttendanceDate] = useState(null);
+  const [recentAttendance, setRecentAttendance] = useState([]); // raw merged logs latest day
+  const [attendanceRows, setAttendanceRows] = useState([]); // multi-day normalized rows for table
+  const [lastTwoAttendanceDates, setLastTwoAttendanceDates] = useState(null);
+  // Latest biometrics (DTR data) cut-off end date (anchor for attendance)
+  const [latestCutoffEndDate, setLatestCutoffEndDate] = useState(null);
+  const [latestCutoffRecordName, setLatestCutoffRecordName] = useState(null);
   const [employeesPerSection, setEmployeesPerSection] = useState([]);
   const [loadingEmployees, setLoadingEmployees] = useState(true);
   const [error, setError] = useState(null);
@@ -83,9 +95,11 @@ const Dashboard = () => {
   const fetchUsers = async () => {
     try {
       const usersArray = await getUsers(); // always returns an array
-      setUsers(usersArray);
-      setOnlineUsers(usersArray.filter((u) => u.isOnline));
-      setOfflineUsers(usersArray.filter((u) => !u.isOnline));
+      // Only count verified accounts for overview stats
+      const verified = usersArray.filter((u) => u.isVerified !== false);
+      setUsers(verified);
+      setOnlineUsers(verified.filter((u) => u.isOnline));
+      setOfflineUsers(verified.filter((u) => !u.isOnline));
     } catch (err) {
       console.error("Failed to fetch users:", err);
       setUsers([]); // fallback
@@ -160,6 +174,274 @@ const Dashboard = () => {
     fetchEmployees();
   }, []);
 
+  // Load settings and refresh attendance when Developer Settings updates occur
+  useEffect(() => {
+    let mounted = true;
+    const loadSettings = async () => {
+      try {
+        const res = await axiosInstance.get("/settings");
+        if (!mounted) return;
+        setAppSettings(res.data);
+      } catch (_) {
+        // Non-fatal if not accessible
+      }
+    };
+
+    loadSettings();
+
+    const onUpdated = () => {
+      loadSettings();
+      setAttendanceRefresh((v) => v + 1);
+    };
+    window.addEventListener("app-settings-updated", onUpdated);
+    return () => {
+      mounted = false;
+      window.removeEventListener("app-settings-updated", onUpdated);
+    };
+  }, []);
+
+  // Fetch all DTR data once to determine latest encoded biometrics cut-off end date
+  useEffect(() => {
+    const fetchLatestCutoff = async () => {
+      try {
+        const res = await axiosInstance.get("/dtrdatas");
+        const records = res.data?.data || [];
+        if (records.length) {
+          // Sort by cut-off end descending; pick newest
+          const latest = [...records].sort(
+            (a, b) => new Date(b?.DTR_Cut_Off?.end) - new Date(a?.DTR_Cut_Off?.end)
+          )[0];
+          if (latest?.DTR_Cut_Off?.end) {
+            setLatestCutoffEndDate(latest.DTR_Cut_Off.end);
+            setLatestCutoffRecordName(latest.DTR_Record_Name);
+          }
+        }
+      } catch (e) {
+        console.error("Failed to fetch DTR records for latest cutoff", e);
+      }
+    };
+    fetchLatestCutoff();
+  }, [attendanceRefresh]);
+
+  // Fetch and aggregate logs for two days (cutoff end date and previous day) building per-employee rows
+  useEffect(() => {
+    const fetchTwoDayAttendance = async () => {
+      if (!employees.length) return;
+      try {
+        const override = appSettings?.dtr?.overrideCutoff;
+        const overrideEnabled =
+          !!override?.enabled && !!override?.startDate && !!override?.endDate;
+
+        const anchorEnd = overrideEnabled ? override.endDate : latestCutoffEndDate;
+        if (!anchorEnd) return;
+
+        // When using a developer override, honour the exact selected end date;
+        // otherwise fall back to the end of the month derived from the cutoff.
+        const rangeEnd = overrideEnabled
+          ? dayjs(anchorEnd).endOf("day")
+          : dayjs(anchorEnd).endOf("month");
+        const buildParamsForDay = (d) => {
+          // NOTE: Do NOT force recordName here.
+          // Some months/days can be split across different DTRData imports; recordName filtering can cause undercounts.
+          return { startDate: d, endDate: d };
+        };
+
+        const fetchLogsForDay = async (d) => {
+          // /dtrlogs/merged is paginated (default limit=20). For counting/tiling we need ALL logs for the day.
+          const limit = 500;
+          let page = 1;
+          let total = Infinity;
+          const all = [];
+
+          while (all.length < total) {
+            const res = await axiosInstance.get('/dtrlogs/merged', {
+              params: { ...buildParamsForDay(d), page, limit, deduplicate: true },
+            });
+            const batch = res.data?.data || [];
+            total = Number(res.data?.total ?? all.length + batch.length);
+            all.push(...batch);
+
+            if (!batch.length) break;
+            page += 1;
+            // safety cap
+            if (page > 25) break;
+          }
+          return all;
+        };
+
+        const isWeekday = (d) => {
+          const dow = dayjs(d).day();
+          return dow !== 0 && dow !== 6;
+        };
+
+        const maxLookbackDays = 14;
+        const found = []; // newest-first
+        const cache = new Map(); // day -> logs
+        for (let i = 0; i <= maxLookbackDays; i++) {
+          const d = rangeEnd.subtract(i, 'day').format('YYYY-MM-DD');
+          // Prefer working days (Mon-Fri) when we need to look back
+          if (i > 0 && !isWeekday(d)) continue;
+          const logs = await fetchLogsForDay(d);
+          cache.set(d, logs);
+          if (logs.length > 0) {
+            found.push(d);
+            if (found.length === 2) break;
+          }
+        }
+
+        // Fallback: if we didn't find 2 working days with records, include weekend days too.
+        if (found.length < 2) {
+          for (let i = 0; i <= maxLookbackDays; i++) {
+            const d = rangeEnd.subtract(i, 'day').format('YYYY-MM-DD');
+            if (found.includes(d)) continue;
+            const logs = cache.has(d) ? cache.get(d) : await fetchLogsForDay(d);
+            cache.set(d, logs);
+            if (logs.length > 0) {
+              found.push(d);
+              if (found.length === 2) break;
+            }
+          }
+        }
+
+        // Last resort: keep the last 2 calendar days even if empty
+        let days;
+        if (found.length >= 2) {
+          const [newest, older] = found; // found is newest-first
+          days = [older, newest].sort();
+        } else {
+          const day2 = rangeEnd.format('YYYY-MM-DD');
+          const day1 = rangeEnd.subtract(1, 'day').format('YYYY-MM-DD');
+          days = [day1, day2];
+        }
+
+        setLastTwoAttendanceDates(days);
+
+        const allRows = [];
+        const normalizeDigits = (v) =>
+          v ? String(v).replace(/\D/g, "").replace(/^0+/, "") : "";
+
+        // Build a lookup from any known employee digits (empId/empNo/alternateEmpIds) -> primary digits.
+        // If a digit candidate is shared by multiple employees, mark it as ambiguous.
+        const digitsToPrimary = new Map();
+        const ambiguous = new Set();
+        employees.forEach((emp) => {
+          const primary = normalizeDigits(emp.empId || emp.empNo);
+          if (!primary) return;
+          const candidates = [emp.empId, emp.empNo, ...(emp.alternateEmpIds || [])]
+            .filter(Boolean)
+            .map(normalizeDigits)
+            .filter(Boolean);
+          candidates.forEach((c) => {
+            if (!c) return;
+            if (ambiguous.has(c)) return;
+            const existing = digitsToPrimary.get(c);
+            if (existing && existing !== primary) {
+              digitsToPrimary.delete(c);
+              ambiguous.add(c);
+              return;
+            }
+            digitsToPrimary.set(c, primary);
+          });
+        });
+
+        const resolvePrimaryDigitsFromLog = (log) => {
+          const logDigits = normalizeDigits(log?.empId || log?.acNo);
+          if (!logDigits) return null;
+
+          // direct match
+          const direct = digitsToPrimary.get(logDigits);
+          if (direct) return direct;
+
+          // suffix match: try longest suffix first (helps prefixed device IDs)
+          const maxSuffix = Math.min(8, logDigits.length);
+          for (let len = maxSuffix; len >= 4; len--) {
+            const suffix = logDigits.slice(-len);
+            const v = digitsToPrimary.get(suffix);
+            if (v) return v;
+          }
+          return null;
+        };
+        const toTimeStr = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+        const latestDay = days[1];
+        for (const d of days) {
+          const logs = cache.has(d) ? cache.get(d) : await fetchLogsForDay(d);
+          if (d === latestDay) setRecentAttendance(logs); // keep latest day raw logs for any other cards
+          // Group raw logs per employee key, then resolve using chronological position
+          const rawPerEmp = {};
+          logs.forEach(log => {
+            const empKey = resolvePrimaryDigitsFromLog(log) || normalizeDigits(log.empId) || normalizeDigits(log.acNo) || null;
+            if (!empKey) return;
+            if (!rawPerEmp[empKey]) rawPerEmp[empKey] = { date: d, logs: [] };
+            rawPerEmp[empKey].logs.push(log);
+          });
+
+          // Resolve each employee's punches using chronological position
+          const perEmp = {};
+          Object.entries(rawPerEmp).forEach(([empKey, { date, logs: empLogs }]) => {
+            const resolved = resolveTimePunches(empLogs, { format: "h:mm A" });
+            perEmp[empKey] = {
+              date,
+              timeIn: resolved.timeIn || null,
+              breakOut: resolved.breakOut || null,
+              breakIn: resolved.breakIn || null,
+              timeOut: resolved.timeOut || null,
+            };
+          });
+
+          // Create a row for each employee in master list (blank if none)
+          employees.forEach(emp => {
+            const rawPrimary = emp.empId || emp.empNo || '';
+            const digitCandidates = [
+              emp.empId,
+              emp.empNo,
+              ...(emp.alternateEmpIds || []),
+              rawPrimary,
+            ]
+              .filter(Boolean)
+              .map(normalizeDigits)
+              .filter(Boolean);
+
+            const primaryDigits = normalizeDigits(emp.empId || emp.empNo) || digitCandidates[0];
+
+            const att =
+              (primaryDigits ? perEmp[primaryDigits] : null) ||
+              digitCandidates.map((c) => perEmp[c]).find(Boolean) ||
+              { date: d, timeIn: null, breakOut: null, breakIn: null, timeOut: null };
+            allRows.push({
+              _id: `${emp._id || rawPrimary}-${d}`,
+              empId: emp.empId,
+              empNo: emp.empNo,
+              name: emp.name,
+              empType: emp.empType,
+              attendance: att,
+            });
+          });
+        }
+
+        // Sort rows by date then name
+        allRows.sort((a,b) => a.attendance.date === b.attendance.date ? (a.name||'').localeCompare(b.name||'') : (a.attendance.date < b.attendance.date ? -1 : 1));
+        setAttendanceRows(allRows);
+
+        // Also update employees' single attendance to latest day for tiles that rely on it
+        const latestDayRows = allRows.filter(r => r.attendance.date === latestDay);
+        const perEmpLatest = latestDayRows.reduce((acc,r)=>{acc[r.empId||r.empNo]=r.attendance; return acc;},{});
+  setEmployees(prev => prev.map(emp => ({...emp, attendance: perEmpLatest[emp.empId] || emp.attendance})));
+      } catch (err) {
+        console.error('Failed two-day attendance aggregation', err);
+      }
+    };
+    fetchTwoDayAttendance();
+  }, [
+    employees.length,
+    latestCutoffEndDate,
+    latestCutoffRecordName,
+    appSettings?.dtr?.overrideCutoff?.enabled,
+    appSettings?.dtr?.overrideCutoff?.startDate,
+    appSettings?.dtr?.overrideCutoff?.endDate,
+    attendanceRefresh,
+  ]);
+
   const handleViewProfile = (emp) => {
     setEmployeeModalVisible(false);
     navigate("/employeeinfo", { state: { empId: emp.empId || emp._id } });
@@ -168,47 +450,28 @@ const Dashboard = () => {
   const { MonthPicker } = DatePicker;
 
   const handleGenerateReports = async (emp) => {
-    // open a modal with MonthPicker to choose the payslip period
-    let selectedPeriod = new Date().toISOString().slice(0, 7);
-    const modal = Modal.confirm({
+    // confirm payslip generation with SweetAlert2
+    const result = await swalConfirm({
       title: "Confirm payslip generation",
-      content: (
-        <div>
-          <div style={{ marginBottom: 8 }}>
-            Generate payslip/report for <strong>{emp.name || emp.empId}</strong>
-          </div>
-          <MonthPicker
-            defaultValue={null}
-            onChange={(date, dateString) => {
-              if (dateString) selectedPeriod = dateString.slice(0, 7);
-            }}
-            placeholder="Select period (month)"
-            style={{ width: "100%" }}
-          />
-        </div>
-      ),
-      okText: "Generate",
+      text: `Generate payslip/report for ${emp.name || emp.empId}?`,
+      icon: "question",
+      confirmText: "Generate",
       cancelText: "Cancel",
-      onOk: async () => {
-        try {
-          setTileLoading((s) => ({ ...s, payslip: true }));
-          const period = selectedPeriod || new Date().toISOString().slice(0, 7);
-          // Redirect to the Payslip Reports page which contains the full payslip
-          // generation UI and rules. Pass empId and period via query string so
-          // the reports page can auto-open the generate modal.
-          navigate(`/dtr/reports?payslip=1&empId=${encodeURIComponent(
-            emp.empId || emp._id
-          )}&period=${encodeURIComponent(period)}`);
-          setEmployeeModalVisible(false);
-        } catch (err) {
-          console.error("Failed to navigate to payslip reports", err);
-          message.error("Failed to open payslip generator");
-        } finally {
-          setTileLoading((s) => ({ ...s, payslip: false }));
-        }
-      },
     });
-    return modal;
+    if (!result.isConfirmed) return;
+    try {
+      setTileLoading((s) => ({ ...s, payslip: true }));
+      const period = new Date().toISOString().slice(0, 7);
+      navigate(`/dtr/reports?payslip=1&empId=${encodeURIComponent(
+        emp.empId || emp._id
+      )}&period=${encodeURIComponent(period)}`);
+      setEmployeeModalVisible(false);
+    } catch (err) {
+      console.error("Failed to navigate to payslip reports", err);
+      swalError("Failed to open payslip generator");
+    } finally {
+      setTileLoading((s) => ({ ...s, payslip: false }));
+    }
   };
 
   const handleOpenDTR = async (emp) => {
@@ -221,7 +484,7 @@ const Dashboard = () => {
       setSelectedDtrRecord(null);
     } catch (err) {
       console.error("Failed to fetch DTR records", err);
-      message.error("Failed to load available biometrics records");
+      swalError("Failed to load available biometrics records");
       setDtrRecordList([]);
     }
   };
@@ -229,7 +492,7 @@ const Dashboard = () => {
   const handleConfirmDtrGeneration = async () => {
     if (!selectedEmployee) return;
     if (!selectedDtrRecord) {
-      message.warning("Please choose a biometrics record (DTR data)");
+      swalWarning("Please choose a biometrics record (DTR data)");
       return;
     }
     try {
@@ -243,11 +506,27 @@ const Dashboard = () => {
       // Prefer to request logs by the DTR record cut-off range to avoid mismatches
       const startDate = selectedDtrRecord?.DTR_Cut_Off?.start;
       const endDate = selectedDtrRecord?.DTR_Cut_Off?.end;
-      const baseParams = { recordName: selectedDtrRecord.DTR_Record_Name, startDate, endDate };
+      const baseParams = { recordName: selectedDtrRecord.DTR_Record_Name, startDate, endDate, deduplicate: true, limit: 500 };
+
+      // Fetch all deduplicated logs for the employee across pages
+      const fetchAllDedupLogs = async (extraParams) => {
+        let allLogs = [];
+        let pg = 1;
+        let totalCount = Infinity;
+        while (allLogs.length < totalCount) {
+          const res = await axiosInstance.get(`/dtrlogs/merged`, { params: { ...baseParams, ...extraParams, page: pg } });
+          const batch = res.data?.data || [];
+          totalCount = Number(res.data?.total ?? allLogs.length + batch.length);
+          allLogs.push(...batch);
+          if (!batch.length) break;
+          pg += 1;
+          if (pg > 200) break; // safety cap
+        }
+        return allLogs;
+      };
 
       // First try by employee name (more tolerant for AC-No formatting differences)
-      let mergedRes = await axiosInstance.get(`/dtrlogs/merged`, { params: { ...baseParams, names: selectedEmployee.name } });
-      let dtrLogs = mergedRes.data.data || [];
+      let dtrLogs = await fetchAllDedupLogs({ names: selectedEmployee.name });
 
       // Fallback: try several AC-No variants (original empId, normalized digits, last 4 digits)
       if (!dtrLogs.length) {
@@ -255,33 +534,33 @@ const Dashboard = () => {
         const normalized = rawEmpId.replace(/\D/g, '');
         const last4 = normalized.slice(-4);
         const acCandidates = [rawEmpId, normalized, last4].filter(Boolean).join(',');
-        mergedRes = await axiosInstance.get(`/dtrlogs/merged`, { params: { ...baseParams, acNo: acCandidates } });
-        dtrLogs = mergedRes.data.data || [];
+        dtrLogs = await fetchAllDedupLogs({ acNo: acCandidates });
       }
 
       if (!dtrLogs.length) {
-        message.warn('No biometric time records found for this employee in the chosen DTR record. Tried name and AC-No variants.');
+        swalWarning('No biometric time records found for this employee in the chosen DTR record. Tried name and AC-No variants.');
         setTileLoading((s) => ({ ...s, dtr: false }));
         return;
       }
 
-      const STATE_LABELS = {
-        "C/In": "Time In",
-        Out: "Break Out",
-        "Out Back": "Break In",
-        "C/Out": "Time Out",
-      };
-
-      const logsByDay = dtrLogs.reduce((acc, log) => {
+      // Group raw logs by date, then resolve using chronological position
+      const rawByDate = {};
+      dtrLogs.forEach((log) => {
         const dateKey = new Date(log.time).toISOString().slice(0, 10);
-        if (!acc[dateKey]) acc[dateKey] = {};
-        const label = STATE_LABELS[log.state] || log.state;
-        acc[dateKey][label] = new Date(log.time).toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-        return acc;
-      }, {});
+        if (!rawByDate[dateKey]) rawByDate[dateKey] = [];
+        rawByDate[dateKey].push(log);
+      });
+
+      const logsByDay = {};
+      Object.entries(rawByDate).forEach(([dateKey, dayLogs]) => {
+        const resolved = resolveTimePunches(dayLogs, { format: "hh:mm A" });
+        logsByDay[dateKey] = {
+          "Time In": resolved.timeIn || "",
+          "Break Out": resolved.breakOut || "",
+          "Break In": resolved.breakIn || "",
+          "Time Out": resolved.timeOut || "",
+        };
+      });
 
       const dtrLogsForPdf = { [selectedEmployee.empId]: logsByDay };
 
@@ -305,12 +584,12 @@ const Dashboard = () => {
         details: { employeeId: selectedEmployee._id || selectedEmployee.empId, recordId: selectedDtrRecord._id },
       });
 
-      message.success("DTR generated");
+      swalSuccess("DTR generated");
       setDtrModalVisible(false);
       setEmployeeModalVisible(false);
     } catch (err) {
       console.error("DTR generation error", err);
-      message.error("Failed to generate DTR");
+      swalError("Failed to generate DTR");
     } finally {
       setTileLoading((s) => ({ ...s, dtr: false }));
     }
@@ -384,9 +663,10 @@ const Dashboard = () => {
           employeeTypeCounts={employeeTypeCounts}
           lastAttendanceDate={lastAttendanceDate}
           presentCount={presentCount}
+          lastTwoAttendanceDates={lastTwoAttendanceDates}
         />
 
-        <Row gutter={[16, 16]} style={{ marginTop: 20 }}>
+        <Row gutter={[16, 16]} style={{ marginTop: 14 }}>
           <Col xs={24} md={18}>
             {loadingEmployees ? (
               <Skeleton active paragraph={{ rows: 6 }} />
@@ -414,7 +694,7 @@ const Dashboard = () => {
           </Col>
         </Row>
 
-        <Row gutter={[16, 16]} style={{ marginTop: 20 }}>
+        <Row gutter={[16, 16]} style={{ marginTop: 14 }}>
           {/** Recent Attendance Table */}
           <Col xs={24} md={24}>
             <RecentAttendanceTable
@@ -423,11 +703,12 @@ const Dashboard = () => {
               error={error}
               setPresentCount={setPresentCount}
               setLastAttendanceDate={setLastAttendanceDate}
+              attendanceRows={attendanceRows}
             />
           </Col>
         </Row>
 
-        <Row gutter={[16, 16]} style={{ marginTop: 20 }}>
+        <Row gutter={[16, 16]} style={{ marginTop: 14 }}>
           {/** Employees per Section Card */}
           <Col xs={24} md={24}>
             <EmployeesPerSectionTable
@@ -515,7 +796,7 @@ const Dashboard = () => {
                 className="emp-tile emp-tile--amber"
                 onClick={() => {
                   if (demoDisabled) {
-                    message.warning("Generate Reports is disabled in demo mode.");
+                    swalWarning("Generate Reports is disabled in demo mode.");
                     return;
                   }
                   handleGenerateReports(selectedEmployee);
@@ -524,7 +805,7 @@ const Dashboard = () => {
                   if (e.key === "Enter" || e.key === " ") {
                     if (demoDisabled) {
                       e.preventDefault();
-                      message.warning("Generate Reports is disabled in demo mode.");
+                      swalWarning("Generate Reports is disabled in demo mode.");
                       return;
                     }
                     handleGenerateReports(selectedEmployee);
@@ -553,7 +834,7 @@ const Dashboard = () => {
                 className="emp-tile emp-tile--green"
                 onClick={() => {
                   if (demoDisabled) {
-                    message.warning("Open DTR is disabled in demo mode.");
+                    swalWarning("Open DTR is disabled in demo mode.");
                     return;
                   }
                   handleOpenDTR(selectedEmployee);
@@ -562,7 +843,7 @@ const Dashboard = () => {
                   if (e.key === "Enter" || e.key === " ") {
                     if (demoDisabled) {
                       e.preventDefault();
-                      message.warning("Open DTR is disabled in demo mode.");
+                      swalWarning("Open DTR is disabled in demo mode.");
                       return;
                     }
                     handleOpenDTR(selectedEmployee);

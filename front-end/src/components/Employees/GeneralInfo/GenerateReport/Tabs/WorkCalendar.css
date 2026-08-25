@@ -49,3 +49,12 @@
   border-color: var(--ant-primary-color, #1677ff);
   color: #fff;
 }
+
+/* Weekend cells: theme-aware subtle tint for Saturday/Sunday (not overriding 'today') */
+.work-calendar .fc .fc-daygrid-day.fc-day-sat:not(.fc-day-today) .fc-daygrid-day-frame,
+.work-calendar .fc .fc-daygrid-day.fc-day-sun:not(.fc-day-today) .fc-daygrid-day-frame {
+  background: var(
+    --ant-color-warning-bg,
+    color-mix(in srgb, var(--ant-color-warning, #faad14) 12%, transparent)
+  );
+}

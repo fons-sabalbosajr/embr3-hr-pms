@@ -1,30 +1,71 @@
 // client/src/App.jsx
-import { Routes, Route, Navigate } from "react-router-dom";
+import React, { Suspense, lazy, useEffect } from "react";
+import { Spin } from "antd";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import useAuth from "./hooks/useAuth";
+import NProgress from "nprogress";
 
-import AuthPage from "./pages/AuthPage/AuthPage";
-import ResetPassword from "./pages/ResetPassword/ResetPassword";
-import HomePage from "./pages/HomePage/HomePage";
-import EmailVerification from "./pages/EmailVerification";
-
-import PayslipRequest from "./pages/RequestPayslipClient/PayslipRequest";
-import RequestDTRClient from "./pages/RequestDTRClient/RequestDTRClient";
-import PublicRequests from "./pages/PublicRequests/PublicRequests";
-
-import Unauthorized from "./pages/Unauthorized/Unauthorized";
+// Route-level code splitting
+const LandingPage = lazy(() => import("./pages/Landing/LandingPage"));
+const AuthPage = lazy(() => import("./pages/AuthPage/AuthPage"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword/ResetPassword"));
+const ConfirmPasswordChange = lazy(() => import("./pages/ConfirmPasswordChange/ConfirmPasswordChange"));
+const HomePage = lazy(() => import("./pages/HomePage/HomePage"));
+const EmailVerification = lazy(() => import("./pages/EmailVerification"));
+const PayslipRequest = lazy(() => import("./pages/RequestPayslipClient/PayslipRequest"));
+const RequestDTRClient = lazy(() => import("./pages/RequestDTRClient/RequestDTRClient"));
+const PublicRequests = lazy(() => import("./pages/PublicRequests/PublicRequests"));
+const Unauthorized = lazy(() => import("./pages/Unauthorized/Unauthorized"));
 
 const AppRoutes = () => {
   const { isAuthenticated } = useAuth();
+  const location = useLocation();
+
+  // ── NProgress on route change ────────────────────────────────────────────
+  useEffect(() => {
+    NProgress.start();
+    // Tiny delay so NProgress has time to animate before done()
+    const t = setTimeout(() => NProgress.done(), 150);
+    return () => {
+      clearTimeout(t);
+      NProgress.done();
+    };
+  }, [location.pathname]);
 
   return (
-    <Routes>
+    <Suspense
+      fallback={
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            height: "100vh",
+          }}
+        >
+          <Spin size="large" tip="Loading…">
+            {/* Spin requires a child when using tip */}
+            <div style={{ padding: 50 }} />
+          </Spin>
+        </div>
+      }
+    >
+      <Routes>
+      {/* 🏠 Public landing at root — shows for unauthenticated; authenticated users see the app */}
+      <Route
+        path="/"
+        element={isAuthenticated ? <HomePage /> : <LandingPage />}
+      />
+
       {/* 🔑 Auth routes */}
       <Route
-        path="/auth"
+        path="/admin"
         element={isAuthenticated ? <Navigate to="/" replace /> : <AuthPage />}
       />
       <Route path="/verify/:token" element={<EmailVerification />} />
       <Route path="/reset-password/:token" element={<ResetPassword />} />
+  <Route path="/confirm-password-change/:token" element={<ConfirmPasswordChange />} />
       <Route path="/unauthorized" element={<Unauthorized />} />
 
       {/* 🌐 Public Requests (no login required) */}
@@ -38,13 +79,18 @@ const AppRoutes = () => {
       <Route
         path="/*"
         element={
-          isAuthenticated ? <HomePage /> : <Navigate to="/auth" replace />
+          isAuthenticated ? <HomePage /> : <Navigate to="/admin" replace />
         }
       />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 };
 
-const App = () => <AppRoutes />;
+const App = () => (
+  <ErrorBoundary>
+    <AppRoutes />
+  </ErrorBoundary>
+);
 
 export default App;

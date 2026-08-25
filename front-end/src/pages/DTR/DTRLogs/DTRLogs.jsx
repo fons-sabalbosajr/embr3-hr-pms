@@ -5,7 +5,6 @@ import {
   Tag,
   Tooltip,
   Spin,
-  message,
   Space,
   Input,
   Button,
@@ -15,22 +14,48 @@ import {
   Row,
   Col,
   Pagination,
+  Grid,
 } from "antd";
+import { swalError, swalInfo } from "../../../utils/swalHelper";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
 import isBetween from "dayjs/plugin/isBetween";
+import customParseFormat from "dayjs/plugin/customParseFormat";
 import NProgress from "nprogress";
 import "nprogress/nprogress.css";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 dayjs.extend(isBetween);
+dayjs.extend(customParseFormat);
 
 const { Title } = Typography;
 const { RangePicker } = DatePicker;
+const { useBreakpoint } = Grid;
 
-const userTimeZone = dayjs.tz.guess();
+const LOCAL_TZ = "Asia/Manila";
+
+const parseInLocalTz = (value) => {
+  if (!value) return dayjs(NaN); // invalid dayjs instance (dayjs.invalid() is not a valid API)
+  if (dayjs.isDayjs && dayjs.isDayjs(value)) return value.tz(LOCAL_TZ);
+  if (value instanceof Date || typeof value === "number") return dayjs(value).tz(LOCAL_TZ);
+  const s = String(value);
+  const hasZone = /([zZ]|[+-]\d{2}:\d{2})$/.test(s);
+  return hasZone ? dayjs(s).tz(LOCAL_TZ) : dayjs.tz(s, LOCAL_TZ);
+};
+
+const toDayBoundsInTz = (start, end) => {
+  if (!start || !end) return [null, null];
+  const s = dayjs.isDayjs(start)
+    ? dayjs.tz(start.format("YYYY-MM-DD"), LOCAL_TZ).startOf("day")
+    : parseInLocalTz(start).startOf("day");
+  const e = dayjs.isDayjs(end)
+    ? dayjs.tz(end.format("YYYY-MM-DD"), LOCAL_TZ).endOf("day")
+    : parseInLocalTz(end).endOf("day");
+  if (!s.isValid() || !e.isValid()) return [null, null];
+  return [s, e];
+};
 
 const stringToColor = (str) => {
   let hash = 0;
@@ -44,8 +69,13 @@ const stringToColor = (str) => {
 const groupDTRLogs = (logs) => {
   const map = new Map();
 
+  const timeValue = (value) => {
+    const dt = parseInLocalTz(value);
+    return dt.isValid() ? dt.valueOf() : 0;
+  };
+
   logs.forEach((log) => {
-    const timeKey = dayjs(log.time).tz(userTimeZone).toISOString();
+    const timeKey = parseInLocalTz(log.time).toISOString();
     const key = `${timeKey}-${log.state}`;
 
     if (!map.has(key)) {
@@ -80,14 +110,20 @@ const groupDTRLogs = (logs) => {
     }
   });
 
-  const groupedArr = Array.from(map.values()).sort(
-    (a, b) => dayjs(b.time).valueOf() - dayjs(a.time).valueOf()
-  );
+  // Sort ascending so ranges start at the first available working day/time
+  const groupedArr = Array.from(map.values()).sort((a, b) => {
+    const diff = timeValue(a.time) - timeValue(b.time);
+    if (diff !== 0) return diff;
+    return String(a.state || "").localeCompare(String(b.state || ""));
+  });
 
   return groupedArr.map((item, idx) => ({ ...item, no: idx + 1 }));
 };
 
 const DTRLogs = () => {
+  const screens = useBreakpoint();
+  const isMobile = !screens.md;   // < 768px
+  const isTablet = screens.md && !screens.lg; // 768–991px
   const [loading, setLoading] = useState(false);
   const [dtrData, setDtrData] = useState([]);
   const [employeeFilter, setEmployeeFilter] = useState("");
@@ -98,50 +134,149 @@ const DTRLogs = () => {
   const [dateFilter, setDateFilter] = useState(null);
   const [recordNameFilter, setRecordNameFilter] = useState(null);
   const [recordNameOptions, setRecordNameOptions] = useState([]);
+  const [dtrRecords, setDtrRecords] = useState([]);
 
   const [acNoFilter, setAcNoFilter] = useState("");
 
   useEffect(() => {
-    const fetchDTRData = async () => {
+    const fetchRecords = async () => {
+      try {
+        const recordsRes = await axiosInstance.get("/dtrdatas");
+        if (recordsRes.data.success) {
+          const records = recordsRes.data.data || [];
+          setDtrRecords(records);
+
+          // Build options: containers show child periods as grouped sub-options
+          const opts = [];
+          const sorted = [...records].sort((a, b) => {
+            const aS = a.DTR_Cut_Off?.start ? new Date(a.DTR_Cut_Off.start).getTime() : 0;
+            const bS = b.DTR_Cut_Off?.start ? new Date(b.DTR_Cut_Off.start).getTime() : 0;
+            return bS - aS;
+          });
+          sorted.forEach((rec) => {
+            const isContainer = rec.isContainer || rec.childPeriods?.length;
+            // Containers: hidden unless explicitly set to visible
+            if (isContainer && rec.hiddenFromDropdown !== false) return;
+            // Non-containers: visible unless explicitly set to hidden
+            if (!isContainer && rec.hiddenFromDropdown === true) return;
+            opts.push({ label: rec.DTR_Record_Name, value: rec.DTR_Record_Name });
+          });
+          setRecordNameOptions(opts);
+        } else {
+          swalError("Failed to load DTR Record Names");
+        }
+      } catch (error) {
+        console.error("Failed to load DTR Record Names:", error);
+        swalError("Error loading record names");
+      }
+    };
+    fetchRecords();
+  }, []);
+
+  // Fetch logs whenever a record is selected
+  useEffect(() => {
+    const fetchLogs = async () => {
+      if (!recordNameFilter) {
+        setDtrData([]);
+        setCutOffDateRange([null, null]);
+        return;
+      }
       try {
         setLoading(true);
 
-        const [logsRes, recordsRes] = await Promise.all([
-          axiosInstance.get("/dtrlogs/merged", {
-            params: {
-              recordName: recordNameFilter || undefined,
-              acNo: acNoFilter || undefined,
-            },
-          }),
-          axiosInstance.get("/dtrdatas"),
-        ]);
+        // Resolve value: may be "containerName||start||end||childName"
+        let effectiveRecordName = recordNameFilter;
+        let recStart = null;
+        let recEnd = null;
 
-        if (logsRes.data.success) {
-          setDtrData(logsRes.data.data);
+        if (recordNameFilter.includes("||")) {
+          const [containerName, childStart, childEnd] = recordNameFilter.split("||");
+          effectiveRecordName = containerName;
+          recStart = parseInLocalTz(childStart);
+          recEnd = parseInLocalTz(childEnd);
         } else {
-          message.error("Failed to load DTR logs");
+          const rec = dtrRecords.find((r) => r.DTR_Record_Name === recordNameFilter);
+          recStart = rec?.DTR_Cut_Off?.start ? parseInLocalTz(rec.DTR_Cut_Off.start) : null;
+          recEnd = rec?.DTR_Cut_Off?.end ? parseInLocalTz(rec.DTR_Cut_Off.end) : null;
         }
 
-        if (recordsRes.data.success) {
-          setRecordNameOptions(
-            recordsRes.data.data.map((r) => ({
-              label: r.DTR_Record_Name,
-              value: r.DTR_Record_Name,
-            }))
-          );
+        const startDate = recStart?.isValid() ? recStart.format("YYYY-MM-DD") : undefined;
+        const endDate = recEnd?.isValid() ? recEnd.format("YYYY-MM-DD") : undefined;
+
+        // Auto-fill Cut Off Date Range for accurate filtering context
+        if (recStart?.isValid() && recEnd?.isValid()) {
+          setCutOffDateRange([recStart.startOf("day"), recEnd.endOf("day")]);
+        }
+
+        // Fetch biometric logs
+        const { data } = await axiosInstance.get("/dtrlogs/merged", {
+          params: {
+            recordName: effectiveRecordName,
+            startDate,
+            endDate,
+            page: 1,
+            limit: 500,
+          },
+        });
+
+        let logsArr = data.success ? (data.data || []) : [];
+
+        // Fetch WFH records and add as synthetic log entries
+        try {
+          if (startDate && endDate) {
+            const wfhRes = await axiosInstance.get("/work-from-home/public", {
+              params: { start: startDate, end: endDate },
+            });
+            const wfhRecords = wfhRes.data?.data || [];
+            wfhRecords.forEach((w) => {
+              const wfhStart = dayjs(w.date).startOf("day");
+              const wfhEnd = w.endDate ? dayjs(w.endDate).startOf("day") : wfhStart;
+              let d = wfhStart;
+              while (d.isBefore(wfhEnd.add(1, "day"))) {
+                const slots = [
+                  { time: w.timeIn, state: "WFH-In" },
+                  { time: w.breakOut, state: "WFH-BreakOut" },
+                  { time: w.breakIn, state: "WFH-BreakIn" },
+                  { time: w.timeOut, state: "WFH-Out" },
+                ];
+                slots.forEach(({ time: t, state }) => {
+                  if (!t) return;
+                  // Parse time string like "08:00 AM" into a full datetime
+                  const parsed = dayjs(`${d.format("YYYY-MM-DD")} ${t}`, "YYYY-MM-DD hh:mm A");
+                  if (!parsed.isValid()) return;
+                  logsArr.push({
+                    acNo: w.empId || "",
+                    employeeName: w.employeeName || "Unknown",
+                    time: parsed.toISOString(),
+                    state,
+                    newState: "",
+                    isWFH: true,
+                  });
+                });
+                d = d.add(1, "day");
+              }
+            });
+          }
+        } catch (_) {
+          /* WFH merge is optional */
+        }
+
+        if (data.success) {
+          setDtrData(logsArr);
         } else {
-          message.error("Failed to load DTR Record Names");
+          setDtrData([]);
+          swalError("Failed to load DTR logs");
         }
       } catch (error) {
-        console.error("Failed to fetch DTR logs or record names:", error);
-        message.error("Error loading data");
+        console.error("Failed to fetch DTR logs:", error);
+        swalError("Error loading logs");
+        setDtrData([]);
       } finally {
         setLoading(false);
       }
     };
-
-    fetchDTRData();
-  }, []);
+    fetchLogs();
+  }, [recordNameFilter, dtrRecords]);
 
   const uniqueStates = useMemo(() => {
     const statesSet = new Set(dtrData.map((item) => item.state));
@@ -155,12 +290,12 @@ const DTRLogs = () => {
     // Existing filters...
     if (cutOffDateRange && cutOffDateRange[0] && cutOffDateRange[1]) {
       const [start, end] = cutOffDateRange;
-      const startDate = start.startOf("day");
-      const endDate = end.endOf("day");
+      const [startDate, endDate] = toDayBoundsInTz(start, end);
+      if (!startDate || !endDate) return [];
 
       filtered = filtered.filter((log) => {
         if (!log.time) return false;
-        const logDate = dayjs(log.time).tz(userTimeZone);
+        const logDate = dayjs(log.time).tz(LOCAL_TZ);
         if (!logDate.isValid()) return false;
         return logDate.isBetween(startDate, endDate, null, "[]");
       });
@@ -173,21 +308,49 @@ const DTRLogs = () => {
     if (dateFilter) {
       filtered = filtered.filter((log) => {
         if (!log.time) return false;
-        const logDate = dayjs(log.time).tz(userTimeZone);
+        const logDate = dayjs(log.time).tz(LOCAL_TZ);
         if (!logDate.isValid()) return false;
-        return (
-          logDate.year() === dateFilter.year() &&
-          logDate.month() === dateFilter.month() &&
-          logDate.date() === dateFilter.date()
-        );
+        const target = dayjs.tz(dateFilter.format("YYYY-MM-DD"), LOCAL_TZ);
+        return logDate.isSame(target, "day");
       });
     }
 
-    // New: Filter by DTR_Record_Name
+    // Filter by record name / child period date range
     if (recordNameFilter) {
-      filtered = filtered.filter(
-        (log) => log.DTR_Record_Name === recordNameFilter
-      );
+      let effectiveName = recordNameFilter;
+      let recStart = null;
+      let recEnd = null;
+
+      if (recordNameFilter.includes("||")) {
+        const [containerName, childStart, childEnd] = recordNameFilter.split("||");
+        effectiveName = containerName;
+        recStart = parseInLocalTz(childStart).startOf("day");
+        recEnd = parseInLocalTz(childEnd).endOf("day");
+      } else {
+        const rec = dtrRecords.find((r) => r.DTR_Record_Name === recordNameFilter);
+        recStart = rec?.DTR_Cut_Off?.start ? parseInLocalTz(rec.DTR_Cut_Off.start).startOf("day") : null;
+        recEnd = rec?.DTR_Cut_Off?.end ? parseInLocalTz(rec.DTR_Cut_Off.end).endOf("day") : null;
+      }
+
+      filtered = filtered.filter((log) => {
+        if (log.DTR_Record_Name === effectiveName) {
+          // If child period, also check date falls within child range
+          if (recStart && recEnd && log.time) {
+            const dt = dayjs(log.time).tz(LOCAL_TZ);
+            if (dt.isValid()) return dt.isBetween(recStart, recEnd, null, "[]");
+          }
+          return true;
+        }
+        // WFH entries won't have DTR_Record_Name, filter by date range
+        if (log.isWFH && recStart && recEnd && log.time) {
+          const dt = dayjs(log.time).tz(LOCAL_TZ);
+          if (dt.isValid()) return dt.isBetween(recStart, recEnd, null, "[]");
+        }
+        if (!recStart || !recEnd || !log.time) return false;
+        const dt = dayjs(log.time).tz(LOCAL_TZ);
+        if (!dt.isValid()) return false;
+        return dt.isBetween(recStart, recEnd, null, "[]");
+      });
     }
 
     // New: Filter by Biometrics Code
@@ -206,6 +369,7 @@ const DTRLogs = () => {
     dateFilter,
     recordNameFilter,
     acNoFilter,
+    dtrRecords,
   ]);
 
   const groupedData = useMemo(
@@ -262,17 +426,24 @@ const DTRLogs = () => {
       title: "No.",
       dataIndex: "no",
       key: "no",
-      width: 60,
+      width: 50,
       align: "center",
       onCell: () => ({ style: SMALL_FONT_STYLE }),
     },
     {
-      title: "Date and Time",
+      title: isMobile ? "Date/Time" : "Date and Time",
       dataIndex: "time",
       key: "time",
       align: "center",
-      width: 180,
+      width: isMobile ? 130 : 180,
       onCell: () => ({ style: SMALL_FONT_STYLE }),
+      defaultSortOrder: "ascend",
+      sorter: (a, b) => {
+        const av = parseInLocalTz(a?.time);
+        const bv = parseInLocalTz(b?.time);
+        return (av.isValid() ? av.valueOf() : 0) - (bv.isValid() ? bv.valueOf() : 0);
+      },
+      sortDirections: ["ascend", "descend"],
       filterDropdown: ({
         setSelectedKeys,
         selectedKeys,
@@ -327,25 +498,29 @@ const DTRLogs = () => {
       // Removed onFilter to prevent AntD internal filtering
       render: (text) => {
         if (!text) return "-";
-        const date = dayjs(text).tz(userTimeZone);
+        const date = parseInLocalTz(text);
         if (!date.isValid()) return text;
         return date.format("MM/DD/YYYY hh:mm A");
       },
     },
+    ...(!isMobile
+      ? [
+          {
+            title: "State",
+            dataIndex: "state",
+            key: "state",
+            align: "center",
+            width: 120,
+            onCell: () => ({ style: SMALL_FONT_STYLE }),
+          },
+        ]
+      : []),
     {
-      title: "State",
-      dataIndex: "state",
-      key: "state",
-      align: "center",
-      width: 120,
-      onCell: () => ({ style: SMALL_FONT_STYLE }),
-    },
-    {
-      title: "Biometrics Code",
+      title: isMobile ? "Bio Code" : "Biometrics Code",
       dataIndex: "acNos",
       key: "acNos",
       align: "center",
-      width: 200,
+      width: isMobile ? 120 : 200,
       filterDropdown: ({
         setSelectedKeys,
         selectedKeys,
@@ -444,7 +619,7 @@ const DTRLogs = () => {
       title: "Employee",
       dataIndex: "employees",
       key: "employees",
-      width: 400,
+      width: isMobile ? 200 : 400,
 
       filterDropdown: ({
         setSelectedKeys,
@@ -528,18 +703,22 @@ const DTRLogs = () => {
         </Space>
       ),
     },
-    {
-      title: "Remarks",
-      dataIndex: "remarks",
-      key: "remarks",
-      align: "center",
-      render: (text) => text || "-",
-      onCell: () => ({ style: SMALL_FONT_STYLE }),
-    },
+    ...(!isMobile
+      ? [
+          {
+            title: "Remarks",
+            dataIndex: "remarks",
+            key: "remarks",
+            align: "center",
+            render: (text) => text || "-",
+            onCell: () => ({ style: SMALL_FONT_STYLE }),
+          },
+        ]
+      : []),
   ];
 
   const handleGenerateDTR = () => {
-    message.info("Generate DTR functionality not implemented.");
+    swalInfo("Generate DTR functionality not implemented.");
   };
 
   return (
@@ -555,13 +734,13 @@ const DTRLogs = () => {
         align="middle"
         style={{
           marginBottom: 16,
-          flexWrap: "nowrap", // prevents wrapping
+          flexWrap: "wrap",
         }}
       >
         {/* Filters Group */}
         <Col
           flex="auto"
-          style={{ display: "flex", gap: "16px", flexWrap: "wrap" }}
+          style={{ display: "flex", gap: isMobile ? "8px" : "16px", flexWrap: "wrap" }}
         >
           {/* Filter by Record Name */}
           <Space direction="vertical" style={{ fontSize: "12px" }}>
@@ -571,17 +750,39 @@ const DTRLogs = () => {
             <Select
               size="small"
               value={recordNameFilter}
-              onChange={(value) => setRecordNameFilter(value)}
+              onChange={(value) => {
+                setRecordNameFilter(value);
+                if (!value) {
+                  setCutOffDateRange([null, null]);
+                  return;
+                }
+                // Resolve child period or plain record
+                let rs = null;
+                let re = null;
+                if (value.includes("||")) {
+                  const [, childStart, childEnd] = value.split("||");
+                  rs = parseInLocalTz(childStart);
+                  re = parseInLocalTz(childEnd);
+                } else {
+                  const rec = (dtrRecords || []).find(
+                    (r) => r.DTR_Record_Name === value
+                  );
+                  rs = rec?.DTR_Cut_Off?.start
+                    ? parseInLocalTz(rec.DTR_Cut_Off.start)
+                    : null;
+                  re = rec?.DTR_Cut_Off?.end
+                    ? parseInLocalTz(rec.DTR_Cut_Off.end)
+                    : null;
+                }
+                if (rs?.isValid() && re?.isValid()) {
+                  setCutOffDateRange([rs.startOf("day"), re.endOf("day")]);
+                }
+              }}
               placeholder="Select DTR Record Name"
               allowClear
-              style={{ minWidth: "180px" }}
-            >
-              {(recordNameOptions || []).map((option) => (
-                <Select.Option key={option.value} value={option.value}>
-                  {option.label}
-                </Select.Option>
-              ))}
-            </Select>
+              style={{ minWidth: isMobile ? "100%" : "180px" }}
+              options={recordNameOptions}
+            />
           </Space>
 
           {/* Filter by State */}
@@ -599,12 +800,12 @@ const DTRLogs = () => {
                 label: state,
                 value: state,
               }))}
-              style={{ minWidth: "150px" }}
+              style={{ minWidth: isMobile ? "100%" : "150px" }}
             />
           </Space>
 
           {/* Cut Off Date Range */}
-          <Space direction="vertical" style={{ fontSize: "12px" }}>
+          <Space direction="vertical" style={{ fontSize: "12px", width: isMobile ? '100%' : 'auto' }}>
             <label style={{ fontSize: "12px" }}>
               <b>Cut Off Date Range</b>
             </label>
@@ -640,6 +841,7 @@ const DTRLogs = () => {
         </Col>
       </Row>
 
+      <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
       <Table
         columns={columns}
         size="small"
@@ -647,22 +849,17 @@ const DTRLogs = () => {
           spinning: loading,
           tip: "Loading DTR data...",
         }}
-        dataSource={
-          recordNameFilter
-            ? filteredData.slice(
-                (currentPage - 1) * pageSize,
-                currentPage * pageSize
-              ) || []
-            : []
-        }
-        pagination={false} // <-- disable Table's built-in pagination
+        dataSource={recordNameFilter ? pagedData : []}
+        pagination={false}
         rowKey={(record) => record.no}
+        scroll={{ x: isMobile ? 600 : isTablet ? 800 : 1000 }}
         locale={{
           emptyText: !recordNameFilter
             ? "Please select a DTR Record Name from the dropdown above."
             : "No DTR logs found for the selected record.",
         }}
       />
+      </div>
     </>
   );
 };

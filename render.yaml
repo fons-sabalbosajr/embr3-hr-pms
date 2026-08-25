@@ -1,0 +1,102 @@
+services:
+  - type: web
+    name: embr3-hr-pms-uat-api
+    env: node
+    rootDir: server
+    branch: UAT
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/dev/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: NODE_ENV
+        value: production
+      # Required runtime secrets (set values in Render dashboard, left empty in repo)
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: CLIENT_ORIGIN
+        # e.g. https://embr3-hr-pms-uat.onrender.com or static site's URL
+        # Multiple origins supported (comma-separated)
+        sync: false
+      # Optional: base path if the client is served under a subpath (e.g., /hrpms)
+      - key: CLIENT_BASE_PATH
+        sync: false
+      # Google Service Account credentials (pick ONE of the following two)
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON_BASE64
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON
+        sync: false
+      # Fallback: key file path (not recommended on Render)
+      - key: GOOGLE_SERVICE_ACCOUNT_KEY
+        sync: false
+      # Optional: domain-wide delegation (impersonate workspace admin)
+      - key: GOOGLE_IMPERSONATE_EMAIL
+        sync: false
+      - key: GOOGLE_DRIVE_FOLDER_ID
+        sync: false
+      # Storage provider: local or drive
+      - key: STORAGE_PROVIDER
+        value: drive
+      # Optional when using local storage (requires paid plan disk). Not used on Free plan.
+      - key: AVATAR_UPLOAD_DIR
+        sync: false
+      # Public base URL (used only for local storage avatar URLs)
+      - key: SERVER_PUBLIC_URL
+        # e.g. https://embr3-hr-pms.onrender.com
+        sync: false
+      # Google Drive credentials & destination (Free plan friendly)
+      - key: GOOGLE_SERVICE_ACCOUNT_KEY
+        # e.g. server/config/hr-service-account.json (path inside repo) or leave empty if using JSON/BASE64 envs
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON_BASE64
+        sync: false
+      - key: GOOGLE_DRIVE_FOLDER_ID_IMAGE
+        # Target folder (prefer a Shared Drive folder ID shared with the service account)
+        sync: false
+      # Email configuration (choose SMTP_URL or granular settings)
+      - key: SMTP_URL
+        sync: false
+      - key: EMAIL_HOST
+        sync: false
+      - key: EMAIL_PORT
+        sync: false
+      - key: EMAIL_SECURE
+        sync: false
+      - key: EMAIL_USER
+        sync: false
+      - key: EMAIL_PASS
+        sync: false
+      - key: DISABLE_EMAIL
+        value: "false"
+
+  - type: static
+    name: embr3-hr-pms-uat-web
+    rootDir: front-end
+    branch: UAT
+    buildCommand: npm install && npm run build
+    publishPath: dist
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: VITE_BASE_PATH
+        value: /
+      - key: VITE_API_URL
+        # Set this to the API service public URL + /api when the API is live
+        # Example after first deploy: https://embr3-hr-pms-uat-api.onrender.com/api
+        sync: false
+      - key: VITE_ENCRYPT_SECRET
+        # Used by secureStorage; set to a random strong secret (do not commit)
+        sync: false
+      - key: VITE_KEY_SALT
+        # Optional: salt for obfuscating keys in secureStorage
+        sync: false
+      # For static site previews with client-side routing under a subpath
+      - key: BASE
+        value: /

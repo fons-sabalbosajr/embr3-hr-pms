@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { List, Avatar, Badge } from "antd";
+import { List, Badge } from "antd";
 import { getUsers } from "../../../api/userAPI";
 import socket from "../../../../utils/socket";
 import useAuth from "../../../hooks/useAuth";
 import "./OnlineUsers.css";
+import UserAvatar from "../../common/UserAvatar";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 dayjs.extend(relativeTime);
@@ -12,9 +13,9 @@ dayjs.extend(relativeTime);
 // If lastSeenAt is older than 48 hours, treat as Offline
 const HOURS_OFFLINE_THRESHOLD = 48;
 const formatShortLastSeen = (dateLike) => {
-  if (!dateLike) return "";
+  if (!dateLike) return null;
   const t = new Date(dateLike).getTime();
-  if (Number.isNaN(t)) return "";
+  if (Number.isNaN(t)) return null;
   const diffMs = Date.now() - t;
   const hours = diffMs / (1000 * 60 * 60);
   if (hours >= HOURS_OFFLINE_THRESHOLD) return null; // signal that user should be considered offline
@@ -31,17 +32,14 @@ const OnlineUsers = () => {
     try {
       const usersArray = await getUsers(); // getUsers() directly returns the array
       if (Array.isArray(usersArray)) {
-        const enrichedUsers = usersArray.map((u) => {
+        // Only show verified accounts in the People list
+        const verifiedOnly = usersArray.filter((u) => u.isVerified !== false);
+        const enrichedUsers = verifiedOnly.map((u) => {
           let lastSeen = "Offline";
           if (u.isOnline) lastSeen = "Online now";
           else if (u.lastSeenAt) {
             const short = formatShortLastSeen(u.lastSeenAt);
-            if (short === null) {
-              // older than threshold, treat as offline
-              lastSeen = "Offline";
-            } else {
-              lastSeen = `Last seen ${short}`;
-            }
+            lastSeen = short ? `Last seen ${short}` : "Offline";
           }
           return { ...u, lastSeen };
         });
@@ -112,9 +110,10 @@ const OnlineUsers = () => {
         prev.map((u) => {
           if (u.isOnline) return u;
           if (!u.lastSeenAt) return u;
+          const short = formatShortLastSeen(u.lastSeenAt);
           return {
             ...u,
-            lastSeen: `Last seen ${formatShortLastSeen(u.lastSeenAt)}`,
+            lastSeen: short ? `Last seen ${short}` : "Offline",
           };
         })
       );
@@ -144,6 +143,38 @@ const OnlineUsers = () => {
     };
   }, [users]);
 
+  // Track viewport width for tablet first-name rendering
+  const [viewportWidth, setViewportWidth] = useState(
+    typeof window !== "undefined" ? window.innerWidth : 0
+  );
+
+  useEffect(() => {
+    const handleResize = () => {
+      setViewportWidth(window.innerWidth);
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  const isTablet = viewportWidth >= 768 && viewportWidth <= 1080;
+
+  const renderName = (fullName, isCurrentUser) => {
+    if (!fullName) return fullName;
+    if (isTablet) {
+      const first = String(fullName).trim().split(/\s+/)[0];
+      return (
+        <>
+          {first} {isCurrentUser && <span className="you-indicator">(You)</span>}
+        </>
+      );
+    }
+    return (
+      <>
+        {fullName} {isCurrentUser && <span className="you-indicator">(You)</span>}
+      </>
+    );
+  };
+
   const renderUserItem = (user) => {
     const isCurrentUser = user._id === currentUser?._id;
     const itemClasses = `user-list-item ${
@@ -159,16 +190,15 @@ const OnlineUsers = () => {
               offset={[-4, 24]} // Adjusted for smaller avatar
               color={user.isOnline ? "limegreen" : "red"}
             >
-              <Avatar className="user-avatar">
-                {user.name ? user.name.charAt(0).toUpperCase() : "?"}
-              </Avatar>
+              <UserAvatar
+                className="user-avatar"
+                src={user.avatarUrl}
+                name={user.name}
+                size={28}
+              />
             </Badge>
           }
-          title={
-            <span className="user-title">
-              {user.name} {isCurrentUser && <span className="you-indicator">(You)</span>}
-            </span>
-          }
+          title={<span className="user-title">{renderName(user.name, isCurrentUser)}</span>}
           description={<span className="user-description">{user.lastSeen}</span>}
         />
       </List.Item>

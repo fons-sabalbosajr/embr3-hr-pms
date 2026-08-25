@@ -14,7 +14,6 @@ import {
   Spin,
   Dropdown,
   Menu,
-  notification,
   Switch,
   Alert,
   Tag,
@@ -28,7 +27,9 @@ import dayjs from "dayjs";
 import { generatePaySlipPreview } from "../../../../../../utils/generatePaySlipContract.js";
 import { generatePaySlipPreviewRegular } from "../../../../../../utils/generatePaySlipRegular.js";
 import useDemoMode from "../../../../../hooks/useDemoMode.js";
+import useLoading from "../../../../../hooks/useLoading.js";
 import axiosInstance from "../../../../../api/axiosInstance.js";
+import { swalSuccess, swalError, swalWarning } from "../../../../../utils/swalHelper";
 
 const DeductionRow = ({
   fieldNamePrefix,
@@ -182,6 +183,7 @@ const GeneratePayslipModal = ({
   const [payslipNumber, setPayslipNumber] = useState(null);
   const [deductionTypes, setDeductionTypes] = useState([]);
   const { isDemoActive, isDemoUser } = useDemoMode();
+  const { withLoading } = useLoading();
   const [filteredDeductionTypes, setFilteredDeductionTypes] = useState([]);
   // --- New state for Send Payslip workflow ---
   const [isSendModalOpen, setIsSendModalOpen] = useState(false);
@@ -200,7 +202,7 @@ const GeneratePayslipModal = ({
         const response = await axiosInstance.get("/deduction-types");
         setDeductionTypes(response.data);
       } catch (error) {
-        notification.error({ message: "Failed to fetch deduction types" });
+        swalError("Failed to fetch deduction types");
       }
     };
 
@@ -293,10 +295,7 @@ const GeneratePayslipModal = ({
         setPayslipNumber(currentPayslipNo);
       } catch (err) {
         console.error("Failed to fetch next payslip number", err);
-        notification.error({
-          message: "Error",
-          description: "Failed to fetch next payslip number.",
-        });
+        swalError("Failed to fetch next payslip number.");
         setIsPreviewLoading(false);
         return;
       }
@@ -552,10 +551,7 @@ const GeneratePayslipModal = ({
 
   const handleDownloadPayslip = () => {
     if (isDemoActive && isDemoUser) {
-      notification.warning({
-        message: "Download Disabled in Demo",
-        description: "Payslip downloading is not available in demo mode.",
-      });
+      swalWarning("Payslip downloading is not available in demo mode.");
       return;
     }
     if (currentPayslipData) {
@@ -574,7 +570,7 @@ const GeneratePayslipModal = ({
     // Prefer first employee email if available
     const initialEmail = (selectedEmployee?.emails || [])[0] || selectedEmployee?.email || "";
     setSendEmail(initialEmail);
-    const defaultBody = `Dear ${selectedEmployee?.name || "Employee"},\n\nAttached is your payslip for the period ${periodDisplay}.\n\n${includeWetSignatureInstruction ? "Instruction: This payslip is system-generated. A wet signature is NOT required for its validity." : ""}\n\nRegards,\nHR Personnel`;
+    const defaultBody = `Dear ${selectedEmployee?.name || "Employee"},\n\nAttached is your payslip for the period ${periodDisplay}.\n\n${includeWetSignatureInstruction ? "Important: This payslip is for reference only and is NOT valid without a wet signature. Please proceed to the Head of Personnel Unit to obtain the required wet signature." : ""}\n\nRegards,\nHR Personnel`;
     setCustomBody(defaultBody);
     setIsSendModalOpen(true);
     // Fallback: find last payslip request email if employee email missing
@@ -607,49 +603,68 @@ const GeneratePayslipModal = ({
 
   const handleSendPayslip = async () => {
     if (!currentPayslipData || !pdfPreview) {
-      notification.error({ message: "Preview not ready", description: "Generate the payslip first." });
+      swalError("Generate the payslip first.");
       return;
     }
     if (!sendEmail) {
-      notification.error({ message: "Email required", description: "Please enter a recipient email." });
+      swalError("Please enter a recipient email.");
       return;
     }
     setIsSendingEmail(true);
-    try {
-      // 1. Ensure a PayslipRequest exists (create if not yet)
-      let requestId = createdRequestId;
-      if (!requestId) {
-        const createRes = await axiosInstance.post("/payslip-requests", {
-          employeeId: selectedEmployee?.empId,
-          period: periodDisplay || dayjs().format("YYYY-MM"),
-          email: sendEmail,
+    await withLoading(async ({ updateProgress }) => {
+      try {
+        updateProgress(10, "Preparing payslip email…");
+        // 1. Ensure a PayslipRequest exists (create if not yet)
+        let requestId = createdRequestId;
+        if (!requestId) {
+          const createRes = await axiosInstance.post("/payslip-requests", {
+            employeeId: selectedEmployee?.empId,
+            period: periodDisplay || dayjs().format("YYYY-MM"),
+            email: sendEmail,
+          });
+          if (!createRes.data?.data?._id) throw new Error("Failed to create payslip request record");
+          requestId = createRes.data.data._id;
+          setCreatedRequestId(requestId);
+        }
+
+        updateProgress(40, "Sending email…");
+        // 2. Send email with PDF base64 (use preview URI)
+        const subject = `Payslip ${periodDisplay}`;
+        const bodyHtml = buildHtmlBody();
+        const sendRes = await axiosInstance.post(`/payslip-requests/${requestId}/send-email`, {
+          pdfBase64: (pdfPreview || '').split('#')[0], // strip any #toolbar from data URI
+          filename: `payslip_${selectedEmployee?.empId || "employee"}.pdf`,
+          subject,
+          bodyHtml,
         });
-        if (!createRes.data?.data?._id) throw new Error("Failed to create payslip request record");
-        requestId = createRes.data.data._id;
-        setCreatedRequestId(requestId);
-      }
 
-      // 2. Send email with PDF base64 (use preview URI)
-      const subject = `Payslip ${periodDisplay}`;
-      const bodyHtml = buildHtmlBody();
-      const sendRes = await axiosInstance.post(`/payslip-requests/${requestId}/send-email`, {
-        pdfBase64: (pdfPreview || '').split('#')[0], // strip any #toolbar from data URI
-        filename: `payslip_${selectedEmployee?.empId || "employee"}.pdf`,
-        subject,
-        bodyHtml,
-      });
+        updateProgress(90, "Finalising…");
 
-      if (sendRes.data?.success) {
-        notification.success({ message: "Payslip email sent", description: `Email dispatched to ${sendEmail}` });
-        setIsSendModalOpen(false);
-      } else {
-        throw new Error(sendRes.data?.message || "Unknown send error");
+        if (sendRes.data?.success) {
+          const isSimulated = !!sendRes.data?.simulated;
+          const wasAlreadySent = !!sendRes.data?.alreadySent; // backward compatibility
+          const resendCount = sendRes.data?.resendCount ?? 0;
+          swalSuccess(
+            isSimulated ? "Payslip email simulated - Email capture logged server-side. SMTP not configured; no email delivered."
+              : wasAlreadySent ? "Already emailed - This payslip was already emailed earlier."
+              : resendCount > 0 ? `Payslip re-sent (${resendCount}/5) - Email dispatched to ${sendEmail}`
+              : `Payslip email sent - Email dispatched to ${sendEmail}`
+          );
+          setIsSendModalOpen(false);
+        } else {
+          throw new Error(sendRes.data?.message || "Unknown send error");
+        }
+      } catch (e) {
+        const code = e?.response?.data?.code;
+        if (code === 'RESEND_LIMIT_REACHED') {
+          swalWarning(e?.response?.data?.message || 'You have reached the maximum number of resends for this payslip.');
+        } else {
+          swalError(e.message || "Failed to send");
+        }
+      } finally {
+        setIsSendingEmail(false);
       }
-    } catch (e) {
-      notification.error({ message: "Failed to send", description: e.message });
-    } finally {
-      setIsSendingEmail(false);
-    }
+    }, "Sending payslip email…");
   };
 
   const menu = (
@@ -1538,7 +1553,7 @@ const GeneratePayslipModal = ({
                 placeholder="Enter custom email body"
               />
             </Form.Item>
-            <Form.Item label="Wet Signature Instruction" tooltip="Include instruction that wet signature not required for validity.">
+            <Form.Item label="Wet Signature Instruction" tooltip="Include instruction that a wet signature is required for validity.">
               <Space>
                 <Switch
                   checked={includeWetSignatureInstruction}
@@ -1546,7 +1561,7 @@ const GeneratePayslipModal = ({
                     setIncludeWetSignatureInstruction(checked);
                     // Regenerate body preserving other edits only if untouched beyond default
                     if (!customBody || customBody.includes("Attached is your payslip") ) {
-                      const updated = `Dear ${selectedEmployee?.name || "Employee"},\n\nAttached is your payslip for the period ${periodDisplay}.\n\n${checked ? "Instruction: This payslip is system-generated. A wet signature is NOT required for its validity." : ""}\n\nRegards,\nHR Personnel`;
+                      const updated = `Dear ${selectedEmployee?.name || "Employee"},\n\nAttached is your payslip for the period ${periodDisplay}.\n\n${checked ? "Important: This payslip is for reference only and is NOT valid without a wet signature. Please proceed to the Head of Personnel Unit to obtain the required wet signature." : ""}\n\nRegards,\nHR Personnel`;
                       setCustomBody(updated);
                     }
                   }}
@@ -1558,8 +1573,8 @@ const GeneratePayslipModal = ({
               </Space>
             </Form.Item>
             <Alert
-              type="info"
-              message="The PDF attachment is system-generated. A wet signature instruction can be toggled above."
+              type="warning"
+              message="Reminder: The attached payslip is not valid without a wet signature. Instruct the employee to visit the Head of Personnel Unit for signing."
               showIcon
             />
           </Form>

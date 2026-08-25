@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/hrpms/*", "destination": "/hrpms/index.html" }
+  ]
+}

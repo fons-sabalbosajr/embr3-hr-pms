@@ -36,15 +36,28 @@ const employeeSchema = new mongoose.Schema(
     sectionOrUnit: { type: String },
     emails: { type: [String], default: [] },
     acNo: { type: String },
+    // Payroll identifiers (shown in the Payroll worksheet "Payroll IDs" column).
+    // Optional — blank is allowed for employees without an encoded TIN/SSS.
+    tin: { type: String, trim: true, default: "" }, // Tax Identification Number
+    sss: { type: String, trim: true, default: "" }, // SSS Number
     // Employment status
     isResigned: { type: Boolean, default: false, index: true },
     resignedAt: { type: Date },
     resignedReason: { type: String },
+
+    // Restoration metadata (when a resigned employee is restored back to active)
+    restoredAt: { type: Date },
+    restorationReason: { type: String },
+    restoredByName: { type: String },
     // Signatory fields
     isSignatory: { type: Boolean, default: false },
     isSignatoryActive: { type: Boolean, default: true }, // New field
     isDefaultSignatory: { type: Boolean, default: false },
     signatoryDesignation: { type: [String] },
+    // Explicit per-employee override: employees whose DTR this signatory signs
+    // regardless of unit/section match. Stores empId strings (not ObjectId
+    // refs), consistent with the rest of this schema's employee cross-references.
+    assignedEmployeeIds: { type: [String], default: [] },
     dateOfEffectivityStart: { type: Date },
     dateOfEffectivityEnd: { type: Date },
     alternateSignatoryEmpId: { type: String },

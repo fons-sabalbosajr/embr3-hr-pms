@@ -1,46 +1,156 @@
-.public-container {
+/* ═══════════════════════════════════════════════════
+   Public Requests Portal — Corporate Navy Palette
+   ═══════════════════════════════════════════════════ */
+.pr-root {
   min-height: 100vh;
+  /* EMB building photo behind a deep navy overlay — brand-consistent with the
+     landing page while keeping the portal clean, formal and readable. */
+  background:
+    linear-gradient(150deg, rgba(0, 21, 41, 0.94) 0%, rgba(0, 61, 107, 0.9) 55%, rgba(0, 80, 128, 0.88) 100%),
+    url('../../assets/bgemb.webp');
+  background-size: cover, cover;
+  background-position: center, center;
+  background-repeat: no-repeat, no-repeat;
   display: flex;
   align-items: center;
   justify-content: center;
-  background-size: cover, contain; /* first: gradient cover, second: logo contain */
-  background-position: center, center;
-  background-repeat: no-repeat, no-repeat;
-  padding: 32px;
+  padding: 40px 20px;
+  position: relative;
+  overflow: hidden;
+  font-family: 'Segoe UI', system-ui, sans-serif;
 }
-
-@media (max-width: 767.98px) {
-  .public-container { padding: 20px; }
+.pr-bg-circle {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
 }
-
-@media (max-width: 479.98px) {
-  .public-container { padding: 14px; }
+.pr-bg-circle--1 {
+  width: 550px; height: 550px;
+  top: -180px; right: -120px;
+  background: radial-gradient(circle, rgba(22,119,255,0.1) 0%, transparent 70%);
 }
-
-.public-card {
-  width: 100%;
-  max-width: 840px;
-  border-radius: 16px;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.18);
-  padding: 28px 28px 32px;
-  background: rgba(255,255,255,0.92);
-  backdrop-filter: blur(4px);
+.pr-bg-circle--2 {
+  width: 400px; height: 400px;
+  bottom: -130px; left: -80px;
+  background: radial-gradient(circle, rgba(82,196,26,0.07) 0%, transparent 70%);
 }
-
-@media (max-width: 767.98px) {
-  .public-card { border-radius: 14px; padding: 22px 22px 26px; }
+.pr-center {
+  position: relative; z-index: 1;
+  width: 100%; max-width: 560px;
+  background: #fff;
+  border-radius: 20px;
+  padding: 40px 44px;
+  box-shadow: 0 24px 72px rgba(0,0,0,0.32);
+  animation: prFadeUp 0.45s ease-out;
 }
-
-@media (max-width: 479.98px) {
-  .public-card { border-radius: 12px; padding: 18px 16px 22px; }
+@keyframes prFadeUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
-
-.request-card {
+.pr-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 0;
+}
+.pr-logo {
+  width: 56px; height: 56px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 8px rgba(0,0,0,0.1));
+}
+.pr-title {
+  color: #001529 !important;
+  font-weight: 700 !important; /* corporate, not ultra-bold */
+  margin: 0 0 2px !important;
+}
+.pr-sub {
+  font-size: 11.5px;
+  color: #8c8c8c;
+  line-height: 1.4;
+}
+.pr-divider {
+  height: 1px;
+  background: linear-gradient(90deg, #e8edf3, transparent);
+  margin: 20px 0;
+}
+.pr-desc {
+  font-size: 13.5px;
+  color: #595959;
+  line-height: 1.65;
+  margin: 0 0 24px;
+}
+.pr-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pr-card-link { text-decoration: none; display: block; }
+.pr-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 22px;
   border-radius: 12px;
-  transition: all 0.3s ease;
+  border: 1.5px solid var(--ibr, rgba(22,119,255,0.2));
+  background: var(--ib, rgba(22,119,255,0.05));
+  cursor: pointer;
+  transition: box-shadow 0.22s, transform 0.22s, border-color 0.22s;
+  position: relative;
+  flex-wrap: wrap;
+}
+.pr-card:hover {
+  box-shadow: 0 8px 28px rgba(0,21,41,0.12);
+  transform: translateY(-3px);
+  border-color: var(--ic, #1677ff);
+}
+.pr-card-icon-wrap {
+  width: 52px; height: 52px;
+  border-radius: 14px;
+  background: #fff;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+.pr-card-icon {
+  font-size: 24px;
+  color: var(--ic, #1677ff);
+}
+.pr-card-body { flex: 1; min-width: 0; }
+.pr-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #001529;
+  margin-bottom: 4px;
+}
+.pr-card-desc {
+  font-size: 12.5px;
+  color: #8c8c8c;
+  line-height: 1.5;
+}
+/* Ant Design button inside card */
+.pr-card-btn {
+  flex-shrink: 0;
+  border-radius: 8px !important;
+  font-weight: 600 !important;
+  font-size: 13px !important;
+  height: 38px !important;
+  white-space: nowrap;
+  transition: opacity 0.2s, transform 0.2s !important;
+}
+.pr-card:hover .pr-card-btn {
+  opacity: 1;
+  transform: translateX(2px);
+}
+.pr-footer-note {
+  text-align: center;
+  font-size: 12px;
+  color: #bfbfbf;
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid #f0f2f5;
+}
+@media (max-width: 540px) {
+  .pr-center { padding: 28px 22px; border-radius: 16px; }
+  .pr-logo { width: 44px; height: 44px; }
 }
 
-.request-card:hover {
-  transform: translateY(-5px);
-  box-shadow: 0 10px 25px rgba(0,0,0,0.2);
-}

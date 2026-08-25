@@ -1,7 +1,8 @@
 // src/pages/EmailVerification.jsx
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { message, Spin, Result, Button } from "antd";
+import { Spin, Result, Button } from "antd";
+import { swalSuccess, swalError } from "../utils/swalHelper";
 import { CheckCircleOutlined, CloseCircleOutlined } from "@ant-design/icons";
 import axios from "../api/axiosInstance";
 
@@ -19,17 +20,17 @@ const EmailVerification = () => {
         const res = await axios.get(`/users/verify/${token}`);
         if (isMounted) {
           setStatus("success");
-          message.success("Email verified successfully!");
+          swalSuccess("Email verified successfully!");
           setTimeout(() => {
-            navigate("/auth?verified=true");
+            navigate("/admin?verified=true");
           }, 3000);
         }
       } catch (err) {
         if (isMounted) {
           setStatus("error");
-          message.error("Invalid or expired verification link.");
+          swalError("Invalid or expired verification link.");
           setTimeout(() => {
-            navigate("/auth");
+            navigate("/admin");
           }, 3000);
         }
       } finally {
@@ -64,10 +65,10 @@ const EmailVerification = () => {
           subTitle="The verification link is invalid or expired. Redirecting..."
           icon={<CloseCircleOutlined />}
           extra={[
-            <Button type="primary" onClick={() => navigate("/auth")} key="auth">
+            <Button type="primary" onClick={() => navigate("/admin")} key="auth">
               Go to Login
             </Button>,
-            <Button danger onClick={() => navigate("/auth?resend=true")}>
+            <Button danger onClick={() => navigate("/admin?resend=true")}>
               Resend Verification Email
             </Button>,
           ]}

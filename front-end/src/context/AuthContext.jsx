@@ -1,9 +1,12 @@
-import React, { createContext, useState, useEffect } from "react";
+import React, { createContext, useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   secureGet,
-  secureStore,
   secureRemove,
+  secureSessionGet,
+  secureSessionStore,
+  secureSessionRemove,
+  secureClearAll,
 } from "../../utils/secureStorage";
 import axiosInstance from "../api/axiosInstance";
 import socket from "../../utils/socket";
@@ -12,8 +15,39 @@ const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const navigate = useNavigate();
-  const [user, setUser] = useState(() => secureGet("user"));
-  const [token, setToken] = useState(() => secureGet("token"));
+  // Initialize from sessionStorage first; migrate from localStorage if present
+  const [user, setUser] = useState(() => {
+    const sess = secureSessionGet("user");
+    if (sess) return sess;
+    const legacy = secureGet("user");
+    if (legacy) {
+      try { secureSessionStore("user", legacy); } catch {}
+      try { secureRemove("user"); } catch {}
+    }
+    return legacy || null;
+  });
+  const [token, setToken] = useState(() => {
+    const sess = secureSessionGet("token");
+    if (sess) return sess;
+    const legacy = secureGet("token");
+    if (legacy) {
+      try { secureSessionStore("token", legacy); } catch {}
+      try { secureRemove("token"); } catch {}
+    }
+    return legacy || null;
+  });
+
+  // Keep a live ref to the current user so the socket-listener effect below
+  // doesn't need `user` in its dependency array. Without this, every
+  // setUser() call (e.g. from onUserAccessUpdated itself) would retrigger
+  // the effect, tearing down and reconnecting the socket — creating a race
+  // window where a fast follow-up "user-access-updated" push from the server
+  // could arrive while the socket is mid-reconnect and be silently dropped
+  // (emitToUser() no-ops when it finds no registered socket for the user).
+  const userRef = useRef(user);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   useEffect(() => {
     if (token) {
@@ -29,12 +63,61 @@ export const AuthProvider = ({ children }) => {
       socket.emit("store-user", user); // Tell the server who is connected
       // When socket reconnects (e.g., network hiccup), re-announce the user
       const onConnect = () => {
-        socket.emit("store-user", user);
+        socket.emit("store-user", userRef.current);
+      };
+      const onAvatarUpdated = (payload) => {
+        try {
+          const current = userRef.current;
+          if (payload && current && String(payload.userId) === String(current._id) && payload.avatarUrl) {
+            // Skip cache-busting for data: URLs (base64) – they are unique by content
+            const url = payload.avatarUrl;
+            const finalUrl = url.startsWith('data:') ? url : `${url}${url.includes('?') ? '&' : '?'}v=${Date.now()}`;
+            const updated = { ...current, avatarUrl: finalUrl };
+            setUser(updated);
+            secureSessionStore("user", updated);
+          }
+        } catch (_) {}
+      };
+
+      const onUserAccessUpdated = (payload) => {
+        try {
+          const current = userRef.current;
+          const targetId = payload?.userId;
+          const updated = payload?.user;
+          if (!targetId || !updated || !current) return;
+          if (String(targetId) !== String(current._id)) return;
+
+          // Detect which permissions were revoked
+          const dangerZoneKeys = ['isAdmin', 'canManageUsers', 'canAccessDeveloper', 'canSeeDev'];
+          const allPermKeys = [
+            ...dangerZoneKeys,
+            'canViewDashboard', 'canViewEmployees', 'canEditEmployees',
+            'canViewDTR', 'canProcessDTR', 'canViewPayroll', 'canProcessPayroll',
+            'canViewTrainings', 'canEditTrainings', 'canAccessSettings',
+            'canChangeDeductions', 'canPerformBackup', 'canManipulateBiometrics',
+            'canViewMessages', 'canManageMessages', 'canAccessConfigSettings',
+            'showSalaryAmounts',
+          ];
+          const revokedKeys = allPermKeys.filter(k => current[k] && !updated[k]);
+
+          // Update current user in-session so route guards/menus refresh immediately
+          setUser(updated);
+          secureSessionStore("user", updated);
+
+          // If any permission was revoked, dispatch a custom event so the app can react
+          if (revokedKeys.length > 0) {
+            window.dispatchEvent(new CustomEvent('permissions-revoked', { detail: { revokedKeys, user: updated } }));
+          }
+        } catch (_) {}
       };
       socket.on("connect", onConnect);
+      socket.on("user-avatar-updated", onAvatarUpdated);
+      socket.on("user-access-updated", onUserAccessUpdated);
       // Clean listener on effect cleanup
       return () => {
         socket.off("connect", onConnect);
+        socket.off("user-avatar-updated", onAvatarUpdated);
+        socket.off("user-access-updated", onUserAccessUpdated);
         socket.disconnect(); // Disconnect on logout
       };
     } else {
@@ -43,14 +126,21 @@ export const AuthProvider = ({ children }) => {
     return () => {
       socket.disconnect();
     };
-  }, [user, token]);
+    // Intentionally NOT depending on `user` — see userRef above. This effect
+    // should only re-run on login/logout (token transitions), not on every
+    // in-session user object update (avatar/access pushes), so those pushes
+    // don't cause a disconnect/reconnect race on the very channel that just
+    // delivered them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
   const login = async (credentials) => {
     const res = await axiosInstance.post("/users/login", credentials);
     const { token, user } = res.data;
 
-    secureStore("token", token);
-    secureStore("user", user);
+    // Persist to per-tab session storage for isolation
+    secureSessionStore("token", token);
+    secureSessionStore("user", user);
     setToken(token);
     setUser(user);
 
@@ -69,29 +159,33 @@ export const AuthProvider = ({ children }) => {
     if (user) {
       try {
         await axiosInstance.post("/users/logout", { userId: user._id });
-      } catch (error) {
-        console.error("Logout failed on server", error);
+      } catch (_) {
+        // Ignore server errors during logout (e.g. expired token)
       }
 
-      // ✅ Explicitly tell server user logged out
-      socket.emit("logout", user._id);
-      socket.disconnect();
+      try {
+        // ✅ Explicitly tell server user logged out
+        socket.emit("logout", user._id);
+        socket.disconnect();
+      } catch (_) {
+        // Ignore socket errors during logout
+      }
     }
 
-    secureRemove("token");
-    secureRemove("user");
+    // Wipe ALL encrypted/obfuscated keys from localStorage & sessionStorage
+    secureClearAll();
     setToken(null);
     setUser(null);
     delete axiosInstance.defaults.headers.common["Authorization"];
 
     // ✅ Always redirect to login page after logout
-    // Note: BrowserRouter is mounted with basename="/hrpms", so "/auth" resolves to "/hrpms/auth"
-    navigate("/auth", { replace: true });
+    // Note: BrowserRouter is mounted with basename="/hrpms", so "/admin" resolves to "/hrpms/admin"
+    navigate("/admin", { replace: true });
   };
 
   const updateCurrentUser = (updatedUser) => {
     setUser(updatedUser);
-    secureStore("user", updatedUser);
+    secureSessionStore("user", updatedUser);
   };
 
   const hasPermission = (permissions) => {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import useDemoMode from "../../../hooks/useDemoMode";
+import { swalConfirm, swalSuccess, swalError } from "../../../utils/swalHelper";
 import {
   Input,
   Select,
@@ -9,8 +10,8 @@ import {
   Tag,
   Modal,
   Tooltip,
-  notification,
   Tabs,
+  Grid,
 } from "antd";
 import {
   SearchOutlined,
@@ -24,8 +25,11 @@ import AddSalaryInfo from "./AddSalaryInfo/AddSalaryInfo";
 import EditSalaryInfo from "./EditSalaryInfo/EditSalaryInfo";
 
 const { Option } = Select;
+const { useBreakpoint } = Grid;
 
 const SalaryInfo = () => {
+  const screens = useBreakpoint();
+  const isMobile = !screens.md;   // < 768px
   const { readOnly, isDemoActive, isDemoUser } = useDemoMode();
   const demoDeleteDisabled = isDemoActive; // Disable deletes in demo
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -71,10 +75,7 @@ const SalaryInfo = () => {
       setCombinedData(combined);
     } catch (err) {
       console.error("Failed to fetch combined employee and salary data", err);
-      notification.error({
-        message: "Error",
-        description: "Failed to load employee salary data.",
-      });
+      swalError("Failed to load employee salary data.");
     } finally {
       setLoading(false);
     }
@@ -92,28 +93,21 @@ const SalaryInfo = () => {
   };
 
   const handleDelete = async (id) => {
-    Modal.confirm({
+    const result = await swalConfirm({
       title: "Confirm Delete",
-      content: "Are you sure you want to delete this employee's salary record?",
-      okText: "Delete",
-      okType: "danger",
-      onOk: async () => {
-        try {
-          await axiosInstance.delete(`/employee-salaries/${id}`);
-          notification.success({
-            message: "Success",
-            description: "Employee salary record deleted successfully.",
-          });
-          fetchCombinedData(); // Refresh data
-        } catch (error) {
-          console.error("Failed to delete employee salary record", error);
-          notification.error({
-            message: "Error",
-            description: "Failed to delete employee salary record.",
-          });
-        }
-      },
+      text: "Are you sure you want to delete this employee's salary record?",
+      confirmText: "Delete",
+      dangerMode: true,
     });
+    if (!result.isConfirmed) return;
+    try {
+      await axiosInstance.delete(`/employee-salaries/${id}`);
+      swalSuccess("Employee salary record deleted successfully.");
+      fetchCombinedData(); // Refresh data
+    } catch (error) {
+      console.error("Failed to delete employee salary record", error);
+      swalError("Failed to delete employee salary record.");
+    }
   };
 
   const getFilteredData = (data, tab) => {
@@ -144,7 +138,7 @@ const SalaryInfo = () => {
     {
       title: "Employee Details",
       key: "employeeDetails",
-      width: 250,
+      width: isMobile ? 180 : 250,
       render: (_, record) => (
         <div>
           <strong>{record.name}</strong>
@@ -163,10 +157,10 @@ const SalaryInfo = () => {
       ),
     },
     {
-      title: "Rate per Month",
+      title: isMobile ? "Rate/Mo" : "Rate per Month",
       dataIndex: ["salaryInfo", "ratePerMonth"],
       key: "ratePerMonth",
-      width: 120,
+      width: isMobile ? 100 : 120,
       render: (text, record) =>
         showSalaryAmounts
           ? text
@@ -177,9 +171,9 @@ const SalaryInfo = () => {
           : "*****",
     },
     {
-      title: "Cut off Rate",
+      title: isMobile ? "Cut off" : "Cut off Rate",
       key: "cutOffRate",
-      width: 120,
+      width: isMobile ? 100 : 120,
       render: (_, record) => {
         const rate = record.salaryInfo?.ratePerMonth || record.salaryInfo?.basicSalary;
         return showSalaryAmounts
@@ -222,7 +216,7 @@ const SalaryInfo = () => {
     {
       title: "Employee Details",
       key: "employeeDetails",
-      width: 250,
+      width: isMobile ? 180 : 250,
       render: (_, record) => (
         <div>
           <strong>{record.name}</strong>
@@ -241,17 +235,17 @@ const SalaryInfo = () => {
       ),
     },
     {
-      title: "Rate per Month",
+      title: isMobile ? "Rate/Mo" : "Rate per Month",
       dataIndex: ["salaryInfo", "ratePerMonth"],
       key: "ratePerMonth",
-      width: 120,
+      width: isMobile ? 100 : 120,
       render: (text) => (showSalaryAmounts ? (text ? `₱${text.toLocaleString()}` : "N/A") : "*****"),
     },
     {
-      title: "Daily Rate",
+      title: isMobile ? "Daily" : "Daily Rate",
       dataIndex: ["salaryInfo", "dailyRate"],
       key: "dailyRate",
-      width: 120,
+      width: isMobile ? 100 : 120,
       render: (text) => (showSalaryAmounts ? (text ? `₱${text.toLocaleString()}` : "N/A") : "*****"),
     },
     
@@ -298,7 +292,7 @@ const SalaryInfo = () => {
             value={searchKeyword}
             onChange={(e) => setSearchKeyword(e.target.value)}
             allowClear
-            style={{ width: 350 }}
+            style={{ width: isMobile ? '100%' : 350 }}
           />
         </Space>
 
@@ -355,6 +349,7 @@ const SalaryInfo = () => {
                   rowKey="_id"
                   size="small"
                   loading={loading}
+                  scroll={{ x: isMobile ? 500 : 600 }}
                 />
               </div>
             ),
@@ -371,6 +366,7 @@ const SalaryInfo = () => {
                   rowKey="_id"
                   size="small"
                   loading={loading}
+                  scroll={{ x: isMobile ? 500 : 600 }}
                 />
               </div>
             ),

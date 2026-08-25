@@ -6,16 +6,30 @@ import path from "path";
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd());
 
-  // In dev we keep base as '/' so you can visit http://host:port/ directly without Vite's base warning loop.
-  // In production (build output to be deployed behind a reverse proxy path) we set the intended base.
-  // Allow overriding via VITE_BASE_PATH (ensure it ends with a slash) else default to '/hrpms/' in prod.
-  const isProd = mode === "production";
-  const rawBase = env.VITE_BASE_PATH || (isProd ? "/hrpms/" : "/");
+  // Fixed application base route. The HR-PMS app is served under
+  // `/dtr-management-system` in both development and production so that all
+  // routes (including the public request page at `/dtr-management-system/requests`)
+  // resolve consistently and survive a browser refresh. Override only when a
+  // specific deployment needs a different sub-path via VITE_BASE_PATH.
+  const rawBase = env.VITE_BASE_PATH || "/dtr-management-system/";
   const normalizedBase = rawBase.endsWith("/") ? rawBase : rawBase + "/";
 
   return {
     base: normalizedBase,
     plugins: [react()],
+    build: {
+      chunkSizeWarningLimit: 1500, // raise warning limit after intentional vendor splitting
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            react: ["react", "react-dom"],
+            antd: ["antd"],
+            pdf: ["jspdf", "html2canvas"],
+            socket: ["socket.io-client"],
+          },
+        },
+      },
+    },
     server: {
       host: env.VITE_HOST || "0.0.0.0", // bind to all for LAN access
       port: parseInt(env.VITE_PORT) || 5175,
@@ -24,6 +38,12 @@ export default defineConfig(({ mode }) => {
           target: env.VITE_SERVER_URL || "http://localhost:5000",
           changeOrigin: true,
           secure: false,
+        },
+        "/socket.io": {
+          target: env.VITE_SERVER_URL || "http://localhost:5000",
+          changeOrigin: true,
+          secure: false,
+          ws: true,
         },
       },
     },

@@ -1,17 +1,19 @@
 import React, { useState, useEffect, useMemo } from "react";
 import useDemoMode from "../../../../hooks/useDemoMode";
+import { secureSessionGet, secureSessionStore } from "../../../../../utils/secureStorage";
 import { buildColorMapFromList, pickTagColor, TAG_COLOR_PALETTE } from "../../../../utils/tagColors";
+import { swalSuccess, swalError, swalWarning, swalConfirm } from "../../../../utils/swalHelper";
 import {
   Table,
   Card,
-  message,
   Button,
-  Popconfirm,
   Tag,
   Typography,
   Form,
   Tooltip,
+  Grid,
 } from "antd";
+import { TeamOutlined } from "@ant-design/icons";
 import {
   getEmployees,
   getSignatoryEmployees,
@@ -66,19 +68,20 @@ const designationColors = {
 // Deterministic color assignment for divisions / sections / units so tags visually align app-wide.
 
 const Signatory = () => {
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
   const { readOnly, isDemoActive, isDemoUser } = useDemoMode();
   const DEMO_SESSION_KEY = "__demo_new_signatory__";
   const [demoNewSet, setDemoNewSet] = useState(() => {
     try {
-      const raw = sessionStorage.getItem(DEMO_SESSION_KEY);
-      const arr = raw ? JSON.parse(raw) : [];
+      const arr = secureSessionGet(DEMO_SESSION_KEY) || [];
       return new Set(Array.isArray(arr) ? arr : []);
     } catch (_) {
       return new Set();
     }
   });
   const persistDemoNew = (next) => {
-    try { sessionStorage.setItem(DEMO_SESSION_KEY, JSON.stringify(Array.from(next))); } catch (_) {}
+    try { secureSessionStore(DEMO_SESSION_KEY, Array.from(next)); } catch (_) {}
   };
   const markSessionNew = (id) => {
     if (!id) return;
@@ -115,7 +118,7 @@ const Signatory = () => {
       );
       setAllRegularEmployees(regularEmployees);
     } catch (error) {
-      message.error("Failed to fetch regular employees.");
+      swalError("Failed to fetch regular employees.");
     }
   };
 
@@ -132,7 +135,7 @@ const Signatory = () => {
       });
       setSectionOrUnitOptions(sortedOptions);
     } catch (error) {
-      message.error("Failed to fetch section/unit options.");
+      swalError("Failed to fetch section/unit options.");
     }
   };
 
@@ -169,7 +172,7 @@ const Signatory = () => {
       }
       fetchSignatories();
     } catch (error) {
-      message.error("Failed to sync chiefs as signatories.");
+      swalError("Failed to sync chiefs as signatories.");
       setLoading(false);
     }
   };
@@ -180,7 +183,7 @@ const Signatory = () => {
       const res = await getSignatoryEmployees();
       setSignatories(res.data);
     } catch (error) {
-      message.error("Failed to fetch signatories.");
+      swalError("Failed to fetch signatories.");
     } finally {
       setLoading(false);
     }
@@ -255,7 +258,7 @@ const Signatory = () => {
 
         if (editingSignatory) {
           await updateEmployeeSignatory(editingSignatory._id, payload);
-          message.success("Signatory updated successfully!");
+          swalSuccess("Signatory updated successfully!");
         } else {
           const targetEmployee = allRegularEmployees.find(
             (emp) => emp.empId === payload.empId
@@ -263,7 +266,7 @@ const Signatory = () => {
 
           if (targetEmployee) {
             if (targetEmployee.isSignatory) {
-              message.error("This employee is already a signatory.");
+              swalError("This employee is already a signatory.");
               return;
             }
 
@@ -277,9 +280,9 @@ const Signatory = () => {
             await updateEmployeeSignatory(targetEmployee._id, updatePayload);
             // Mark this signatory as session-new for demo delete allowance
             markSessionNew(targetEmployee._id);
-            message.success("Employee designated as signatory successfully!");
+            swalSuccess("Employee designated as signatory successfully!");
           } else {
-            message.error("Employee not found with the provided Employee ID.");
+            swalError("Employee not found with the provided Employee ID.");
           }
         }
 
@@ -287,14 +290,14 @@ const Signatory = () => {
         setIsModalVisible(false);
       } catch (error) {
         console.error("Save failed:", error);
-        message.error("Failed to save signatory.");
+        swalError("Failed to save signatory.");
       }
     });
   };
 
   const handleDelete = async (recordId, record) => {
     if (isDemoActive && !isRecordSessionNew(record)) {
-      message.warning("Delete disabled in demo for existing signatories");
+      swalWarning("Delete disabled in demo for existing signatories");
       return;
     }
     try {
@@ -303,6 +306,7 @@ const Signatory = () => {
         isDefaultSignatory: false, // Mark as non-default
         isSignatoryActive: false, // Keep this for now, but it might be redundant with isDefaultSignatory
         signatoryDesignation: null, // Clear their designation if they are no longer default
+        assignedEmployeeIds: null, // Clear individual employee overrides too
         alternateSignatoryEmpId: null,
         alternateSignatoryName: null,
         alternateDateOfEffectivityStart: null,
@@ -311,10 +315,10 @@ const Signatory = () => {
         remarks: null,
       };
       await updateEmployeeSignatory(recordId, payload);
-      message.success("Signatory status updated successfully!");
+      swalSuccess("Signatory status updated successfully!");
       fetchSignatories();
     } catch (error) {
-      message.error("Failed to update signatory status.");
+      swalError("Failed to update signatory status.");
     }
   };
 
@@ -325,19 +329,28 @@ const Signatory = () => {
   );
 
   const columns = [
-    {
-      title: "Employee ID",
-      dataIndex: "empId",
-      key: "empId",
-      render: (text) => <Text strong>{text}</Text>,
-    },
+    ...(!isMobile
+      ? [
+          {
+            title: "Employee ID",
+            dataIndex: "empId",
+            key: "empId",
+            render: (text) => <Text strong>{text}</Text>,
+          },
+        ]
+      : []),
     {
       title: "Employee Details",
       key: "details",
-      width: 200,
+      width: isMobile ? 160 : 200,
       render: (text, record) => (
         <div className="employee-details">
           <Text className="employee-name">{record.name}</Text>
+          {isMobile && (
+            <Text type="secondary" style={{ fontSize: '0.8em' }}>
+              {record.empId}
+            </Text>
+          )}
           <Text type="secondary" className="employee-meta">
             {getAcronymFromEnv(record.division, VITE_DIVISION_ACRONYMS)} |{" "}
             {getAcronymFromEnv(record.position, VITE_POSITION_ACRONYMS)}
@@ -378,65 +391,80 @@ const Signatory = () => {
                 : "Alternate Signatory"}
             </Tag>
           )}
-        </div>
-      ),
-    },
-    {
-      title: "Alternate Signatory",
-      key: "alternate",
-      render: (text, record) => (
-        <div className="employee-details">
-          {record.alternateSignatoryEmpId ? (
-            <>
-              <Text className="employee-name">
-                {record.alternateSignatoryName ||
-                  record.alternateSignatoryEmpId}
-              </Text>
-              <Text type="secondary" className="employee-meta">
-                {record.alternateDateOfEffectivityStart
-                  ? dayjs(record.alternateDateOfEffectivityStart).format(
-                      "YYYY-MM-DD"
-                    )
-                  : "N/A"}
-                {record.alternateDateOfEffectivityEnd &&
-                  ` - ${dayjs(record.alternateDateOfEffectivityEnd).format(
-                    "YYYY-MM-DD"
-                  )}`}
-              </Text>
-            </>
-          ) : (
-            <Text type="secondary">N/A</Text>
+          {Array.isArray(record.assignedEmployeeIds) && record.assignedEmployeeIds.length > 0 && (
+            <Tooltip
+              title={record.assignedEmployeeIds
+                .map((id) => allRegularEmployees.find((e) => e.empId === id)?.name || id)
+                .join(", ")}
+            >
+              <Tag color="geekblue" style={{ marginTop: 5 }}>
+                Individually assigned: {record.assignedEmployeeIds.length}
+              </Tag>
+            </Tooltip>
           )}
         </div>
       ),
     },
-    {
-      title: (
-        <Tooltip title="This is the proof or special order of the approved employee as alternate signatory employee.">
-          IIS Transaction No.{" "}
-          <InfoCircleOutlined style={{ color: "rgba(0,0,0,.45)" }} />
-        </Tooltip>
-      ),
-      dataIndex: "iisTransactionNo",
-      key: "iisTransactionNo",
-      render: (text) =>
-        text ? (
-          <a
-            href={`https://iis.emb.gov.ph/embis/dms/documents/tracker/?trn_no=${text}`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {text}
-          </a>
-        ) : (
-          "N/A"
-        ),
-    },
-    {
-      title: "Remarks",
-      dataIndex: "remarks",
-      key: "remarks",
-    },
+    ...(!isMobile
+      ? [
+          {
+            title: "Alternate Signatory",
+            key: "alternate",
+            render: (text, record) => (
+              <div className="employee-details">
+                {record.alternateSignatoryEmpId ? (
+                  <>
+                    <Text className="employee-name">
+                      {record.alternateSignatoryName ||
+                        record.alternateSignatoryEmpId}
+                    </Text>
+                    <Text type="secondary" className="employee-meta">
+                      {record.alternateDateOfEffectivityStart
+                        ? dayjs(record.alternateDateOfEffectivityStart).format(
+                            "YYYY-MM-DD"
+                          )
+                        : "N/A"}
+                      {record.alternateDateOfEffectivityEnd &&
+                        ` - ${dayjs(record.alternateDateOfEffectivityEnd).format(
+                          "YYYY-MM-DD"
+                        )}`}
+                    </Text>
+                  </>
+                ) : (
+                  <Text type="secondary">N/A</Text>
+                )}
+              </div>
+            ),
+          },
+          {
+            title: (
+              <Tooltip title="This is the proof or special order of the approved employee as alternate signatory employee.">
+                IIS Transaction No.{" "}
+                <InfoCircleOutlined style={{ color: "rgba(0,0,0,.45)" }} />
+              </Tooltip>
+            ),
+            dataIndex: "iisTransactionNo",
+            key: "iisTransactionNo",
+            render: (text) =>
+              text ? (
+                <a
+                  href={`https://iis.emb.gov.ph/embis/dms/documents/tracker/?trn_no=${text}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {text}
+                </a>
+              ) : (
+                "N/A"
+              ),
+          },
+          {
+            title: "Remarks",
+            dataIndex: "remarks",
+            key: "remarks",
+          },
+        ]
+      : []),
     {
       title: "Actions",
       key: "actions",
@@ -451,29 +479,26 @@ const Signatory = () => {
               onClick={() => showEditModal(record)}
               disabled={readOnly && isDemoActive && isDemoUser}
             />
-            <Popconfirm
-              title={demoDeleteDisabled ? "Delete disabled in demo for existing entries" : "Are you sure to remove this employee as signatory?"}
-              onConfirm={() => handleDelete(record._id, record)}
-              okText="Yes"
-              cancelText="No"
-              disabled={demoDeleteDisabled}
-            >
-              <Button
-                type="primary"
-                size="small"
-                danger
-                icon={<DeleteOutlined />}
-                disabled={(readOnly && isDemoActive && isDemoUser) || demoDeleteDisabled}
-              />
-            </Popconfirm>
+            <Button
+              type="primary"
+              size="small"
+              danger
+              icon={<DeleteOutlined />}
+              disabled={(readOnly && isDemoActive && isDemoUser) || demoDeleteDisabled}
+              onClick={async () => {
+                if (demoDeleteDisabled) return;
+                const r = await swalConfirm({ title: "Are you sure to remove this employee as signatory?", dangerMode: true });
+                if (r.isConfirmed) handleDelete(record._id, record);
+              }}
+            />
           </span>
         );
       },
     },
   ];
 
-  return (
-    <Card title="DTR Signatories" variant={false} className="compact-table">
+  const signatoriesTab = (
+    <Card variant={false} className="compact-table">
       <Button
         type="primary"
         onClick={showAddModal}
@@ -489,6 +514,7 @@ const Signatory = () => {
         loading={loading}
         rowKey="_id"
         size="small"
+        scroll={{ x: isMobile ? 400 : 800 }}
         pagination={{
           showSizeChanger: true,
           pageSizeOptions: [5, 10, 20, 50, 100],
@@ -508,6 +534,8 @@ const Signatory = () => {
       />
     </Card>
   );
+
+  return signatoriesTab;
 };
 
 export default Signatory;

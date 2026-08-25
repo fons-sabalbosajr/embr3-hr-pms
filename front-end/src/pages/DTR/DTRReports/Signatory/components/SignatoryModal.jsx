@@ -166,6 +166,30 @@ const SignatoryModal = ({
           </Select>
         </Form.Item>
 
+        <Form.Item
+          name="assignedEmployeeIds"
+          label="Individually Assigned Employees"
+          tooltip="Optional: designate this person as the Payroll Signatory for specific employees, regardless of their unit/section. Takes priority over the Unit/Section designation above on the generated DTR."
+        >
+          <Select
+            mode="multiple"
+            showSearch
+            allowClear
+            placeholder="Select specific employee(s) (optional)"
+            optionFilterProp="children"
+            filterOption={(input, option) =>
+              (option?.children ?? "").toLowerCase().includes(input.toLowerCase())
+            }
+            disabled={readOnly}
+          >
+            {allEmployees.map((employee) => (
+              <Option key={employee.empId} value={employee.empId}>
+                {employee.name}
+              </Option>
+            ))}
+          </Select>
+        </Form.Item>
+
         {!isDefaultSignatory && (
           <>
             <Form.Item

@@ -1,10 +1,26 @@
 // controllers/dtrWorkCalendarController.js
 import DTRLog from "../models/DTRLog.js";
 import Employee from "../models/Employee.js";
+import dayjs from "dayjs";
+import utc from "dayjs/plugin/utc.js";
+import timezone from "dayjs/plugin/timezone.js";
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
+
+const LOCAL_TZ = "Asia/Manila";
+
+const parseInLocalTz = (value) => {
+  if (!value) return dayjs(NaN); // invalid dayjs instance (dayjs.invalid() is not a valid API)
+  if (value instanceof Date || typeof value === "number") return dayjs(value).tz(LOCAL_TZ);
+  const s = String(value);
+  const hasZone = /([zZ]|[+-]\d{2}:\d{2})$/.test(s);
+  return hasZone ? dayjs(s).tz(LOCAL_TZ) : dayjs.tz(s, LOCAL_TZ);
+};
 
 export const getWorkCalendar = async (req, res) => {
   try {
-    const { employeeId } = req.query; // only need employeeId now
+    const { employeeId, startDate, endDate } = req.query; // accept optional date range
 
     if (!employeeId) {
       return res.status(400).json({
@@ -13,22 +29,45 @@ export const getWorkCalendar = async (req, res) => {
       });
     }
 
-    //console.log("Incoming request for employeeId:", employeeId);
-
-    // Find employee
-    const employee = await Employee.findOne({ empId: employeeId });
-    if (!employee) {
-      console.warn(`No employee found for empId: ${employeeId}`);
-    } else {
-      //console.log("Employee found:", employee.empId, employee.name);
+    // Resolve employee by empId first, fallback to _id if provided
+    const normalizeDigits = (v) => (v ? String(v).replace(/\D/g, "").replace(/^0+/, "") : "");
+    let employee = await Employee.findOne({ empId: employeeId }).lean();
+    if (!employee && /^[a-fA-F0-9]{24}$/.test(String(employeeId))) {
+      const byId = await Employee.findById(employeeId).lean();
+      if (byId) employee = byId;
     }
 
-    // Normalize to pure digits and match via normalizedAcNo to be robust across formats
-    const normalizeDigits = (v) => (v ? String(v).replace(/\D/g, "").replace(/^0+/, "") : "");
-    const mappedACNo = normalizeDigits(employeeId);
-    const logs = await DTRLog.find({ normalizedAcNo: mappedACNo }).sort({ Time: 1 });
+    // Build robust AC-No candidates
+    const allowedDigits = new Set();
+    const pushed = (v) => { const d = normalizeDigits(v); if (d) allowedDigits.add(d); };
+    pushed(employeeId);
+    if (employee) {
+      pushed(employee.empId);
+      pushed(employee.empNo);
+      (employee.alternateEmpIds || []).forEach(pushed);
+    }
 
-    //console.log(`Found ${logs.length} logs for AC-No ${mappedACNo}`);
+    const orConds = [];
+    if (allowedDigits.size) {
+      const list = Array.from(allowedDigits);
+      orConds.push({ normalizedAcNo: { $in: list } });
+      orConds.push({ "AC-No": { $in: list } }); // fallback for legacy logs
+    }
+
+    const filter = orConds.length ? { $or: orConds } : {};
+    if (startDate || endDate) {
+      filter.Time = {};
+      if (startDate) {
+        const s = parseInLocalTz(startDate);
+        if (s.isValid()) filter.Time.$gte = s.startOf("day").toDate();
+      }
+      if (endDate) {
+        const e = parseInLocalTz(endDate);
+        if (e.isValid()) filter.Time.$lte = e.endOf("day").toDate();
+      }
+    }
+
+    const logs = await DTRLog.find(filter).sort({ Time: 1 });
 
     const formattedLogs = logs.map((log) => ({
       id: log._id,
@@ -37,8 +76,6 @@ export const getWorkCalendar = async (req, res) => {
       ACNo: log["AC-No"],
       Name: log.Name,
     }));
-
-    //console.log("Formatted logs to return:", formattedLogs);
 
     res.json({ success: true, data: formattedLogs });
   } catch (error) {

@@ -1,4 +1,28 @@
 import DeductionType from "../models/DeductionType.js";
+import { recordAudit } from '../utils/auditHelper.js';
+
+// Validate a deduction/credit payload. Returns an error message string, or null.
+// Prevents negative percentages / amounts / credit days and malformed values.
+const validateDeductionPayload = (b = {}) => {
+  if (!b.name || !String(b.name).trim()) return "Name is required.";
+  if (b.type && !["deduction", "incentive", "leaveCredit"].includes(b.type)) {
+    return "Invalid type.";
+  }
+  const nonNeg = (v, label) => {
+    if (v === undefined || v === null || v === "") return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) return `${label} must be a non-negative number.`;
+    return null;
+  };
+  let e;
+  if ((e = nonNeg(b.amount, "Amount"))) return e;
+  if ((e = nonNeg(b.creditDays, "Credit days"))) return e;
+  if (b.percentage !== undefined && b.percentage !== null && b.percentage !== "") {
+    const p = Number(b.percentage);
+    if (!Number.isFinite(p) || p < 0 || p > 100) return "Percentage must be between 0 and 100.";
+  }
+  return null;
+};
 
 // @desc    Get all deduction types
 // @route   GET /api/deduction-types
@@ -17,8 +41,14 @@ export const getDeductionTypes = async (req, res) => {
 // @access  Private
 export const createDeductionType = async (req, res) => {
   try {
-    const { name, description, type, calculationType, amount, formula, applicableTo } =
-      req.body;
+    const {
+      name, description, type, calculationType, amount, percentage, formula,
+      category, applicableTo, isDefault, enabled, perCutoff, effectiveDate, endDate,
+      creditDays, unit,
+    } = req.body;
+
+    const err = validateDeductionPayload(req.body);
+    if (err) return res.status(400).json({ message: err });
 
     const deductionType = new DeductionType({
       name,
@@ -26,11 +56,21 @@ export const createDeductionType = async (req, res) => {
       type,
       calculationType,
       amount,
+      percentage,
       formula,
+      category,
       applicableTo,
+      isDefault,
+      enabled,
+      perCutoff,
+      effectiveDate,
+      endDate,
+      creditDays,
+      unit,
     });
 
     await deductionType.save();
+    recordAudit('deduction:created', req, { id: String(deductionType._id), name });
     res.status(201).json(deductionType);
   } catch (error) {
     res.status(500).json({ message: "Server Error" });
@@ -42,8 +82,15 @@ export const createDeductionType = async (req, res) => {
 // @access  Private
 export const updateDeductionType = async (req, res) => {
   try {
-    const { name, description, type, calculationType, amount, formula, applicableTo } =
-      req.body;
+    const {
+      name, description, type, calculationType, amount, percentage, formula,
+      category, applicableTo, isDefault, enabled, perCutoff, effectiveDate, endDate,
+      creditDays, unit,
+    } = req.body;
+
+    const err = validateDeductionPayload(req.body);
+    if (err) return res.status(400).json({ message: err });
+
     const deductionType = await DeductionType.findById(req.params.id);
 
     if (!deductionType) {
@@ -55,10 +102,20 @@ export const updateDeductionType = async (req, res) => {
     deductionType.type = type;
     deductionType.calculationType = calculationType;
     deductionType.amount = amount;
-  deductionType.formula = formula;
-  if (applicableTo) deductionType.applicableTo = applicableTo;
+    deductionType.formula = formula;
+    if (percentage !== undefined) deductionType.percentage = percentage;
+    if (category !== undefined) deductionType.category = category;
+    if (applicableTo) deductionType.applicableTo = applicableTo;
+    if (isDefault !== undefined) deductionType.isDefault = isDefault;
+    if (enabled !== undefined) deductionType.enabled = enabled;
+    if (perCutoff !== undefined) deductionType.perCutoff = perCutoff;
+    if (effectiveDate !== undefined) deductionType.effectiveDate = effectiveDate;
+    if (endDate !== undefined) deductionType.endDate = endDate;
+    if (creditDays !== undefined) deductionType.creditDays = creditDays;
+    if (unit !== undefined) deductionType.unit = unit;
 
     await deductionType.save();
+    recordAudit('deduction:updated', req, { id: req.params.id, name });
     res.status(200).json(deductionType);
   } catch (error) {
     res.status(500).json({ message: "Server Error" });
@@ -74,6 +131,7 @@ export const deleteDeductionType = async (req, res) => {
     if (!deductionType) {
       return res.status(404).json({ message: "Deduction type not found" });
     }
+    recordAudit('deduction:deleted', req, { id: req.params.id, name: deductionType.name });
     res.json({ message: "Deduction type deleted successfully" });
   } catch (error) {
     res.status(500).json({ message: error.message });

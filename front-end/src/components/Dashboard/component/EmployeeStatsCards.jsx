@@ -12,6 +12,7 @@ const EmployeeStatsCards = ({
   employeeTypeCounts,
   loadingAttendance,
   lastAttendanceDate,
+  lastTwoAttendanceDates,
   presentCount,
 }) => {
   return (
@@ -25,7 +26,9 @@ const EmployeeStatsCards = ({
               title="Total Employees"
               value={totalEmployees}
               prefix={
-                <UserOutlined style={{ color: "#1890ff", fontSize: 40 }} />
+                <span className="stats-icon-badge">
+                  <UserOutlined className="stats-icon stats-icon-total" />
+                </span>
               }
             />
           )}
@@ -41,7 +44,9 @@ const EmployeeStatsCards = ({
               title="Regular Employees"
               value={employeeTypeCounts.Regular || 0}
               prefix={
-                <TeamOutlined style={{ color: "#52c41a", fontSize: 40 }} />
+                <span className="stats-icon-badge">
+                  <TeamOutlined className="stats-icon stats-icon-regular" />
+                </span>
               }
             />
           )}
@@ -57,7 +62,9 @@ const EmployeeStatsCards = ({
               title="COS Employees"
               value={employeeTypeCounts.COS || 0}
               prefix={
-                <TeamOutlined style={{ color: "#faad14", fontSize: 40 }} />
+                <span className="stats-icon-badge">
+                  <TeamOutlined className="stats-icon stats-icon-cos" />
+                </span>
               }
             />
           )}
@@ -70,10 +77,18 @@ const EmployeeStatsCards = ({
             <Skeleton active paragraph={{ rows: 1 }} />
           ) : (
             <Statistic
-              title={`Present as of ${lastAttendanceDate || "-"}`}
-              value={`${presentCount} / ${totalEmployees}`}
+              title={(() => {
+                if (lastTwoAttendanceDates && lastTwoAttendanceDates.length === 2) {
+                  const [d1, d2] = lastTwoAttendanceDates;
+                  return `Present (${d1} – ${d2})`;
+                }
+                return `Present as of ${lastAttendanceDate || "-"}`;
+              })()}
+              value={`${presentCount}/${totalEmployees}`}
               prefix={
-                <CalendarOutlined style={{ color: "#eb2f96", fontSize: 40 }} />
+                <span className="stats-icon-badge">
+                  <CalendarOutlined className="stats-icon stats-icon-present" />
+                </span>
               }
             />
           )}

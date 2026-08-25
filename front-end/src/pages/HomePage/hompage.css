@@ -1,9 +1,25 @@
 /* HomePage.css */
 
-/* Header Styles */
+/* ─── Root Layout: fixed sider + scrolling inner area ──────────────── */
+.homepage-root-layout {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: row;
+  background: var(--app-content-bg, #f5f5f5);
+}
+
+/* Inner layout (Header + Content + Footer) fills remaining width and scrolls */
+.homepage-root-layout > .ant-layout {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: transparent;
+}
+
+/* Header Styles — fixed at top of inner layout */
 .header {
-  position: sticky;
-  top: 0;
+  flex-shrink: 0;
   z-index: 100;
   padding: 0 24px;
   display: flex;
@@ -15,16 +31,25 @@
   color: var(--app-header-fg, #000);
 }
 
-/* Sidebar (Sider) */
+/* Sidebar (Sider) — fixed full height */
 .sider {
   position: fixed;
   top: 0;
   left: 0;
   height: 100vh;
-  overflow-y: auto;
-  z-index: 1000;
   background: var(--app-sider-bg, #001529);
+  z-index: 101;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
+
+/* Ensure sider internal wrapper is flex as well */
+.ant-layout-sider-children { display: flex; flex-direction: column; min-height: 0; }
+.ant-layout-sider-children > .ant-menu { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
+/* Reserve space for bottom trigger to avoid being overlapped/cut */
+.ant-layout-sider-children > .ant-menu { padding-bottom: 48px; }
+.ant-layout-sider-trigger { margin-top: auto; position: sticky; bottom: 0; }
 
 /* Sider collapse/expand trigger at the bottom */
 .ant-layout-sider-trigger {
@@ -50,8 +75,8 @@
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 10px;
-  padding: 16px;
+  gap: 8px;
+  padding: 10px 12px;
 }
 
 .logo-container.collapsed {
@@ -77,6 +102,71 @@
   color: inherit !important;
 }
 
+/* Compact menu items for denser navigation */
+.ant-layout-sider .ant-menu-item {
+  height: 32px !important;
+  line-height: 32px !important;
+  margin-block: 2px !important;
+  padding-inline: 12px !important;
+  font-size: 13px;
+  display: flex !important;
+  align-items: center !important;
+}
+.ant-layout-sider .ant-menu-submenu-title {
+  height: 32px !important;
+  line-height: 32px !important;
+  margin-block: 2px !important;
+  padding-inline: 12px !important;
+  font-size: 13px;
+  display: flex !important;
+  align-items: center !important;
+}
+.ant-layout-sider .ant-menu-item .anticon,
+.ant-layout-sider .ant-menu-submenu-title .anticon {
+  font-size: 16px !important;
+  min-width: 16px;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+.ant-layout-sider .ant-menu-sub .ant-menu-item {
+  height: 30px !important;
+  line-height: 30px !important;
+  margin-block: 1px !important;
+  font-size: 12px;
+}
+.ant-layout-sider .ant-menu-item-group-title {
+  padding: 4px 12px !important;
+  font-size: 11px;
+}
+
+/* Collapsed sider: center icons properly */
+.ant-layout-sider-collapsed .ant-menu-item {
+  padding-inline: 0 !important;
+  justify-content: center !important;
+  text-align: center;
+}
+.ant-layout-sider-collapsed .ant-menu-submenu-title {
+  padding-inline: 0 !important;
+  justify-content: center !important;
+  text-align: center;
+}
+.ant-layout-sider-collapsed .ant-menu-item .anticon,
+.ant-layout-sider-collapsed .ant-menu-submenu-title .anticon {
+  font-size: 18px !important;
+  margin: 0 !important;
+}
+.ant-layout-sider-collapsed .ant-menu-title-content {
+  display: none !important;
+  width: 0 !important;
+  overflow: hidden !important;
+}
+/* Collapsed sider: hide messaging badge so icon stays centered */
+.ant-layout-sider-collapsed .messaging-menu-item .ant-badge,
+.ant-layout-sider-collapsed .messaging-menu-item .ant-menu-title-content .ant-badge {
+  display: none !important;
+}
+
 /* Main Content Styling */
 .content-wrapper {
   border-radius: 8px;
@@ -88,6 +178,7 @@
 
 /* Footer */
 .ant-layout-footer {
+  flex-shrink: 0;
   padding: 8px 16px;
   font-size: 13px;
   line-height: 1.2;
@@ -95,23 +186,19 @@
   color: var(--app-text-color, #141414);
 }
 
+/* Content area scrolls independently */
 .ant-layout-content { margin-bottom: 10px !important; }
 
-/* Make HomePage main layout fill viewport height so footer stays at bottom */
-.homepage-root-layout {
-  min-height: 100vh;
+/* Content scroll container: the area between header and footer */
+.homepage-content-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
-  background: var(--app-content-bg, #f5f5f5);
 }
-
-.homepage-root-layout > .ant-layout { /* inner layout (Header/Content/Footer) */
-  min-height: 100vh;
-  background: transparent; /* outer handles the bg */
-}
-
-.homepage-root-layout .ant-layout-content { flex: 1 0 auto; }
-.homepage-root-layout .ant-layout-footer { flex-shrink: 0; }
+.homepage-content-scroll > .ant-layout-content { flex: 1 0 auto; }
+.homepage-content-scroll > .ant-layout-footer { flex-shrink: 0; }
 
 /* Icon Button Container (Bell, Message, etc.) */
 .icon-container {
@@ -218,15 +305,19 @@
 }
 
 /* Developer Settings: always danger-styled */
+.ant-layout-sider .ant-menu .developer-menu-item,
+.ant-layout-sider .ant-menu-item.developer-menu-item,
 .developer-menu-item { font-weight: 600; color: #ff4d4f !important; }
 
 /* Hover: subtle red tint with red text */
+.ant-layout-sider .ant-menu .developer-menu-item:hover,
 .developer-menu-item:hover {
   background-color: rgba(255,77,79,0.15) !important;
   color: #ff4d4f !important;
 }
 
 /* Selected (active): stronger red tint with red text */
+.ant-layout-sider .ant-menu-item-selected.developer-menu-item,
 .ant-menu-item-selected.developer-menu-item {
   background-color: rgba(255,77,79,0.25) !important;
   color: #ff4d4f !important;
@@ -235,6 +326,11 @@
 /* Make sure inner text follows the same color rules */
 .developer-menu-item .ant-menu-title-content {
   color: inherit !important;
+}
+
+/* Messaging menu: use normal white styling like other menu items */
+.ant-menu-submenu.messaging-menu-item > .ant-menu-submenu-title .anticon {
+  margin-inline-end: 0;
 }
 
 /* Apply CSS variables to the whole menu to adapt colors */
@@ -303,3 +399,94 @@
 .dtr-admin-modal .dtr-table-compact .ant-table-tbody > tr > td {
   padding: 4px 6px;
 }
+
+/* -------------------------------------------------- */
+/* Responsive Breakpoints                            */
+/* -------------------------------------------------- */
+/* Mobile First baseline (<= 480px) adjustments */
+@media (max-width: 480px) {
+  .header { padding: 0 12px; height: 56px; }
+  .logo-text { display: none; }
+  .content-wrapper { box-shadow: none; border-radius: 0; padding: 8px; }
+  .ant-layout-footer { font-size: 11px; }
+  .icon-trigger { font-size: 16px; }
+}
+
+/* Small Mobile to Tablet (481px - 767px) */
+@media (min-width: 481px) and (max-width: 767px) {
+  .header { padding: 0 16px; }
+  .content-wrapper { padding: 12px; }
+  .logo-text { font-size: 12px; }
+}
+
+/* Tablet (768px - 1080px) */
+@media (min-width: 768px) and (max-width: 1080px) {
+  .header { padding: 0 20px; }
+  .content-wrapper { padding: 16px; }
+  .logo-text { font-size: 11px; }
+  /* Tablet: reduce menu item font sizes for denser nav */
+  .ant-layout-sider .ant-menu-item,
+  .ant-layout-sider .ant-menu-submenu-title {
+    font-size: 12px;
+    line-height: 36px; /* keep vertical rhythm */
+  }
+  .ant-layout-sider .ant-menu-title-content { font-size: 12px; }
+  .ant-layout-sider .ant-menu-item .anticon,
+  .ant-layout-sider .ant-menu-submenu-title .anticon { font-size: 16px; }
+  /* Tablet: narrow the expanded sider width and its internal paddings */
+  .ant-layout-sider { width: 150px !important; max-width: 150px !important; flex: 0 0 150px !important; display:flex; flex-direction:column; }
+  .ant-layout-sider-collapsed { width: 80px !important; max-width: 80px !important; flex: 0 0 80px !important; }
+  .logo-container { padding: 12px; }
+  /* Tablet: smaller Import Biometrics button */
+  .animated-gradient-button { font-size: 12px; padding: 6px 12px; border-radius: 16px; }
+}
+/* Laptop / Desktop (> 1080px) */
+@media (min-width: 1081px) {
+  .header { padding: 0 24px; }
+  .content-wrapper { padding: 20px; }
+}
+
+/* Ensure menu takes remaining vertical space and trigger sits at bottom */
+.ant-layout-sider .ant-menu { flex: 1 1 auto; overflow-y: auto; }
+.ant-layout-sider-trigger { margin-top: auto; }
+
+/* Improve popover layout on very small screens */
+@media (max-width: 600px) {
+  .user-popover .ant-popover-inner { width: 180px; }
+  .popover-item { font-size: 12px; }
+}
+
+/* Optional: hide text in menu items on very narrow screens to save space */
+@media (max-width: 480px) {
+  .ant-layout-sider .ant-menu-item .ant-menu-title-content,
+  .ant-layout-sider .ant-menu-submenu-title .ant-menu-title-content { font-size: 0; }
+  .ant-layout-sider .ant-menu-item .anticon, .ant-layout-sider .ant-menu-submenu-title .anticon { font-size: 18px; }
+}
+
+/* Normalize fixes can go here if normalize.css not added yet */
+/* Example minimal reset to complement Ant Design */
+html { -webkit-text-size-adjust: 100%; }
+img { display: block; max-width: 100%; }
+button { cursor: pointer; }
+
+/* ─── Main Content Area Responsive ──────────────────────────────────────────── */
+@media (max-width: 576px) {
+  .main-content { margin: 8px !important; }
+  .content-wrapper { padding: 8px !important; border-radius: 4px !important; }
+  .header { padding: 0 10px !important; height: 52px; gap: 6px; }
+  .header .icon-trigger { font-size: 16px; }
+  .logo-img { width: 32px; }
+  .logo-container { padding: 10px; }
+  .ant-layout-footer { padding: 6px 10px; font-size: 11px; }
+}
+
+@media (min-width: 577px) and (max-width: 767px) {
+  .main-content { margin: 10px !important; }
+  .content-wrapper { padding: 10px !important; }
+}
+
+@media (min-width: 768px) and (max-width: 1080px) {
+  .main-content { margin: 12px !important; }
+  .content-wrapper { padding: 14px !important; }
+}
+
