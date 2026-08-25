@@ -21,7 +21,7 @@ import { PlusOutlined, EditOutlined, DeleteOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import EmployeeDeductionsPanel from "./EmployeeDeductionsPanel.jsx";
 import axiosInstance from "../../api/axiosInstance.js";
-import { swalSuccess, swalError, swalWarning, swalConfirm } from "../../utils/swalHelper";
+import { swalSuccess, swalError, swalConfirm } from "../../utils/swalHelper";
 import useDemoMode from "../../hooks/useDemoMode";
 
 const { Option } = Select;

@@ -20,7 +20,6 @@ import {
 import {
   swalSuccess,
   swalError,
-  swalWarning,
   swalInfo,
   swalConfirm,
   swalAlert,
@@ -109,7 +108,7 @@ const HomePage = () => {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isFeatureModalOpen, setIsFeatureModalOpen] = useState(false);
-  const { notifications, setNotifications, messages, setMessages } =
+  const { notifications, setNotifications, messages } =
     useContext(NotificationsContext);
   const [devNotifications, setDevNotifications] = useState([]);
   const [devNotificationsLoading, setDevNotificationsLoading] = useState(true);
@@ -266,10 +265,6 @@ const HomePage = () => {
     }
   };
 
-  const handleOpenDevSettings = () => {
-    navigate("/settings/developer-settings");
-  };
-  
   const handleOpenBugReports = async () => {
     setBugListOpen(true);
     setBugListLoading(true);
@@ -1094,7 +1089,8 @@ const HomePage = () => {
   }, [isNotificationModalOpen, selectedNotification]);
 
   // ---- Messages Modal Logic ----
-  const openMessageModal = async (m) => {
+  // Reserved for the messages feature; not yet wired to a control.
+  const _openMessageModal = async (m) => {
     // Messages feature reserved; do not mark as read on the server yet.
     setSelectedMessage(m);
     setIsMessageModalOpen(true);

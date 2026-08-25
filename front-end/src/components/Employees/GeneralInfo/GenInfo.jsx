@@ -62,9 +62,9 @@ const GenInfo = () => {
   const [modalType, setModalType] = useState("add"); // 'add' or 'upload'
   const [employeeData, setEmployeeData] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [designationOptions, setDesignationOptions] = useState([]);
-  const [positionOptions, setPositionOptions] = useState([]);
-  const [typeOptions, setTypeOptions] = useState([]);
+  const [, setDesignationOptions] = useState([]);
+  const [, setPositionOptions] = useState([]);
+  const [, setTypeOptions] = useState([]);
   const [searchKeyword, setSearchKeyword] = useState("");
   const [modalVisible, setModalVisible] = useState(false);
   const [modalMode, setModalMode] = useState(null); // 'edit' or 'report'
@@ -1358,7 +1358,7 @@ const GenInfo = () => {
               setCurrentPage(page);
               setPageSize(newPageSize);
             },
-            showTotal: (total, range) => (
+            showTotal: (total, _range) => (
               <div
                 style={{
                   display: "flex",

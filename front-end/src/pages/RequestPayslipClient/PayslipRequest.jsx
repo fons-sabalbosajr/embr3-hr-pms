@@ -8,7 +8,6 @@ import {
   DatePicker,
   AutoComplete,
   ConfigProvider,
-  Grid,
   theme,
 } from "antd";
 import { swalSuccess, swalError, swalWarning } from "../../utils/swalHelper";
@@ -23,8 +22,6 @@ const { Title, Text } = Typography;
 
 const PayslipRequest = () => {
   const [form] = Form.useForm();
-  const screens = Grid.useBreakpoint();
-  const isMobile = !screens.md;
   const [submitting, setSubmitting] = useState(false);
   const [latestCutoff, setLatestCutoff] = useState(null);
   const [cutoffLoading, setCutoffLoading] = useState(true);

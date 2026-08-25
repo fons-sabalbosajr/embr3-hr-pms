@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState } from "react";
 import useDemoMode from "../../../hooks/useDemoMode";
 import useAuth from "../../../hooks/useAuth";
 import { swalSuccess, swalError, swalWarning, swalConfirm } from "../../../utils/swalHelper";
@@ -886,7 +886,7 @@ const Trainings = () => {
               name="participants"
               rules={[
                 {
-                  validator: (_, value) =>
+                  validator: (_, _value) =>
                     selectedParticipants && selectedParticipants.length
                       ? Promise.resolve()
                       : Promise.reject(new Error("Select participants")),

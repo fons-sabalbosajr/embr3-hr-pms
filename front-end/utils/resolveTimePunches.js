@@ -114,7 +114,7 @@ export function resolveTimePunches(logs, opts = {}) {
  * @returns {{ timeIn: Date|null, breakOut: Date|null, breakIn: Date|null, timeOut: Date|null }}
  */
 export function resolveTimePunchesRaw(logs, opts = {}) {
-  const { tz = LOCAL_TZ, defaultBreak = true } = opts;
+  const { tz = LOCAL_TZ } = opts;
 
   const result = { timeIn: null, breakOut: null, breakIn: null, timeOut: null };
 

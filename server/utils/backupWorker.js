@@ -11,8 +11,28 @@ if (!USE_DRIVE && !fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recur
 
 let running = false;
 
+// Poll timers are unref'd so they never hold the Node event loop open. The
+// worker still polls for as long as the server process is alive (the listening
+// HTTP server keeps the loop running); without this, importing this module was
+// enough to stop a process from ever exiting — which hung `npm test`.
+function scheduleNextRun(delay) {
+  const timer = setTimeout(
+    () => processPendingJobs().catch((err) => console.error(err)),
+    delay
+  );
+  if (typeof timer.unref === 'function') timer.unref();
+  return timer;
+}
+
 export async function processPendingJobs() {
   if (running) return;
+  // Nothing to poll until Mongo is connected (readyState 1 = connected). Re-check
+  // shortly rather than querying a disconnected client, which throws once the
+  // database goes away — e.g. when a test suite tears down its in-memory server.
+  if (mongoose.connection.readyState !== 1) {
+    scheduleNextRun(1500);
+    return;
+  }
   running = true;
   try {
     // find one pending job
@@ -109,11 +129,11 @@ export async function processPendingJobs() {
   } finally {
     running = false;
     // schedule next check
-    setTimeout(() => processPendingJobs().catch(err => console.error(err)), 1500);
+    scheduleNextRun(1500);
   }
 }
 
 // start processing immediately
-setTimeout(() => processPendingJobs().catch(err => console.error(err)), 500);
+scheduleNextRun(500);
 
 export default { processPendingJobs };

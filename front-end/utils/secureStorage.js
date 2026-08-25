@@ -160,7 +160,7 @@ export const secureHardenAll = () => {
     }
   } catch (e) {
     // non-fatal
-    // eslint-disable-next-line no-console
+
     console.warn('secureHardenAll failed', e);
   }
 };
@@ -284,7 +284,7 @@ export const secureSessionHardenAll = () => {
       }
     }
   } catch (e) {
-    // eslint-disable-next-line no-console
+
     console.warn('secureSessionHardenAll failed', e);
   }
 };

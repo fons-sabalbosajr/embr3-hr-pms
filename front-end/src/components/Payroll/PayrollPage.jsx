@@ -41,7 +41,7 @@ import useNotify from "../../hooks/useNotify";
 import useAuth from "../../hooks/useAuth";
 import { previewPayroll, savePayroll, getCutoffs, getNationalHolidaysForRange } from "../../api/payrollAPI";
 import { getEmployees } from "../../api/employeeAPI";
-import { minutesToHM, peso, exportPayrollToExcel } from "../../../utils/exportPayroll";
+import { peso, exportPayrollToExcel } from "../../../utils/exportPayroll";
 import PayrollDetailModal from "./PayrollDetailModal";
 import "./payroll.css";
 

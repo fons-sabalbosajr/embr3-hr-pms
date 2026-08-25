@@ -10,22 +10,8 @@ const DTRTable = ({
   dtrDays,
   dtrLogs,
   selectedRecord,
-  handleViewDTR,
-  handlePrintSelected,
-  handleAddToPrinterTray,
   rowSelection, // <-- new
 }) => {
-  const printMenu = (employee) => (
-    <Menu>
-      <Menu.Item
-        key="addToTray"
-        onClick={() => handleAddToPrinterTray(employee)}
-      >
-        Add to Printer Tray
-      </Menu.Item>
-    </Menu>
-  );
-
   return (
     <Table
       rowKey={(record) => record.stableKey || record._id || record.empId || record.empNo || record.name}

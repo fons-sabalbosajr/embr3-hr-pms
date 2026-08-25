@@ -416,18 +416,23 @@ export const updateNotification = async (req, res) => {
     const onlyDataVisible = requestedKeys.length > 0 && requestedKeys.every((k) => k === 'dataVisible');
     const onlyHidden = requestedKeys.length > 0 && requestedKeys.every((k) => k === 'hidden');
 
+    // Developer/admin accounts are privileged, matching deleteNotification and the
+    // route-level requirePermissions() guard (which admits userType 'developer').
+    const isPrivileged = caller.isAdmin || caller.canAccessDeveloper || caller.userType === 'developer' || caller.canSeeDev;
+    const canManageNotifications = isPrivileged || caller.canManageNotifications || caller.canAccessNotifications;
+
     if (onlyDataVisible) {
-      if (!(caller.isAdmin || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev)) {
+      if (!canManageNotifications) {
         return res.status(403).json({ success: false, message: 'Forbidden: insufficient permissions to modify visibility' });
       }
     } else if (onlyHidden) {
       // Allow notification managers to toggle hidden as well
-      if (!(caller.isAdmin || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev)) {
+      if (!canManageNotifications) {
         return res.status(403).json({ success: false, message: 'Forbidden: insufficient permissions to modify hidden flag' });
       }
     } else {
       // For other modifications (title, body, meta), require developer/admin access
-      if (!(caller.isAdmin || caller.canAccessDeveloper || caller.userType === 'developer' || caller.canSeeDev)) {
+      if (!isPrivileged) {
         return res.status(403).json({ success: false, message: 'Forbidden: insufficient permissions' });
       }
     }

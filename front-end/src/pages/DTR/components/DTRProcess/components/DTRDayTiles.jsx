@@ -205,8 +205,6 @@ const DTRDayTiles = ({
           return items.map((i) => i.formatted).join(", ");
         };
 
-        const primaryTimeIn = getPrimaryForLabel("Time In", dayLogs?.["Time In"]);
-        const primaryTimeOut = getPrimaryForLabel("Time Out", dayLogs?.["Time Out"]);
         const primaryOTIn = getPrimaryForLabel("OT In", dayLogs?.["OT In"]);
         const primaryOTOut = getPrimaryForLabel("OT Out", dayLogs?.["OT Out"]);
         const hasOT = !!(primaryOTIn || primaryOTOut);

@@ -50,7 +50,7 @@ const RecentAttendanceTable = ({
 
       if (uniqueDates.length >= 2) {
         const lastTwo = uniqueDates.slice(-2); // [older, newer]
-        const [d1, d2] = lastTwo;
+        const [, d2] = lastTwo;
 
         const hasAnyRecord = (att) => {
           if (!att) return false;

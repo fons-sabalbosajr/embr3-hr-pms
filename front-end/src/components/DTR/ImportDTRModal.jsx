@@ -13,7 +13,6 @@ import { swalSuccess, swalError, swalWarning } from "../../utils/swalHelper";
 import * as XLSX from "xlsx";
 import PropTypes from "prop-types";
 import { useState } from "react";
-import useDemoMode from "../../hooks/useDemoMode";
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import axios from "../../api/axiosInstance";
@@ -38,9 +37,9 @@ const EditableCell = ({
   editing,
   dataIndex,
   title,
-  record,
+  record: _record, // destructured so it is not forwarded to the DOM
   children,
-  inputType, // destructure so it is not forwarded to the DOM
+  inputType: _inputType, // destructured so it is not forwarded to the DOM
   ...restProps
 }) => (
   <td {...restProps}>

@@ -254,15 +254,7 @@ const OtherDetails = ({ employee }) => {
     }
   };
 
-  const dtrDocs = docs.filter((d) => d.docType === "DTR");
   const otherDocs = docs.filter((d) => d.docType !== "DTR");
-
-  const formatSize = (s) => {
-    if (!s && s !== 0) return "-";
-    const kb = s / 1024;
-    const mb = kb / 1024;
-    return mb >= 1 ? `${mb.toFixed(2)} MB` : `${kb.toFixed(1)} KB`;
-  };
 
   const getDownloadUrl = (r) => {
     if (!r) return null;
@@ -300,7 +292,7 @@ const OtherDetails = ({ employee }) => {
       dataIndex: "docType",
       key: "docType",
       width: 140,
-      render: (t, r) => (
+      render: (t, _r) => (
         <>
           <Tag color={docColors[t] || "default"}>{t}</Tag>
           {t === "DTR" && (

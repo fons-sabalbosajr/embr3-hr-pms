@@ -40,12 +40,11 @@ const PieChartComponent = lazy(() =>
 
 import EmployeeStatsCards from "./component/EmployeeStatsCards";
 import RecentAttendanceTable from "./component/RecentAttendanceTable";
-import { getRecentAttendance } from "../../api/dtrAPI";
 import EmployeesPerSectionTable from "./component/EmployeesPerSectionTable";
 
 const Dashboard = () => {
   const [employees, setEmployees] = useState([]);
-  const [users, setUsers] = useState([]);
+  const [, setUsers] = useState([]);
   const employeesRef = useRef(employees);
   employeesRef.current = employees;
 
@@ -56,7 +55,7 @@ const Dashboard = () => {
   const [employeeTypeCounts, setEmployeeTypeCounts] = useState({});
   const [presentCount, setPresentCount] = useState(0);
   const [lastAttendanceDate, setLastAttendanceDate] = useState(null);
-  const [recentAttendance, setRecentAttendance] = useState([]); // raw merged logs latest day
+  const [, setRecentAttendance] = useState([]); // raw merged logs latest day
   const [attendanceRows, setAttendanceRows] = useState([]); // multi-day normalized rows for table
   const [lastTwoAttendanceDates, setLastTwoAttendanceDates] = useState(null);
   // Latest biometrics (DTR data) cut-off end date (anchor for attendance)
@@ -361,8 +360,6 @@ const Dashboard = () => {
           }
           return null;
         };
-        const toTimeStr = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
         const latestDay = days[1];
         for (const d of days) {
           const logs = cache.has(d) ? cache.get(d) : await fetchLogsForDay(d);
@@ -497,11 +494,6 @@ const Dashboard = () => {
     }
     try {
       setTileLoading((s) => ({ ...s, dtr: true }));
-
-      const acs = [selectedEmployee.empId, ...(selectedEmployee.alternateEmpIds || [])]
-        .filter(Boolean)
-        .map((a) => a.replace(/\D/g, ""));
-      const acParam = acs[0];
 
       // Prefer to request logs by the DTR record cut-off range to avoid mismatches
       const startDate = selectedDtrRecord?.DTR_Cut_Off?.start;

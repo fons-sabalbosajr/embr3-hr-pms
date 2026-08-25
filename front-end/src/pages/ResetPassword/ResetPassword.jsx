@@ -64,7 +64,7 @@ const ResetPassword = () => {
               { required: true, message: "Please enter your new password" },
               { min: securityRules.passwordMinLength, message: `Minimum ${securityRules.passwordMinLength} characters` },
               ...(securityRules.passwordRequiresNumber ? [{ pattern: /\d/, message: "Must contain a number" }] : []),
-              ...(securityRules.passwordRequiresSymbol ? [{ pattern: /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?`~]/, message: "Must contain a special character" }] : []),
+              ...(securityRules.passwordRequiresSymbol ? [{ pattern: /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/, message: "Must contain a special character" }] : []),
             ]}
           >
             <Input.Password prefix={<LockOutlined />} placeholder="New password" size="large" />

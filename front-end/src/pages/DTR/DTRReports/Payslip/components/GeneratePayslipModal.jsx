@@ -120,7 +120,7 @@ const DeductionRow = ({
           style={{ marginBottom: 0 }}
         >
           <InputNumber
-            
+
             min={0}
             precision={2}
             style={{ width: "100%", ...colorStyle }}
@@ -180,7 +180,7 @@ const GeneratePayslipModal = ({
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [refreshCounter, setRefreshCounter] = useState(0);
   const [currentPayslipData, setCurrentPayslipData] = useState(null);
-  const [payslipNumber, setPayslipNumber] = useState(null);
+  const [, setPayslipNumber] = useState(null);
   const [deductionTypes, setDeductionTypes] = useState([]);
   const { isDemoActive, isDemoUser } = useDemoMode();
   const { withLoading } = useLoading();
@@ -266,7 +266,7 @@ const GeneratePayslipModal = ({
       }
     } catch (e) {
       // non-fatal; keep UI resilient
-      // eslint-disable-next-line no-console
+
       console.warn("Failed to sync gross values into form", e);
     }
   }, [firstCutOffGross, secondCutOffGross, cutOffDateRange, form]);
@@ -315,9 +315,6 @@ const GeneratePayslipModal = ({
         form.getFieldValue("secondCutOffGross") ??
         secondCutOffGross ??
         ratePerMonthValue / 2;
-      const firstCutOffNetPayValue =
-        form.getFieldValue("firstCutOffNetPay") ?? firstCutOffNetPay;
-
       // Helper for tax calculations
       const calculateTax = (earnings, deductions) => {
         const otherDeductions = (deductions || []).filter(
@@ -449,12 +446,6 @@ const GeneratePayslipModal = ({
         setPdfPreview(previewUri);
       } else {
         // Contract employees
-        const earnedForPeriodValue =
-          earningsForPeriod ??
-          form.getFieldValue("firstCutOffGross") ??
-          firstCutOffGross ??
-          ratePerMonthValue / 2;
-
         const payslipData = {
           name: selectedEmployee.name,
           empId: selectedEmployee.empId,

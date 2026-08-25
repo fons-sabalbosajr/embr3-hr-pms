@@ -1,6 +1,6 @@
 import axios from "axios";
 import { swalError } from "../utils/swalHelper";
-import { secureRetrieve, secureRemove, secureStore, secureGet, secureSessionGet, secureSessionRemove, secureClearAll } from "../../utils/secureStorage";
+import { secureRetrieve, secureGet, secureSessionGet, secureClearAll } from "../../utils/secureStorage";
 import demoActions from "../utils/demoActionsRegistry";
 
 // Prefer explicit API base via VITE_API_URL; fall back to Vite dev proxy path '/api' for local dev
@@ -94,7 +94,9 @@ axiosInstance.interceptors.response.use(
         }, 3000);
       }
 
-      const unauthorizedPath = `${base}/unauthorized` || "/unauthorized";
+      // `base` is "" when the app is served from the domain root, which already
+      // yields "/unauthorized" — the old `|| "/unauthorized"` fallback was dead.
+      const unauthorizedPath = `${base}/unauthorized`;
       const alreadyOnUnauthorized = window.location.pathname.endsWith("/unauthorized");
 
       if (!isPublicRoute && !alreadyOnUnauthorized) {
@@ -141,7 +143,7 @@ axiosInstance.interceptors.response.use(
         swalError("Session expired. Please log in again.");
       }
 
-      const authPath = `${base}/admin` || "/admin";
+      const authPath = `${base}/admin`;
 
       // If not on a public page, redirect to /admin. On public pages, just clear token and stay.
       const alreadyOnAuth = window.location.pathname.endsWith("/admin");

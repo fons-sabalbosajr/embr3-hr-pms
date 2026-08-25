@@ -282,7 +282,7 @@ const AccountsSettings = () => {
                   { required: true },
                   { min: appSettings?.security?.passwordMinLength || 8, message: `Password must be at least ${appSettings?.security?.passwordMinLength || 8} characters` },
                   ...(appSettings?.security?.passwordRequiresNumber !== false ? [{ pattern: /\d/, message: "Password must contain at least one number" }] : []),
-                  ...(appSettings?.security?.passwordRequiresSymbol !== false ? [{ pattern: /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?`~]/, message: "Password must contain at least one special character" }] : []),
+                  ...(appSettings?.security?.passwordRequiresSymbol !== false ? [{ pattern: /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/, message: "Password must contain at least one special character" }] : []),
                 ]}>
                   <Input.Password />
                 </Form.Item>

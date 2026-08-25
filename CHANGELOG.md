@@ -6,6 +6,47 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-08-25
+
+### Fixed
+- Developers could not toggle a notification's `dataVisible` or `hidden` flag.
+  `updateNotification` re-checked permissions inline, and those two branches
+  omitted `canAccessDeveloper` / `userType === 'developer'` even though the
+  route guard and the sibling `deleteNotification` both treat developers as
+  privileged. A developer could edit a notification's title but not its
+  visibility, and the endpoint returned 403.
+- `npm test` in `server/` never terminated. `backupWorker.js` scheduled a
+  self-renewing `setTimeout` on import, which held the Node event loop open
+  forever. Poll timers are now `unref()`'d, and the worker skips its database
+  query while Mongo is disconnected instead of throwing
+  `MongoNotConnectedError` against a torn-down test database.
+- Developer Settings could crash with "Rendered more hooks than during the
+  previous render". Two early returns (`if (error)` and the `canSeeDev`
+  permission gate) sat above roughly a dozen hooks, so the hook count changed
+  once the async-loaded `user` resolved and `canSeeDev` flipped. Both guards
+  now sit below every hook.
+- The "Earn for the period" row of the generated payslip had a stray comma
+  producing a sparse array, giving that row six columns with an undefined hole
+  where every other row has five.
+- DTR Logs column filters (date, AC-No, employee name) called `useState`
+  inside Ant Design `filterDropdown` render props, which are not components.
+  Extracted into `DateFilterDropdown` and `TextFilterDropdown`.
+- Removed two dead `|| "/unauthorized"` / `|| "/admin"` fallbacks in
+  `axiosInstance` that could never be reached, since a template literal with a
+  literal suffix is always truthy.
+
+### Changed
+- ESLint config aligned with the codebase's conventions: `caughtErrors: 'none'`
+  (ESLint 9 changed this default, which turned the existing `catch (_) {}`
+  idiom into ~270 errors), `allowEmptyCatch`, Node globals for build config
+  files, and `react-refresh/only-export-components` disabled for
+  `src/context/**`, where exporting a context and its hook beside the provider
+  is the idiomatic pattern.
+- Removed unused imports, variables, state setters, and dead functions across
+  the front-end. `npm run lint` now reports 0 errors (33
+  `react-hooks/exhaustive-deps` warnings remain, deliberately untouched —
+  changing dependency arrays can introduce render loops or stale closures).
+
 ## [1.0.2] - 2026-08-25
 
 First release cut from `main`. The accumulated UAT work (1.0.0 and 1.0.1) is
@@ -100,7 +141,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.3...HEAD
+[1.0.3]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/releases/tag/v1.0.0

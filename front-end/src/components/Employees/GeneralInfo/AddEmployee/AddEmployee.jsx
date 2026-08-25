@@ -27,7 +27,7 @@ const AddEmployee = ({ onClose, onEmpNoChange }) => {
   const [showSectionRemove, setShowSectionRemove] = useState(false);
   const [showDivisionRemove, setShowDivisionRemove] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [empNoLoading, setEmpNoLoading] = useState(false);
+  const [, setEmpNoLoading] = useState(false);
 
   // Fetch dropdown options from existing employees
   useEffect(() => {

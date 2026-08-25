@@ -90,7 +90,7 @@ const AddSalaryInfo = ({ onClose }) => {
     form.setFieldsValue({ employeeId: null }); // Reset employee selection
   };
 
-  const handleFormValuesChange = (changedValues, allValues) => {
+  const handleFormValuesChange = (changedValues, _allValues) => {
     if (changedValues.ratePerMonth !== undefined) {
       const cutOffRate = (changedValues.ratePerMonth || 0) / 2;
       form.setFieldsValue({ cutOffRate });

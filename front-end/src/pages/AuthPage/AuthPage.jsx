@@ -130,7 +130,8 @@ const AuthPage = () => {
       return swalError("Passwords do not match");
     try {
       setLoading(true);
-      const { confirmPassword, ...ud } = values;
+      // confirmPassword is destructured only to keep it out of the payload
+      const { confirmPassword: _confirmPassword, ...ud } = values;
       await axios.post("/users/signup", ud);
       Swal.fire({
         title: "Registration Submitted!",
@@ -343,7 +344,7 @@ const AuthPage = () => {
               ...(securityRules.passwordRequiresSymbol
                 ? [
                     {
-                      pattern: /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?`~]/,
+                      pattern: /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/,
                       message: "Must contain a special character",
                     },
                   ]

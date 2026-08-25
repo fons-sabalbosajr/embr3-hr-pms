@@ -48,9 +48,9 @@ const Payslip = () => {
   const [searchKeyword, setSearchKeyword] = useState("");
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [activeTab, setActiveTab] = useState("Regular");
-  const [deductions, setDeductions] = useState([]);
+  const [, setDeductions] = useState([]);
   const [cutOffPay, setCutOffPay] = useState(0);
-  const [netPay, setNetPay] = useState(0);
+  const [, setNetPay] = useState(0);
   const [isFullMonthRange, setIsFullMonthRange] = useState(false);
   const [firstCutOffTotalDeductions, setFirstCutOffTotalDeductions] =
     useState(0);

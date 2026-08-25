@@ -34,8 +34,8 @@ const SalaryInfo = () => {
   const demoDeleteDisabled = isDemoActive; // Disable deletes in demo
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalType, setModalType] = useState("add"); // 'add' or 'edit'
-  const [employeeData, setEmployeeData] = useState([]);
-  const [employeeSalaryData, setEmployeeSalaryData] = useState([]);
+  const [, setEmployeeData] = useState([]);
+  const [, setEmployeeSalaryData] = useState([]);
   const [combinedData, setCombinedData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchKeyword, setSearchKeyword] = useState("");

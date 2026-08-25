@@ -107,7 +107,7 @@ const DevSettings = () => {
   const [devInfo, setDevInfo] = useState(null);
 
   const [settingsLoading, setSettingsLoading] = useState(true);
-  const [settingsError, setSettingsError] = useState(null);
+  const [, setSettingsError] = useState(null);
   const [settings, setSettings] = useState(null);
   const [form] = Form.useForm();
   const [activeTab, setActiveTab] = useState("runtime");
@@ -126,10 +126,6 @@ const DevSettings = () => {
     user?.canSeeDev ||
     user?.canManageNotifications ||
     user?.canAccessNotifications;
-  const isDemoUser = user?.isDemo;
-
-  // Consolidated hooks (declare once, in stable order)
-  const [settingsLoadingLocal, setSettingsLoadingLocal] = useState(false);
 
   // Attendance preview
   const [attendanceLoading, setAttendanceLoading] = useState(false);
@@ -309,7 +305,7 @@ const DevSettings = () => {
   const [drivePage, setDrivePage] = useState(1);
   const [drivePageSize, setDrivePageSize] = useState(5);
   const isDriveProvider = devInfo?.storageProvider === 'drive';
-  const fetchDriveFiles = async (nextPathOrFolderId, folderName) => {
+  const fetchDriveFiles = async (nextPathOrFolderId, _folderName) => {
     try {
       setDriveLoading(true);
       let params = {};
@@ -1297,17 +1293,6 @@ const DevSettings = () => {
     }
   }, [activeTab, settings, form]);
 
-  if (!canSeeDev) {
-    return (
-      <Alert
-        type="warning"
-        message="Insufficient permissions"
-        description="You don't have access to Developer Settings."
-        showIcon
-      />
-    );
-  }
-
   // Allow deep-link to tabs via ?tab=... (supports aliases)
   useEffect(() => {
     const t = (searchParams.get("tab") || "").toLowerCase();
@@ -1349,17 +1334,6 @@ const DevSettings = () => {
       if (curr !== activeTab) setSearchParams({ tab: activeTab });
     } catch (_) {}
   }, [activeTab, didInitFromUrl]);
-
-  if (error) {
-    return (
-      <Alert
-        type="error"
-        message="Failed to load Developer Settings"
-        description={error}
-        showIcon
-      />
-    );
-  }
 
   const onSaveSettings = async (values) => {
     try {
@@ -2035,6 +2009,34 @@ const DevSettings = () => {
     loadNotes();
   }, [deploymentModalOpen]);
 
+  if (error) {
+    return (
+      <Alert
+        type="error"
+        message="Failed to load Developer Settings"
+        description={error}
+        showIcon
+      />
+    );
+  }
+
+  // Permission gate. This must sit below every hook above: `canSeeDev` is
+  // derived from an async-loaded `user`, so it flips false -> true after the
+  // auth context resolves. Returning early above the hooks changed the hook
+  // count between renders, which makes React throw "Rendered more hooks than
+  // during the previous render". Every hook above is local state or is
+  // self-guarded, so running them for an unauthorized user issues no requests.
+  if (!canSeeDev) {
+    return (
+      <Alert
+        type="warning"
+        message="Insufficient permissions"
+        description="You don't have access to Developer Settings."
+        showIcon
+      />
+    );
+  }
+
   const fetchAttendancePreview = async (range) => {
     try {
       setAttendanceLoading(true);
@@ -2382,7 +2384,7 @@ const DevSettings = () => {
     if (!selectedCollection) return swalWarning("Select collection");
     try {
       // create async job
-      const res = await axiosInstance.post("/dev/backup-jobs", {
+      await axiosInstance.post("/dev/backup-jobs", {
         collection: selectedCollection,
         format: backupFormat,
       });

@@ -238,7 +238,6 @@ const generatePdfDoc = (payslipData, payslipNumber, isFullMonthRange) => {
     [
       "Earn for the period",
       formatCurrency(safePayslipData.grossIncome.rate),
-      ,
       "",
       "",
       "",

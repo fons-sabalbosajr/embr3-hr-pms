@@ -2,14 +2,12 @@ import React, { useEffect, useState } from "react";
 import { Typography, Table, Tag, Button, Space, Input } from "antd";
 import dayjs from "dayjs";
 import axiosInstance from "../../api/axiosInstance";
-import useAuth from "../../hooks/useAuth";
 import { swalError } from "../../utils/swalHelper";
 
 const { Title, Text } = Typography;
 const { Search } = Input;
 
 const Notifications = () => {
-  const { user } = useAuth();
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchText, setSearchText] = useState("");

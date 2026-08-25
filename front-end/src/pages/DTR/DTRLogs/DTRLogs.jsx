@@ -16,7 +16,7 @@ import {
   Pagination,
   Grid,
 } from "antd";
-import { swalError, swalInfo } from "../../../utils/swalHelper";
+import { swalError } from "../../../utils/swalHelper";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
@@ -118,6 +118,117 @@ const groupDTRLogs = (logs) => {
   });
 
   return groupedArr.map((item, idx) => ({ ...item, no: idx + 1 }));
+};
+
+// Ant Design calls `filterDropdown` as a render prop, so hooks written inline
+// there are not owned by a real component and break the Rules of Hooks. These
+// two components hold that state properly. They live at module scope so their
+// identity is stable across DTRLogs renders — defining them inside the parent
+// would remount the dropdown and drop its input on every render.
+const DateFilterDropdown = ({
+  setSelectedKeys,
+  confirm,
+  clearFilters,
+  dateFilter,
+  setDateFilter,
+}) => {
+  const [localDate, setLocalDate] = useState(dateFilter);
+
+  const onChange = (date) => {
+    setLocalDate(date);
+    setSelectedKeys(date ? [date] : []);
+  };
+
+  const onConfirm = () => {
+    setDateFilter(localDate);
+    confirm();
+  };
+
+  const onClear = () => {
+    clearFilters();
+    setLocalDate(null);
+    setDateFilter(null);
+  };
+
+  return (
+    <div style={{ padding: 8 }}>
+      <DatePicker
+        value={localDate}
+        onChange={onChange}
+        format="MM/DD/YYYY"
+        allowClear
+        autoFocus
+        style={{ marginBottom: 8, display: "block" }}
+      />
+      <Space>
+        <Button
+          type="primary"
+          onClick={onConfirm}
+          size="small"
+          style={{ width: 90 }}
+        >
+          Filter
+        </Button>
+        <Button onClick={onClear} size="small" style={{ width: 90 }}>
+          Reset
+        </Button>
+      </Space>
+    </div>
+  );
+};
+
+const TextFilterDropdown = ({
+  setSelectedKeys,
+  selectedKeys,
+  confirm,
+  clearFilters,
+  placeholder,
+  onApply,
+}) => {
+  const [searchText, setSearchText] = useState(selectedKeys[0] || "");
+
+  const onInputChange = (e) => {
+    setSearchText(e.target.value);
+    setSelectedKeys(e.target.value ? [e.target.value] : []);
+  };
+
+  const onConfirm = () => {
+    confirm();
+    onApply(searchText);
+  };
+
+  const onClear = () => {
+    clearFilters();
+    setSearchText("");
+    onApply("");
+  };
+
+  return (
+    <div style={{ padding: 8 }}>
+      <Input
+        placeholder={placeholder}
+        value={searchText}
+        onChange={onInputChange}
+        onPressEnter={onConfirm}
+        style={{ marginBottom: 8, display: "block" }}
+        autoFocus
+        allowClear
+      />
+      <Space>
+        <Button
+          type="primary"
+          onClick={onConfirm}
+          size="small"
+          style={{ width: 90 }}
+        >
+          Search
+        </Button>
+        <Button onClick={onClear} size="small" style={{ width: 90 }}>
+          Reset
+        </Button>
+      </Space>
+    </div>
+  );
 };
 
 const DTRLogs = () => {
@@ -444,56 +555,13 @@ const DTRLogs = () => {
         return (av.isValid() ? av.valueOf() : 0) - (bv.isValid() ? bv.valueOf() : 0);
       },
       sortDirections: ["ascend", "descend"],
-      filterDropdown: ({
-        setSelectedKeys,
-        selectedKeys,
-        confirm,
-        clearFilters,
-      }) => {
-        const [localDate, setLocalDate] = React.useState(dateFilter);
-
-        const onChange = (date) => {
-          setLocalDate(date);
-          setSelectedKeys(date ? [date] : []);
-        };
-
-        const onConfirm = () => {
-          setDateFilter(localDate);
-          confirm();
-        };
-
-        const onClear = () => {
-          clearFilters();
-          setLocalDate(null);
-          setDateFilter(null);
-        };
-
-        return (
-          <div style={{ padding: 8 }}>
-            <DatePicker
-              value={localDate}
-              onChange={onChange}
-              format="MM/DD/YYYY"
-              allowClear
-              autoFocus
-              style={{ marginBottom: 8, display: "block" }}
-            />
-            <Space>
-              <Button
-                type="primary"
-                onClick={onConfirm}
-                size="small"
-                style={{ width: 90 }}
-              >
-                Filter
-              </Button>
-              <Button onClick={onClear} size="small" style={{ width: 90 }}>
-                Reset
-              </Button>
-            </Space>
-          </div>
-        );
-      },
+      filterDropdown: (props) => (
+        <DateFilterDropdown
+          {...props}
+          dateFilter={dateFilter}
+          setDateFilter={setDateFilter}
+        />
+      ),
       filteredValue: dateFilter ? [dateFilter.format("YYYY-MM-DD")] : null,
       // Removed onFilter to prevent AntD internal filtering
       render: (text) => {
@@ -521,57 +589,13 @@ const DTRLogs = () => {
       key: "acNos",
       align: "center",
       width: isMobile ? 120 : 200,
-      filterDropdown: ({
-        setSelectedKeys,
-        selectedKeys,
-        confirm,
-        clearFilters,
-      }) => {
-        const [searchText, setSearchText] = useState(selectedKeys[0] || "");
-
-        const onInputChange = (e) => {
-          setSearchText(e.target.value);
-          setSelectedKeys(e.target.value ? [e.target.value] : []);
-        };
-
-        const onConfirm = () => {
-          confirm();
-          setAcNoFilter(searchText);
-        };
-
-        const onClear = () => {
-          clearFilters();
-          setSearchText("");
-          setAcNoFilter("");
-        };
-
-        return (
-          <div style={{ padding: 8 }}>
-            <Input
-              placeholder="Search AC-No"
-              value={searchText}
-              onChange={onInputChange}
-              onPressEnter={onConfirm}
-              style={{ marginBottom: 8, display: "block" }}
-              autoFocus
-              allowClear
-            />
-            <Space>
-              <Button
-                type="primary"
-                onClick={onConfirm}
-                size="small"
-                style={{ width: 90 }}
-              >
-                Search
-              </Button>
-              <Button onClick={onClear} size="small" style={{ width: 90 }}>
-                Reset
-              </Button>
-            </Space>
-          </div>
-        );
-      },
+      filterDropdown: (props) => (
+        <TextFilterDropdown
+          {...props}
+          placeholder="Search AC-No"
+          onApply={setAcNoFilter}
+        />
+      ),
       filteredValue: acNoFilter ? [acNoFilter] : null,
       onFilter: () => true,
       render: (acNos, record) => {
@@ -621,57 +645,13 @@ const DTRLogs = () => {
       key: "employees",
       width: isMobile ? 200 : 400,
 
-      filterDropdown: ({
-        setSelectedKeys,
-        selectedKeys,
-        confirm,
-        clearFilters,
-      }) => {
-        const [searchText, setSearchText] = useState(selectedKeys[0] || "");
-
-        const onInputChange = (e) => {
-          setSearchText(e.target.value);
-          setSelectedKeys(e.target.value ? [e.target.value] : []);
-        };
-
-        const onConfirm = () => {
-          confirm();
-          setEmployeeFilter(searchText);
-        };
-
-        const onClear = () => {
-          clearFilters();
-          setSearchText("");
-          setEmployeeFilter("");
-        };
-
-        return (
-          <div style={{ padding: 8 }}>
-            <Input
-              placeholder="Search employee name"
-              value={searchText}
-              onChange={onInputChange}
-              onPressEnter={onConfirm}
-              style={{ marginBottom: 8, display: "block" }}
-              autoFocus
-              allowClear
-            />
-            <Space>
-              <Button
-                type="primary"
-                onClick={onConfirm}
-                size="small"
-                style={{ width: 90 }}
-              >
-                Search
-              </Button>
-              <Button onClick={onClear} size="small" style={{ width: 90 }}>
-                Reset
-              </Button>
-            </Space>
-          </div>
-        );
-      },
+      filterDropdown: (props) => (
+        <TextFilterDropdown
+          {...props}
+          placeholder="Search employee name"
+          onApply={setEmployeeFilter}
+        />
+      ),
       filteredValue: employeeFilter ? [employeeFilter] : null,
       onFilter: () => true,
       render: (employees) => (
@@ -716,10 +696,6 @@ const DTRLogs = () => {
         ]
       : []),
   ];
-
-  const handleGenerateDTR = () => {
-    swalInfo("Generate DTR functionality not implemented.");
-  };
 
   return (
     <>

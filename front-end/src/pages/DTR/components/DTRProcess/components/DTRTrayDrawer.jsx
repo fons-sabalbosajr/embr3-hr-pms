@@ -5,8 +5,6 @@ const PrinterTrayDrawer = ({
   visible,
   onClose,
   printerTray,
-  handleViewDTR,
-  handlePrintSelected,
   handleDownloadDTR,
   handleDownloadAllDTRs,
   handleClearPrinterTray,

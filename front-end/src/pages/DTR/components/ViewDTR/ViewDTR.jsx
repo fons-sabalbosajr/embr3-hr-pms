@@ -66,8 +66,6 @@ const ViewDTR = ({
   selectedRecord,
   holidaysPH = [],
   trainings = [],
-  trainingLoading = false,
-  onPreviewForm48,
   onSaveToTray,
 }) => {
   const { readOnly, isDemoActive, isDemoUser, shouldHideInDemo } = useDemoMode();
@@ -83,7 +81,7 @@ const ViewDTR = ({
     : "";
 
   const [tableData, setTableData] = React.useState([]);
-  const [loading, setLoading] = React.useState(false);
+  const [loading] = React.useState(false);
   const [previewForm48Loading, setPreviewForm48Loading] = React.useState(false);
   const [saveToTrayLoading, setSaveToTrayLoading] = React.useState(false);
 
@@ -100,7 +98,7 @@ const ViewDTR = ({
   // Biometric search state
   const [biometricResults, setBiometricResults] = React.useState({}); // grouped by date from API
   const [biometricSearchLoading, setBiometricSearchLoading] = React.useState(false);
-  const [resolutionsLoaded, setResolutionsLoaded] = React.useState(false);
+  const [, setResolutionsLoaded] = React.useState(false);
   const [fillAllLoading, setFillAllLoading] = React.useState(false);
 
   // Load saved resolutions from backend on open
@@ -819,7 +817,11 @@ const ViewDTR = ({
       return `<li>${label}${detail}</li>`;
     }).join('');
     const moreText = missingDates.length > 15 ? `<div style="margin-top:6px;color:#888">+ ${missingDates.length - 15} more…</div>` : '';
-    const htmlContent = `
+    // NOTE: this preview is built but never displayed — swalConfirm() has no
+    // `html` parameter, so the dialog below shows only its title. Left in place
+    // rather than deleted; wiring it up needs swalHelper.swalConfirm to accept
+    // and forward `html`.
+    const _htmlContent = `
       <p>This will send an email to <strong>${employee.emails[0]}</strong> listing all days with no time records for <strong>${periodLabel}</strong>.</p>
       <div style="margin-top:8px;padding:12px;background:#fafafa;border:1px solid #eee;border-radius:6px;text-align:left">
         <div style="font-weight:600;margin-bottom:6px">Preview (first 15 days shown)</div>
@@ -848,7 +850,9 @@ const ViewDTR = ({
     }
   };
 
-  const handleSendReminder = async (row) => {
+  // NOTE: not currently wired to any control in this component's JSX. Kept
+  // because the bulk equivalent above is wired; this is the per-row variant.
+  const _handleSendReminder = async (row) => {
     const hasEmail = Array.isArray(employee.emails) && employee.emails.length > 0;
     if (!hasEmail) {
       swalWarning("Employee has no email inputted yet.");

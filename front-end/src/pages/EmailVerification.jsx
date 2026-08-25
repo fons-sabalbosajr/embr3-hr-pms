@@ -17,7 +17,7 @@ const EmailVerification = () => {
 
     const verifyEmail = async () => {
       try {
-        const res = await axios.get(`/users/verify/${token}`);
+        await axios.get(`/users/verify/${token}`);
         if (isMounted) {
           setStatus("success");
           swalSuccess("Email verified successfully!");

@@ -5,7 +5,6 @@ import {
   secureRemove,
   secureSessionGet,
   secureSessionStore,
-  secureSessionRemove,
   secureClearAll,
 } from "../../utils/secureStorage";
 import axiosInstance from "../api/axiosInstance";

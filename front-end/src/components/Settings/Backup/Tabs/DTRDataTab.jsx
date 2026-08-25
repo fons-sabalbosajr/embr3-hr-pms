@@ -73,7 +73,7 @@ const DTRDataTab = () => {
   const [mergeModalOpen, setMergeModalOpen] = useState(false);
   const [mergeTarget, setMergeTarget] = useState(null);
   const [mergeSourceIds, setMergeSourceIds] = useState([]);
-  const [mergeLoading, setMergeLoading] = useState(false);
+  const [, setMergeLoading] = useState(false);
 
   // Merge preview/progress state
   const [mergeStep, setMergeStep] = useState("select"); // select | preview | progress | done
@@ -94,7 +94,7 @@ const DTRDataTab = () => {
   const [containerPreview, setContainerPreview] = useState(null);
   const [containerPreviewLoading, setContainerPreviewLoading] = useState(false);
   const [containerSelectedIds, setContainerSelectedIds] = useState([]);
-  const [containerJobId, setContainerJobId] = useState(null);
+  const [, setContainerJobId] = useState(null);
   const [containerProgress, setContainerProgress] = useState(null);
   const [containerDeleteSources, setContainerDeleteSources] = useState(true);
   const containerPollRef = React.useRef(null);
@@ -123,7 +123,7 @@ const DTRDataTab = () => {
   const [dedupPreviewTotal, setDedupPreviewTotal] = useState(0);
   const [dedupPreviewFilter, setDedupPreviewFilter] = useState('all'); // 'all' | 'duplicates' | 'unique'
 
-  const watchedRecordName = Form.useWatch("DTR_Record_Name", form);
+  Form.useWatch("DTR_Record_Name", form);
   const watchedCutOff = Form.useWatch("DTR_Cut_Off", form);
 
   useEffect(() => {

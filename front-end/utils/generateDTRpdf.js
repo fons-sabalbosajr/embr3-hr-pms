@@ -5,7 +5,6 @@ import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import { fetchPhilippineHolidays } from "../src/api/holidayPH";
-import axios from "axios";
 import axiosInstance from "../src/api/axiosInstance";
 import { secureRetrieve, secureSessionGet } from "./secureStorage";
 import { getSignatoryEmployees } from "../src/api/employeeAPI.js";
@@ -15,7 +14,7 @@ dayjs.extend(timezone);
 dayjs.extend(customParseFormat);
 const LOCAL_TZ = "Asia/Manila";
 
-function stripAmPm(timeStr) {
+function _stripAmPm(timeStr) {
   if (!timeStr || typeof timeStr !== "string") return timeStr;
   // remove trailing AM/PM (case-insensitive) and any surrounding whitespace
   return timeStr.replace(/\s*(AM|PM)\s*$/i, "").trim();

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { Table, Input, Select, DatePicker, Space, Button, Tag, Modal, Form, Grid } from "antd";
 import { swalSuccess, swalError, swalConfirm } from "../../../../utils/swalHelper";
 import useDemoMode from "../../../../hooks/useDemoMode";
@@ -339,10 +339,6 @@ const SystemReport = () => {
   ];
 
   const uniqueDocTypes = [...new Set(reports.map((report) => report.docType))];
-  // Filter out undefined or null names before creating unique list for Select
-  const uniqueCreatedByUsers = [
-    ...new Set(users.map((user) => user.name).filter((name) => name)),
-  ];
 
   return (
     <div style={{ padding: "10px" }} className="compact-table">
