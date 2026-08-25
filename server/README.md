@@ -63,7 +63,7 @@ See [`.env.example`](.env.example) for the full list. Key variables:
 | `GOOGLE_DRIVE_FOLDER_ID` | Fallback Drive folder ID if `_IMAGE` isn't set. |
 | `GOOGLE_SERVICE_ACCOUNT_KEY_FILE` | Path to the service account JSON key (fallback: `server/config/service-account.json`). |
 | `GOOGLE_IMPERSONATE_USER` | Optional. If set with Domain-wide Delegation enabled, the service account will impersonate this user for Drive uploads (supports uploading into the user’s My Drive). |
-| `STORAGE_PROVIDER` | `drive` (default) or `local`. Set to `local` to store avatars on the server filesystem. |
+| `STORAGE_PROVIDER` | `local` (default) or `drive`. Set to `drive` to store avatars in Google Drive. |
 | `AVATAR_UPLOAD_DIR` | Local directory for storing avatars when `STORAGE_PROVIDER=local`. Default: `server/uploads`. |
 | `EMAIL_*` / `SMTP_URL` | Required for sending password change verification emails. |
 - Local storage: if `STORAGE_PROVIDER=local`, the server compresses and resizes avatars with `sharp` (256x256 JPG, quality 82) and writes to `AVATAR_UPLOAD_DIR/avatars`. Files are served at `/uploads/avatars/<file>`. The absolute URL is saved to `avatarUrl`.
@@ -114,7 +114,7 @@ This server supports storing uploads and backups either on local disk or in Goog
 
 Required (Drive mode):
 - STORAGE_PROVIDER=drive
-- GOOGLE_DRIVE_FOLDER_ID=1BLOsfrkUBRR0ZxQgLgxmHHXgDkeO5Oy0
+- GOOGLE_DRIVE_FOLDER_ID=<your-drive-folder-id>
 - GOOGLE_SERVICE_ACCOUNT_KEY=absolute/path/to/service-account.json (optional; defaults to `server/config/service-account.json`)
 
 Optional:

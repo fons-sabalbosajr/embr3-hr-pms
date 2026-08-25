@@ -2,6 +2,8 @@
 
 > Daily Time Record Management System with Payroll, Employee Management, and Messaging
 
+**Version 1.0.2** — see [CHANGELOG.md](CHANGELOG.md) for release history.
+
 ## Overview
 
 A full-stack web application for managing HR operations including employee records, daily time records (DTR), payslip generation, announcements, real-time messaging, and administrative settings.
@@ -10,7 +12,8 @@ A full-stack web application for managing HR operations including employee recor
 
 | Layer | Technology |
 |-------|------------|
-| Front-End | React 18, Vite 7, Ant Design 5 |
+| Front-End | React 18, Vite 7, Ant Design 5, React Router 7 |
+| Landing | React 19, Vite 7 |
 | Back-End | Node.js 20, Express 5 |
 | Database | MongoDB (Mongoose ODM) |
 | Real-Time | Socket.IO |
@@ -30,8 +33,10 @@ embr3-hr-pms/
 ├── agents/              ← AI agent prompts (dev tooling)
 ├── ecosystem.config.cjs ← PM2 process config
 ├── render.yaml          ← Render.com blueprint (UAT)
+├── CHANGELOG.md         ← Release history
 ├── DEPLOYMENT-VPS.md    ← VPS deployment guide (Hostinger)
-└── DEPLOYMENT-UAT.md    ← Render UAT deployment guide
+├── DEPLOYMENT-UAT.md    ← Render UAT deployment guide
+└── UPDATE-GUIDE.md      ← Day-to-day VPS update workflow
 ```
 
 ## Key Features
@@ -42,7 +47,10 @@ embr3-hr-pms/
 - **Real-Time Messaging** — 1:1 and group chats, @mentions, confidential/urgent flags, E2E encryption (AES-256-GCM)
 - **Announcements** — Company-wide announcements with scheduling
 - **Admin Settings** — User access/roles, deduction types, backup/restore, system maintenance
-- **Security** — Encrypted client storage, JWT auth, CORS, Helmet, rate limiting
+- **Security** — Encrypted client storage, JWT auth, CORS allowlist, Helmet, per-IP throttling on public submission endpoints
+
+The admin sign-in page is served at `/admin`. Public request portals
+(`/requests`, `/dtr-employee-request`, `/payslip`) require no sign-in.
 
 ## Quick Start (Local Development)
 
@@ -101,9 +109,25 @@ See the `.env.example` files in each sub-project:
 
 ## Documentation
 
+- [CHANGELOG.md](CHANGELOG.md) — Release history and versioning
 - [Server README](server/README.md) — API endpoints, storage, email, avatar flow
 - [Front-End README](front-end/README.md) — Components, secure storage, conventions
 - [Landing README](landing/README.md) — Public landing page
+- [UPDATE-GUIDE.md](UPDATE-GUIDE.md) — Day-to-day VPS update workflow
+- [DEPLOYMENT-PRODUCTION.md](DEPLOYMENT-PRODUCTION.md) — Generic production checklist
+
+## Secrets and Credentials
+
+No credentials are stored in this repository. Google service-account and OAuth
+client JSON files belong in `server/config/` and are ignored by git
+(`server/.gitignore`); alternatively supply them through the
+`GOOGLE_SERVICE_ACCOUNT_KEY` / `GOOGLE_SERVICE_ACCOUNT_KEY_FILE` environment
+variables. Runtime artifacts under `server/uploads/backups/` are ignored too —
+they may contain employee data and must not be committed.
+
+`front-end/.env.production` is committed and therefore holds placeholders only.
+Override `VITE_ENCRYPT_SECRET` and `VITE_KEY_SALT` per server via a local,
+untracked `front-end/.env.production.local` before building.
 
 ## License
 
@@ -111,4 +135,4 @@ Proprietary — EMB Region III
 
 ---
 
-*Last updated: 2026-02-13*
+*Last updated: 2026-08-25 — v1.0.2*

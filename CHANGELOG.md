@@ -6,6 +6,49 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-08-25
+
+First release cut from `main`. The accumulated UAT work (1.0.0 and 1.0.1) is
+now merged into `main`, and this entry covers the changes made after 1.0.1.
+
+### Changed
+- Admin sign-in moved from `/auth` to `/admin`. All in-app redirects
+  (`ProtectedRoute`, `AuthContext`, the axios 401 handler, and the email
+  verification / reset-password / confirm-password-change pages) now point at
+  the new path. Public request portals (`/requests`, `/payslip`,
+  `/dtr-employee-request`) are unaffected and still need no sign-in.
+- `front-end/.env.production` now carries placeholder values for
+  `VITE_ENCRYPT_SECRET` and `VITE_KEY_SALT`. Because that file is committed,
+  real per-server values belong in an untracked
+  `front-end/.env.production.local`, which Vite loads at higher precedence.
+
+### Fixed
+- Reset-password page styling.
+
+### Security
+- Untracked `server/config/service-account.json` and
+  `server/config/oauth-client.json`. Both were committed on `main` despite
+  being listed in `server/.gitignore`, exposing a live Google service-account
+  private key and an OAuth client secret. **These credentials remain in git
+  history and must be rotated in Google Cloud.**
+- Untracked `server/uploads/backups/dtrlogs-1768975445666.json`, a 12.6 MB
+  runtime dump of employee DTR logs, and added `/uploads/backups/` and
+  `/uploads/tmp/` to `server/.gitignore` so future dumps are not committed.
+
+### Documentation
+- `README.md`: added the current version, a landing-page row in the tech-stack
+  table (React 19), `CHANGELOG.md` / `UPDATE-GUIDE.md` /
+  `DEPLOYMENT-PRODUCTION.md` in the project structure and doc index, a
+  "Secrets and Credentials" section, and a note on where admin vs. public
+  routes live. Corrected the security summary: throttling is per-IP on public
+  submission endpoints, not global rate limiting.
+- `server/README.md`: corrected the `STORAGE_PROVIDER` default (`local`, not
+  `drive`, per `utils/storageProvider.js`) and replaced a hard-coded Google
+  Drive folder ID with a placeholder.
+- `landing/README.md`: corrected the React version (19, not 18).
+- `DEPLOYMENT-VPS.md`: added SSH deploy-key setup, HTTPS→SSH remote migration,
+  and notes on how `.env.production` is consumed at build time.
+
 ## [1.0.1] - 2026-07-16
 
 ### Fixed
@@ -57,6 +100,7 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/releases/tag/v1.0.0

@@ -4,7 +4,7 @@
 
 ## Tech Stack
 
-- React 18 + Vite
+- React 19 + Vite 7
 - Static site (no API dependency)
 
 ## Development
@@ -27,4 +27,4 @@ See [DEPLOYMENT-VPS.md](../DEPLOYMENT-VPS.md) for the full VPS guide.
 
 ---
 
-*Last updated: 2026-02-13*
+*Last updated: 2026-08-25*
