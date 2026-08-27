@@ -2,6 +2,7 @@ import Settings from "../models/Settings.js";
 import { setSettings } from "../utils/settingsCache.js";
 import bcrypt from "bcrypt";
 import AuditLog from "../models/AuditLog.js";
+import { validatePayrollSettings } from "../utils/payrollSettings.js";
 import dayjs from "dayjs";
 
 // @desc    Get application settings
@@ -146,6 +147,30 @@ export const updateSettings = async (req, res) => {
 
       tk.updatedAt = new Date();
       body.timekeeping = tk;
+    }
+
+    // Sanitize + validate payroll rules. Validation is shared with the payroll
+    // engine (server/utils/payrollSettings.js) so the API can never persist a
+    // rule the computation engine would reject.
+    if (body.payroll) {
+      const { errors, value } = validatePayrollSettings(body.payroll);
+      if (errors.length) {
+        return res.status(400).json({ message: errors[0], errors });
+      }
+      // Merge over the stored block so a partial patch (e.g. only the Tax tab)
+      // can never drop rules it does not know about.
+      const cur = oldSettings?.payroll
+        ? (typeof oldSettings.payroll.toObject === "function"
+            ? oldSettings.payroll.toObject()
+            : oldSettings.payroll)
+        : {};
+      body.payroll = {
+        ...cur,
+        ...value,
+        dayStatusHandling: { ...(cur.dayStatusHandling || {}), ...(value.dayStatusHandling || {}) },
+        report: { ...(cur.report || {}), ...(value.report || {}) },
+        updatedAt: new Date(),
+      };
     }
 
     // dtrForm is also editable from this general endpoint (Settings >

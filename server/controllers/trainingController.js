@@ -3,9 +3,29 @@ import Employee from "../models/Employee.js";
 import User from "../models/User.js";
 import { recordAudit } from '../utils/auditHelper.js';
 import { createRequire } from "module";
+
 const require = createRequire(import.meta.url);
-const pdfParse = require("pdf-parse");
-import Tesseract from "tesseract.js";
+
+// ---------- Lazy document-parsing dependencies ----------
+// `pdf-parse` transitively loads pdfjs-dist -> @napi-rs/canvas, and
+// `tesseract.js` spins up worker infrastructure. Loading either at module
+// import time pulled a native GC handle into every process that merely touches
+// this controller: it slowed server boot, held memory for a request path most
+// deployments never hit, and left a handle open that stopped the test runner
+// from exiting. They are only needed by the attendance-sheet parser below, so
+// they are resolved on first use and cached.
+let pdfParseModule = null;
+let tesseractModule = null;
+
+const loadPdfParse = () => {
+  if (!pdfParseModule) pdfParseModule = require("pdf-parse");
+  return pdfParseModule;
+};
+
+const loadTesseract = async () => {
+  if (!tesseractModule) tesseractModule = (await import("tesseract.js")).default;
+  return tesseractModule;
+};
 
 // ---------- Helpers ----------
 
@@ -298,10 +318,12 @@ export const scanAttendance = async (req, res) => {
 
     if (mimetype === "application/pdf") {
       // PDF text extraction
+      const pdfParse = loadPdfParse();
       const pdfData = await pdfParse(buffer);
       extractedText = pdfData.text || "";
     } else {
       // Image OCR
+      const Tesseract = await loadTesseract();
       const { data } = await Tesseract.recognize(buffer, "eng", {
         logger: () => {}, // suppress progress logs
       });

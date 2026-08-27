@@ -28,6 +28,7 @@ import {
 } from "../../../../../utils/generatePaySlipRegular.js";
 import { secureGet } from "../../../../../utils/secureStorage";
 import useDemoMode from "../../../../hooks/useDemoMode";
+import usePayrollRules from "../../../../hooks/usePayrollRules";
 import "./payslip.css";
 import GeneratePayslipModal from "./components/GeneratePayslipModal";
 import AddSalaryInfo from "../../../../components/Employees/SalaryInfo/AddSalaryInfo/AddSalaryInfo";
@@ -41,6 +42,10 @@ const Payslip = () => {
   const { withLoading } = useLoading();
   const [form] = Form.useForm();
   const { shouldHideInDemo } = useDemoMode();
+  // Cut-off / working-day / hours / tax rules, read from Payroll Settings so the
+  // payslip figures agree with the payroll computation engine instead of using
+  // its own hard-coded divisors.
+  const { rules: payrollRules } = usePayrollRules();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAddSalaryModalOpen, setIsAddSalaryModalOpen] = useState(false);
   const [combinedData, setCombinedData] = useState([]);
@@ -178,7 +183,7 @@ const Payslip = () => {
     form.setFieldsValue(newValues);
     recalcPayslip(newValues, []);
 
-    setCutOffPay(monthlyRate / 2);
+    setCutOffPay(monthlyRate / payrollRules.cutoffsPerMonth);
     setIsModalOpen(true);
     setSelectedEmployee(record);
   };
@@ -473,7 +478,7 @@ const Payslip = () => {
     if (isFullMonth) {
       baseCutOffPay = monthlyRate;
     } else if (startDate.date() === 1 || startDate.date() === 16) {
-      baseCutOffPay = monthlyRate / 2;
+      baseCutOffPay = monthlyRate / payrollRules.cutoffsPerMonth;
     } else {
       const cutOffDays = endDate.diff(startDate, "day") + 1;
       const totalDaysInMonth = startDate.daysInMonth();
@@ -483,8 +488,12 @@ const Payslip = () => {
     setEarningsForPeriod(baseCutOffPay);
 
     const dailyRate =
-      Number(form.getFieldValue("dailyRate")) || monthlyRate / 22;
-    const perHour = dailyRate / 8;
+      Number(form.getFieldValue("dailyRate")) ||
+      monthlyRate / payrollRules.workingDaysPerMonth;
+    // Divisor comes from Payroll Settings, not a literal 8: the compressed
+    // schedule these rules target is a 10-hour day, and an 8-hour divisor
+    // overstated every late/undertime deduction relative to payroll.
+    const perHour = dailyRate / payrollRules.requiredHoursPerDay;
     const perMinute = perHour / 60;
 
     let totalDeductions = 0;
@@ -541,7 +550,10 @@ const Payslip = () => {
             return { ...d, amount: Number(d.amount) || 0 }; // manual
           } else {
             const currentNetBeforeTax = currentBasePay - preTaxTotal;
-            const computed = currentNetBeforeTax * 0.03;
+            const rate = payrollRules.taxEnabled
+              ? (Number(payrollRules.taxRatePercent) || 0) / 100
+              : 0;
+            const computed = currentNetBeforeTax * rate;
             return { ...d, amount: computed }; // auto
           }
         }
@@ -579,21 +591,21 @@ const Payslip = () => {
         list: list1,
         totalDeductions: totalDeductions1,
         totalIncentives: totalIncentives1,
-      } = calculateItems(itemsFirstCutOff, monthlyRate / 2);
+      } = calculateItems(itemsFirstCutOff, monthlyRate / payrollRules.cutoffsPerMonth);
 
       const {
         list: list2,
         totalDeductions: totalDeductions2,
         totalIncentives: totalIncentives2,
-      } = calculateItems(itemsSecondCutOff, monthlyRate / 2);
+      } = calculateItems(itemsSecondCutOff, monthlyRate / payrollRules.cutoffsPerMonth);
 
       form.setFieldsValue({
         deductionsFirstCutOff: list1,
         deductionsSecondCutOff: list2,
       });
 
-      setFirstCutOffGross(monthlyRate / 2);
-      setSecondCutOffGross(monthlyRate / 2);
+      setFirstCutOffGross(monthlyRate / payrollRules.cutoffsPerMonth);
+      setSecondCutOffGross(monthlyRate / payrollRules.cutoffsPerMonth);
 
       // apply PERA/ACA to chosen cut-off only
       const adjIncentives1 =
@@ -606,11 +618,11 @@ const Payslip = () => {
           : totalIncentives2;
 
       setFirstCutOffTotalDeductions(totalDeductions1);
-      setFirstCutOffNetPay(monthlyRate / 2 + adjIncentives1 - totalDeductions1);
+      setFirstCutOffNetPay(monthlyRate / payrollRules.cutoffsPerMonth + adjIncentives1 - totalDeductions1);
 
       setSecondCutOffTotalDeductions(totalDeductions2);
       setSecondCutOffNetPay(
-        monthlyRate / 2 + adjIncentives2 - totalDeductions2
+        monthlyRate / payrollRules.cutoffsPerMonth + adjIncentives2 - totalDeductions2
       );
 
       combinedItemsList = [...list1, ...list2];

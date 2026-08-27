@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState, useRef, useCallback } from "react";
 import {
   Tabs,
   Table,
@@ -19,7 +19,18 @@ import {
   AutoComplete,
   Badge,
 } from "antd";
-import { UploadOutlined, LinkOutlined, TeamOutlined, DeleteOutlined, EditOutlined } from "@ant-design/icons";
+import {
+  UploadOutlined,
+  LinkOutlined,
+  TeamOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  CalendarOutlined,
+  FlagOutlined,
+  StopOutlined,
+  FileProtectOutlined,
+  LaptopOutlined,
+} from "@ant-design/icons";
 import * as XLSX from "xlsx";
 import dayjs from "dayjs";
 import axiosInstance from "../../api/axiosInstance";
@@ -28,6 +39,7 @@ import useDemoMode from "../../hooks/useDemoMode";
 import { swalSuccess, swalError, swalWarning, swalInfo } from "../../utils/swalHelper";
 import useLoading from "../../hooks/useLoading";
 import { secureSessionGet, secureSessionStore } from "../../../utils/secureStorage";
+import LeavesOffsets from "./components/LeavesOffsets";
 
 const { RangePicker } = DatePicker;
 
@@ -1640,23 +1652,70 @@ const WorkFromHome = ({ onCountChange }) => {
   );
 };
 
-const tabLabelWithCount = (label, count) => (
+/**
+ * A tab label with its record count.
+ *
+ * Two things make the badge trustworthy:
+ *   • `showZero` — an empty tab shows "0" rather than nothing. Previously the
+ *     badge was rendered only when `count > 0`, so "empty" and "not counted"
+ *     looked identical.
+ *   • `forceRender` on every tab item (below) — antd mounts only the ACTIVE
+ *     panel's children, so an unopened tab never reported and its badge sat at
+ *     0 however many records it held.
+ * The dash is the first-paint placeholder, before any panel has reported.
+ */
+const tabLabelWithCount = (label, count, icon) => (
   <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+    {icon}
     {label}
-    {count > 0 && <Badge count={count} color="var(--ant-color-primary, #1677ff)" overflowCount={999} />}
+    {count === null || count === undefined ? (
+      <Badge
+        count="–"
+        style={{ background: "transparent", color: "#bfbfbf", boxShadow: "none", fontSize: 11 }}
+      />
+    ) : (
+      <Badge
+        count={count}
+        showZero
+        color={count > 0 ? "var(--ant-color-primary, #1677ff)" : "#d9d9d9"}
+        overflowCount={999}
+      />
+    )}
   </span>
 );
 
 const Holidays = () => {
-  const [counts, setCounts] = useState({ national: 0, local: 0, suspensions: 0, wfh: 0 });
-  const setCount = (key) => (n) => setCounts((prev) => (prev[key] === n ? prev : { ...prev, [key]: n }));
+  // `null` = the panel has not reported yet. Every panel is force-rendered
+  // below, so all five report on the first load rather than only when their tab
+  // is opened — previously an unopened tab's badge stayed at 0 no matter how
+  // many records it held, because antd only mounts the ACTIVE panel's children.
+  const [counts, setCounts] = useState({
+    national: null,
+    local: null,
+    suspensions: null,
+    wfh: null,
+    leaves: null,
+  });
+
+  // A stable callback per key: an inline arrow would be a new function on every
+  // render, and each panel reports its count from an effect that depends on it —
+  // which would re-fire the effect on every parent render.
+  const countSetters = useRef({});
+  const setCount = useCallback((key) => {
+    if (!countSetters.current[key]) {
+      countSetters.current[key] = (n) =>
+        setCounts((prev) => (prev[key] === n ? prev : { ...prev, [key]: n }));
+    }
+    return countSetters.current[key];
+  }, []);
 
   return (
     <div>
-      <Title level={3}>Holidays, Suspensions & WFH</Title>
+      <Title level={3}>Holidays, Suspensions, Leaves & WFH</Title>
       <Paragraph type="secondary">
-        Configure national/local holidays, suspension days, and work-from-home
-        entries which affect timekeeping and payroll calculations.
+        Configure national and local holidays, suspension days, filed leaves and
+        offsets, and work-from-home entries. All of these affect timekeeping and
+        payroll computation.
       </Paragraph>
       <Tabs
         type="card"
@@ -1664,22 +1723,35 @@ const Holidays = () => {
         items={[
           {
             key: "1",
-            label: tabLabelWithCount("National Holidays", counts.national),
+            // Every panel is mounted up-front so its badge is accurate before the
+            // tab is ever opened, and updates the moment a record is added or
+            // deleted in it.
+            forceRender: true,
+            label: tabLabelWithCount("National Holidays", counts.national, <CalendarOutlined />),
             children: <NationalHolidays onCountChange={setCount("national")} />,
           },
           {
             key: "2",
-            label: tabLabelWithCount("Local Holidays", counts.local),
+            forceRender: true,
+            label: tabLabelWithCount("Local Holidays", counts.local, <FlagOutlined />),
             children: <LocalHolidays onCountChange={setCount("local")} />,
           },
           {
             key: "3",
-            label: tabLabelWithCount("Suspension Days", counts.suspensions),
+            forceRender: true,
+            label: tabLabelWithCount("Suspension Days", counts.suspensions, <StopOutlined />),
             children: <Suspensions onCountChange={setCount("suspensions")} />,
           },
           {
+            key: "5",
+            forceRender: true,
+            label: tabLabelWithCount("Leaves & Offsets", counts.leaves, <FileProtectOutlined />),
+            children: <LeavesOffsets onCountChange={setCount("leaves")} />,
+          },
+          {
             key: "4",
-            label: tabLabelWithCount("Work From Home", counts.wfh),
+            forceRender: true,
+            label: tabLabelWithCount("Work From Home", counts.wfh, <LaptopOutlined />),
             children: <WorkFromHome onCountChange={setCount("wfh")} />,
           },
         ]}

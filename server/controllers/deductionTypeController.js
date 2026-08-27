@@ -21,6 +21,13 @@ const validateDeductionPayload = (b = {}) => {
     const p = Number(b.percentage);
     if (!Number.isFinite(p) || p < 0 || p > 100) return "Percentage must be between 0 and 100.";
   }
+  // Which cut-off the deduction is collected on. Rejected rather than silently
+  // coerced, so a bad value never quietly becomes "every" and double-deducts.
+  if (b.cutoffApplication !== undefined && b.cutoffApplication !== null && b.cutoffApplication !== "") {
+    if (!["every", "first", "second"].includes(b.cutoffApplication)) {
+      return "Cut-off application must be every, first or second.";
+    }
+  }
   return null;
 };
 
@@ -44,7 +51,7 @@ export const createDeductionType = async (req, res) => {
     const {
       name, description, type, calculationType, amount, percentage, formula,
       category, applicableTo, isDefault, enabled, perCutoff, effectiveDate, endDate,
-      creditDays, unit,
+      creditDays, unit, cutoffApplication,
     } = req.body;
 
     const err = validateDeductionPayload(req.body);
@@ -63,6 +70,7 @@ export const createDeductionType = async (req, res) => {
       isDefault,
       enabled,
       perCutoff,
+      cutoffApplication,
       effectiveDate,
       endDate,
       creditDays,
@@ -85,7 +93,7 @@ export const updateDeductionType = async (req, res) => {
     const {
       name, description, type, calculationType, amount, percentage, formula,
       category, applicableTo, isDefault, enabled, perCutoff, effectiveDate, endDate,
-      creditDays, unit,
+      creditDays, unit, cutoffApplication,
     } = req.body;
 
     const err = validateDeductionPayload(req.body);
@@ -109,6 +117,7 @@ export const updateDeductionType = async (req, res) => {
     if (isDefault !== undefined) deductionType.isDefault = isDefault;
     if (enabled !== undefined) deductionType.enabled = enabled;
     if (perCutoff !== undefined) deductionType.perCutoff = perCutoff;
+    if (cutoffApplication !== undefined) deductionType.cutoffApplication = cutoffApplication;
     if (effectiveDate !== undefined) deductionType.effectiveDate = effectiveDate;
     if (endDate !== undefined) deductionType.endDate = endDate;
     if (creditDays !== undefined) deductionType.creditDays = creditDays;

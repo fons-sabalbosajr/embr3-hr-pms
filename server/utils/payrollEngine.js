@@ -2,10 +2,33 @@ import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc.js";
 import timezone from "dayjs/plugin/timezone.js";
 
+import {
+  DEFAULT_PAYROLL,
+  resolvePayrollSettings,
+  normalizeDayStatus,
+  OVERRIDABLE_FIELDS,
+} from "./payrollSettings.js";
+
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
 const LOCAL_TZ = "Asia/Manila";
+
+/**
+ * THE ONE AUTHORITATIVE PAYROLL COMPUTATION PATH
+ * ==============================================
+ *   DTR punches + DTR day markers
+ *        -> computeDay()            (per-day rendered / deduction minutes)
+ *        -> computeEmployeePayroll()(salary, attendance, deductions, tax, premium)
+ *        -> applyPayrollOverrides() (HR overrides layered on the system result)
+ *        -> PayrollResult           (consumed by the API, the UI and every report)
+ *
+ * Nothing else in the system may compute payroll money. The React pages, the
+ * PDF/DOCX reports and the Excel export all render the result produced here.
+ *
+ * Every rule implemented below is derived from `feature/payroll
+ * computation.xlsx`; see `payrollSettings.js` for the full workbook -> rule map.
+ */
 
 /**
  * Default timekeeping standards. Mirrors the defaults declared on the
@@ -55,6 +78,8 @@ export function resolveTimekeepingSettings(settings) {
   return merged;
 }
 
+export { resolvePayrollSettings, DEFAULT_PAYROLL, normalizeDayStatus, OVERRIDABLE_FIELDS };
+
 /** Convert an "HH:mm" string to minutes since midnight. Returns null on failure. */
 export function hmToMinutes(str) {
   if (typeof str !== "string") return null;
@@ -71,15 +96,24 @@ function dateToLocalMinutes(date) {
   return d.hour() * 60 + d.minute();
 }
 
+/** Round to 2 decimals. */
+const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const fmtTime = (date) => (date ? dayjs(date).tz(LOCAL_TZ).format("h:mm A") : "");
+const safeNum = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
 /**
  * Compute rendered / deduction minutes for a single day given resolved punches.
- * Replicates the workbook logic (feature/PAYROLL.xlsx, Sheet1) generalized to
- * configurable flexi-window / lunch / required-hours settings.
+ *
+ * Workbook rule (DTR!F, DTR!G), generalised to configurable settings:
+ *   rendered  = MAX(0, MIN(out, windowEnd)   - MAX(breakIn,  lunchEnd))
+ *             + MAX(0, MIN(breakOut, lunchStart) - MAX(in,   windowStart))
+ *   deduction = MAX(0, requiredMinutes - rendered)
+ *   an incomplete day (fewer than 4 punches) is a full-day deduction
  *
  * @param {{timeIn:Date|null, breakOut:Date|null, breakIn:Date|null, timeOut:Date|null}} punches
  * @param {object} tk - resolved timekeeping settings
  * @returns {{renderedMinutes:number, deductionMinutes:number, presentPunches:number,
- *            incomplete:boolean, lateMinutes:number, undertimeMinutes:number,
+ *            incomplete:boolean, tardinessMinutes:number, undertimeMinutes:number,
  *            overtimeMinutes:number, timeInMin:number|null, timeOutMin:number|null}}
  */
 export function computeDay(punches, tk) {
@@ -100,7 +134,6 @@ export function computeDay(punches, tk) {
     (v) => v !== null
   ).length;
 
-  // Best-effort rendered minutes (used for display + when the day is complete).
   // Morning session: from window/arrival start up to lunch start.
   const morningStart = Math.max(timeInMin ?? windowStart, windowStart);
   const morningEnd = Math.min(breakOutMin ?? lunchStart, lunchStart);
@@ -109,7 +142,10 @@ export function computeDay(punches, tk) {
   const afternoonStart = Math.max(breakInMin ?? lunchEnd, lunchEnd);
   const afternoonEnd = Math.min(timeOutMin ?? windowEnd, windowEnd);
   const afternoon = Math.max(0, afternoonEnd - afternoonStart);
-  const renderedMinutes = morning + afternoon;
+  // With no punches at all the clamped session arithmetic would credit the whole
+  // window (a day with zero attendance must never read as rendered time), so
+  // short-circuit to zero — matching DTR!F, which yields 0 for an empty row.
+  const renderedMinutes = presentPunches === 0 ? 0 : morning + afternoon;
 
   const incomplete = presentPunches < 4;
 
@@ -122,8 +158,10 @@ export function computeDay(punches, tk) {
     deductionMinutes = Math.max(0, requiredMinutes - renderedMinutes);
   }
 
-  // Diagnostic breakdown
-  const lateMinutes =
+  // Diagnostics. `tardinessMinutes` is arrival after the fixed standard start;
+  // it is NOT what the workbook calls "Late in minutes" (that is the rendered
+  // shortfall, tracked as `deductionMinutes` / `undertimeMinutes`).
+  const tardinessMinutes =
     timeInMin !== null ? Math.max(0, timeInMin - (standardStart + grace)) : 0;
   const undertimeMinutes =
     presentPunches > 0 && !(incomplete && tk.incompletePunchAsAbsent)
@@ -136,7 +174,10 @@ export function computeDay(punches, tk) {
     deductionMinutes,
     presentPunches,
     incomplete,
-    lateMinutes,
+    tardinessMinutes,
+    // Retained for backward compatibility with older callers that read
+    // `lateMinutes` off the per-day result.
+    lateMinutes: tardinessMinutes,
     undertimeMinutes,
     overtimeMinutes,
     timeInMin,
@@ -187,41 +228,76 @@ export function resolveMonthlyRate(salary) {
  * guaranteeing the division by `cutoffsPerMonth` happens exactly once and cannot
  * be applied twice elsewhere in the module.
  *
+ * Rates follow SUMMARY!G / SUMMARY!H:
+ *   dailyRate  = monthly / workingDaysPerMonth                   (absence unit)
+ *   minuteRate = monthly / (requiredHours * 60) / workingDaysPerMonth  (late unit)
+ *
  * @param {object|null} salary  EmployeeSalary doc
  * @param {object} tk           resolved timekeeping settings
- * @returns {{monthlyRate:number, grossCutOffPay:number, dailyRate:number,
- *            hourlyRate:number, cutoffsPerMonth:number, workingDaysPerMonth:number,
- *            source:string}|null}
+ * @param {{workingDaysPerMonth?:number}} [opts] per-run overrides
  */
-export function resolveCutoffBasis(salary, tk) {
+export function resolveCutoffBasis(salary, tk, opts = {}) {
   const info = resolveMonthlyRate(salary);
   if (!info) return null;
 
-  const monthlyRate = info.rate; // stored basis is MONTHLY (see contract above)
-  const cutoffsPerMonth = resolveCutoffsPerMonth(tk); // e.g. 2 for semi-monthly
-  const workingDaysPerMonth = Number(tk.workingDaysPerMonth) || 22;
+  const monthlyRate = opts.monthlyRate ?? info.rate; // stored basis is MONTHLY
+  const cutoffsPerMonth = resolveCutoffsPerMonth(tk);
+  const workingDaysPerMonth =
+    Number(opts.workingDaysPerMonth) || Number(tk.workingDaysPerMonth) || 22;
   const requiredHoursPerDay = Number(tk.requiredHoursPerDay) || 1;
 
-  // Per-cut-off gross = monthly / cut-offs-per-month. ONE division only.
   const grossCutOffPay = monthlyRate / cutoffsPerMonth;
   const dailyRate = monthlyRate / workingDaysPerMonth;
   const hourlyRate = dailyRate / requiredHoursPerDay;
+  const minuteRate = hourlyRate / 60;
 
   return {
     monthlyRate,
     grossCutOffPay,
     dailyRate,
     hourlyRate,
+    minuteRate,
     cutoffsPerMonth,
     workingDaysPerMonth,
     source: info.source,
   };
 }
 
-/** Round to 2 decimals. */
-const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
-const fmtTime = (date) =>
-  date ? dayjs(date).tz(LOCAL_TZ).format("h:mm A") : "";
+/** Count weekday working days inside a calendar range. */
+function countWorkingDays(start, end, workingDaySet) {
+  let n = 0;
+  for (let d = start; d.isBefore(end) || d.isSame(end, "day"); d = d.add(1, "day")) {
+    if (workingDaySet.has(d.day())) n += 1;
+  }
+  return n;
+}
+
+/**
+ * Working days per month used for the daily / minute rate.
+ * "configured"     -> the Settings value (default 22)
+ * "calendar-month" -> actual working weekdays of the month the range starts in
+ */
+function resolveWorkingDaysPerMonth({ pr, tk, start, workingDaySet }) {
+  if (pr.workingDaysBasis === "calendar-month") {
+    const n = countWorkingDays(start.startOf("month"), start.endOf("month"), workingDaySet);
+    if (n > 0) return n;
+  }
+  return Number(tk.workingDaysPerMonth) || 22;
+}
+
+/**
+ * How many whole cut-offs the selected range represents. Used by the
+ * "fixed-cutoff" salary method (SUMMARY!D: cut-off salary = monthly / 2), so a
+ * one-cut-off range pays half a month and a full-month range pays a full month.
+ */
+function resolveCutoffUnits({ start, end, cutoffsPerMonth }) {
+  const AVG_DAYS_PER_MONTH = 30.436875;
+  const calendarDays = end.startOf("day").diff(start.startOf("day"), "day") + 1;
+  const daysPerCutoff = AVG_DAYS_PER_MONTH / cutoffsPerMonth;
+  const ratio = calendarDays / daysPerCutoff;
+  const units = Math.max(1, Math.round(ratio));
+  return { units, ratio, calendarDays, aligned: Math.abs(ratio - units) <= 0.2 };
+}
 
 /**
  * Compute a full payroll result for one employee across a cut-off range.
@@ -230,36 +306,52 @@ const fmtTime = (date) =>
  * @param {object} params.employee - employee doc (empId, name, position, division, sectionOrUnit)
  * @param {Map<string, object>} params.punchesByDate - dateKey(YYYY-MM-DD) -> resolved punches
  * @param {object|null} params.salary - EmployeeSalary doc
- * @param {Set<string>} params.holidayDates - YYYY-MM-DD strings that are holidays
- * @param {Set<string>} params.trainingDates - YYYY-MM-DD strings the employee was in training
+ * @param {Map<string, object>} [params.specialByDate] - office-wide special days
+ * @param {Map<string, string>} [params.statusByDate] - dateKey -> free-text DTR marker
+ *        (DTRResolution.workStatus): ABSENT / HOLIDAY / RSO / CTO / ...
  * @param {object} params.tk - resolved timekeeping settings
+ * @param {object} [params.pr] - resolved payroll rule settings
  * @param {{start:Date|string, end:Date|string}} params.cutoff
+ * @param {Array} [params.deductionRules]
+ * @param {number} [params.premiumAmount] - system premium earning for this cut-off
+ * @param {Array} [params.overrides] - HR overrides to layer on the system result
  */
 export function computeEmployeePayroll({
   employee,
   punchesByDate,
   salary,
   specialByDate,
+  statusByDate,
+  sourceByDate,
   tk,
+  pr,
   cutoff,
   deductionRules = [],
+  premiumAmount = 0,
+  overrides = [],
 }) {
+  const rules = pr || resolvePayrollSettings(null);
   const requiredMinutes = Math.round((Number(tk.requiredHoursPerDay) || 0) * 60);
   const workingDaySet = new Set(tk.workingDays);
   const special = specialByDate instanceof Map ? specialByDate : new Map();
+  const statuses = statusByDate instanceof Map ? statusByDate : new Map();
+  // dateKey -> "biometric" | "flashFill" | "manual" | "blank"
+  const sources = sourceByDate instanceof Map ? sourceByDate : new Map();
 
   const start = dayjs(cutoff.start).tz(LOCAL_TZ).startOf("day");
   const end = dayjs(cutoff.end).tz(LOCAL_TZ).endOf("day");
 
+  const exceptions = [];
   const days = [];
   let countedDays = 0;
   // Working days the employee is paid for WITHOUT an attendance requirement
-  // (excused holidays/training/suspension that fall on a working day). These are
-  // paid in full and are NOT subject to the attendance factor.
+  // (excused holidays/training/suspension/RSO/CTO on a working day).
   let paidExcusedDays = 0;
+  let daysPresent = 0;
   let totalRenderedMinutes = 0;
   let totalDeductionMinutes = 0;
-  let lateMinutes = 0;
+  let shortfallMinutes = 0; // workbook "Late in minutes" (non-absent days only)
+  let tardinessMinutes = 0;
   let undertimeMinutes = 0;
   let overtimeMinutes = 0;
   let absentDays = 0;
@@ -269,11 +361,24 @@ export function computeEmployeePayroll({
   let suspensionDays = 0;
   let wfhDays = 0;
   let restDays = 0;
+  let ctoDays = 0;
+  let rsoDays = 0;
+  let leaveDays = 0;
+  // Provenance of the time records this payroll was computed from. Surfaced so
+  // HR can tell a raw biometric scan from a day completed by Flash Fill or by a
+  // manual correction before approving the payroll.
+  let biometricDays = 0;
+  let flashFilledDays = 0;
+  let manualDays = 0;
+  let blankDays = 0;
 
   for (let d = start; d.isBefore(end) || d.isSame(end, "day"); d = d.add(1, "day")) {
     const dateKey = d.format("YYYY-MM-DD");
     const isWorkingDay = workingDaySet.has(d.day());
     const sp = special.get(dateKey) || null;
+    const rawStatus = statuses.get(dateKey) || "";
+    const statusToken = normalizeDayStatus(rawStatus);
+    const dataSource = sources.get(dateKey) || "";
 
     const punches = punchesByDate.get(dateKey) || {
       timeIn: null,
@@ -284,6 +389,8 @@ export function computeEmployeePayroll({
     const day = computeDay(punches, tk);
 
     // ── Classify the day type + payroll treatment ──
+    // Priority: office-wide facts (suspension, holiday) > HR-entered DTR marker
+    // (RSO / CTO / ABSENT / leave) > training > WFH > punch-derived.
     let type;
     let excused = false;
     let counted = isWorkingDay;
@@ -292,21 +399,89 @@ export function computeEmployeePayroll({
     let label = sp?.label || "";
     let detail = sp?.detail || "";
     let remarks = "";
+    // A "paid, no-attendance-required" status: full daily credit, zero deduction.
+    const applyPaidStatus = (tName, tLabel, tRemark) => {
+      type = tName;
+      excused = true;
+      counted = false;
+      deduction = 0;
+      rendered = requiredMinutes;
+      if (!label && tLabel) label = tLabel;
+      remarks = tRemark;
+    };
 
-    if (sp?.type === "suspension") {
-      type = "suspension";
+    // Office-wide calendar facts: a declared holiday or a suspension of work.
+    // Unlike training (a per-employee event that genuinely happens on the day it
+    // is scheduled), these only mean something when they displace a working day.
+    const isOfficeWideClosure =
+      sp?.type === "suspension" ||
+      sp?.type === "nationalHoliday" ||
+      sp?.type === "localHoliday";
+
+    if (isOfficeWideClosure && !isWorkingDay) {
+      // A holiday or suspension landing on a rest day displaces no work: it is
+      // neither creditable nor deductible, and it must not inflate the holiday /
+      // suspension counts HR reconciles the payroll against. The label is kept
+      // so the day still reads correctly in the breakdown.
+      type = "restDay";
+      restDays += 1;
+      rendered = 0;
+      deduction = 0;
+      remarks = sp.label ? `Rest day — ${sp.label}` : "Rest day";
+    } else if (sp?.type === "suspension") {
       suspensionDays += 1;
       if (tk.suspensionHandling === "excused") {
-        excused = true; counted = false; deduction = 0;
-        remarks = "Suspension of work — excused";
-      } else remarks = "Suspension day — deducted per settings";
+        // Workbook SUMMARY!A26:B26 — "Suspensions: with pay". DTR!F credits a
+        // full day (TIME(10,0,0)) for a paid non-working status, so the day is
+        // routed through the same helper as CTO / RSO / training rather than
+        // being left with zero rendered minutes.
+        applyPaidStatus("suspension", sp.label, "Suspension of work — with pay");
+      } else {
+        type = "suspension";
+        remarks = "Suspension day — deducted per settings";
+      }
     } else if (sp?.type === "nationalHoliday" || sp?.type === "localHoliday") {
-      type = sp.type;
       holidayDays += 1;
       if (tk.holidayHandling === "excused") {
-        excused = true; counted = false; deduction = 0;
-        remarks = `${sp.type === "nationalHoliday" ? "National" : "Local"} holiday — excused`;
-      } else remarks = "Holiday — deducted per settings";
+        // Workbook SUMMARY!A22:B22 — "Holiday: with pay", credited as a full
+        // rendered day (DTR!F11 = 10:00 for a row marked HOLIDAY).
+        applyPaidStatus(
+          sp.type,
+          sp.label,
+          `${sp.type === "nationalHoliday" ? "National" : "Local"} holiday — with pay`
+        );
+      } else {
+        type = sp.type;
+        remarks = "Holiday — deducted per settings";
+      }
+    } else if (statusToken && isWorkingDay) {
+      // HR marked this day on the DTR (workbook DTR!B: ABSENT / HOLIDAY / RSO / CTO).
+      const handling = rules.dayStatusHandling?.[statusToken] || "paid";
+      if (statusToken === "absent" || handling === "unpaid") {
+        type = "absent";
+        rendered = 0;
+        deduction = requiredMinutes;
+        counted = isWorkingDay;
+        label = label || rawStatus;
+        remarks = `Marked "${rawStatus}" — without pay`;
+      } else if (statusToken === "cto") {
+        applyPaidStatus("cto", rawStatus, "Offset / CTO — with pay");
+        ctoDays += 1;
+      } else if (statusToken === "rso") {
+        applyPaidStatus("rso", rawStatus, "RSO / official business — with pay");
+        rsoDays += 1;
+      } else if (statusToken === "holiday") {
+        applyPaidStatus("localHoliday", rawStatus, "Holiday — with pay");
+        holidayDays += 1;
+      } else if (statusToken === "suspension") {
+        applyPaidStatus("suspension", rawStatus, "Suspension of work — with pay");
+        suspensionDays += 1;
+      } else if (statusToken === "leave") {
+        applyPaidStatus("leave", rawStatus, "Approved leave — with pay");
+        leaveDays += 1;
+      } else {
+        applyPaidStatus("paidStatus", rawStatus, `Marked "${rawStatus}" — with pay`);
+      }
     } else if (sp?.type === "training") {
       type = "training";
       trainingDays += 1;
@@ -325,9 +500,7 @@ export function computeEmployeePayroll({
       type = "restDay";
       restDays += 1;
       // Rest days are never creditable or deductible, even if stray biometric
-      // punches exist that day — zero them so the per-day export/breakdown
-      // stays consistent with "Rest day" being excluded from rendered-time
-      // computation (matches the `absent` branch's `rendered = 0` pattern below).
+      // punches exist that day.
       rendered = 0;
       deduction = 0;
       remarks = "Rest day";
@@ -337,26 +510,50 @@ export function computeEmployeePayroll({
       remarks = "No biometric record";
     } else if (day.incomplete) {
       type = "incomplete";
-      // When incomplete punches count as a full-day absence, nothing is credited.
+      // Workbook DTR!G3 (COUNTA<4 -> 600): an incomplete day is a full-day
+      // deduction and credits nothing.
       if (tk.incompletePunchAsAbsent) rendered = 0;
       remarks = "Incomplete DTR punches";
     } else {
       type = "regular";
     }
 
+    const isAbsentLike = type === "absent" || type === "incomplete";
+
     if (counted) {
       countedDays += 1;
       totalDeductionMinutes += deduction;
       totalRenderedMinutes += rendered;
-      lateMinutes += day.lateMinutes;
+      tardinessMinutes += day.tardinessMinutes;
       undertimeMinutes += day.undertimeMinutes;
       overtimeMinutes += day.overtimeMinutes;
-      if (type === "absent") absentDays += 1;
-      else if (type === "incomplete") incompleteDays += 1;
+      if (isAbsentLike) {
+        if (type === "absent") absentDays += 1;
+        else incompleteDays += 1;
+      } else {
+        // Workbook SUMMARY!F — "Late in minutes" is the rendered shortfall on
+        // days the employee actually reported for.
+        shortfallMinutes += deduction;
+        daysPresent += 1;
+      }
     } else if (excused && isWorkingDay) {
-      // Excused day on a working day (holiday/training/suspension) — full pay,
-      // no attendance requirement.
+      // Excused day on a working day — full pay, no attendance requirement.
       paidExcusedDays += 1;
+      totalRenderedMinutes += rendered;
+    }
+
+    // Count provenance only on days that actually bear on pay, so a stray
+    // resolution on a rest day never reads as a Flash-Filled working day.
+    if (counted || (excused && isWorkingDay)) {
+      if (dataSource === "flashFill") flashFilledDays += 1;
+      else if (dataSource === "manual") manualDays += 1;
+      else if (dataSource === "biometric") biometricDays += 1;
+      else if (dataSource === "blank" && isAbsentLike) {
+        // A blank day only matters when it actually costs the employee a day. A
+        // day HR blanked but also marked (CTO / RSO / holiday) is paid by the
+        // marker, so counting it here would raise a warning about nothing.
+        blankDays += 1;
+      }
     }
 
     days.push({
@@ -364,6 +561,9 @@ export function computeEmployeePayroll({
       weekday: d.format("dddd"),
       weekdayShort: d.format("ddd"),
       type,
+      status: statusToken || "",
+      statusRaw: rawStatus || "",
+      dataSource,
       label,
       detail,
       excused,
@@ -380,22 +580,23 @@ export function computeEmployeePayroll({
       deductionAmount: 0, // peso value, filled once the daily rate is known
       presentPunches: day.presentPunches,
       incomplete: day.incomplete,
-      // Match the aggregate's gating (line ~351): late minutes only count on
-      // days that are actually counted toward pay, so a rest day never shows
-      // a stray "late" figure in the per-day breakdown/export.
-      lateMinutes: counted ? day.lateMinutes : 0,
+      lateMinutes: counted && !isAbsentLike ? deduction : 0,
+      tardinessMinutes: counted ? day.tardinessMinutes : 0,
     });
   }
 
-  // Resolve all pay rates from the single source of truth. `basis` is null when
-  // no usable monthly rate is encoded, which disables money computation below.
-  const basis = resolveCutoffBasis(salary, tk);
-  const salaryInfo = basis ? { rate: basis.monthlyRate, source: basis.source } : null;
+  // ── Rates ────────────────────────────────────────────────────────────────
   const cutoffsPerMonth = resolveCutoffsPerMonth(tk);
-  const workingDaysPerMonth = Number(tk.workingDaysPerMonth) || 22;
-  const taxRatePercent = Number(tk.taxRatePercent) || 0;
+  const workingDaysPerMonth = resolveWorkingDaysPerMonth({
+    pr: rules,
+    tk,
+    start,
+    workingDaySet,
+  });
+  const basis = resolveCutoffBasis(salary, tk, { workingDaysPerMonth });
+  const cutoffUnits = resolveCutoffUnits({ start, end, cutoffsPerMonth });
 
-  const base = {
+  const identity = {
     employeeId: employee._id,
     empId: employee.empId,
     empNo: employee.empNo,
@@ -405,18 +606,27 @@ export function computeEmployeePayroll({
     empType: employee.empType || "",
     division: employee.division || "",
     sectionOrUnit: employee.sectionOrUnit || "",
-    // Payroll identifiers for the worksheet "Payroll IDs" column.
-    tin: employee.tin || "",
-    sss: employee.sss || "",
+    // Fund / assignment carried by the workbook's Fund 101 / ERF sheets.
+    fund: employee.fund || salary?.fund || "",
+    assignment: employee.assignment || employee.sectionOrUnit || "",
+    tin: employee.tin || salary?.tin || "",
+    sss: employee.sss || salary?.sss || "",
     salaryType: salary?.salaryType || null,
+  };
+
+  const attendance = {
     numWorkingDays: countedDays,
+    paidExcusedDays,
+    daysPresent,
     workingDaysPerMonth,
     cutoffsPerMonth,
+    cutoffUnits: cutoffUnits.units,
     requiredMinutesPerDay: requiredMinutes,
     requiredMinutesTotal: requiredMinutes * countedDays,
     totalRenderedMinutes,
     totalDeductionMinutes,
-    lateMinutes,
+    lateMinutes: shortfallMinutes,
+    tardinessMinutes,
     undertimeMinutes,
     overtimeMinutes,
     absentDays,
@@ -426,99 +636,271 @@ export function computeEmployeePayroll({
     suspensionDays,
     wfhDays,
     restDays,
-    taxRatePercent,
+    ctoDays,
+    rsoDays,
+    leaveDays,
+    // Time-record provenance
+    biometricDays,
+    flashFilledDays,
+    manualDays,
+    blankDays,
+  };
+
+  const base = {
+    ...identity,
+    ...attendance,
+    taxRatePercent: rules.taxEnabled ? Number(rules.taxRatePercent) || 0 : 0,
+    salaryComputationMethod: rules.salaryComputationMethod,
     days,
   };
 
-  // When no monthly rate is encoded, computation is disabled.
-  if (!salaryInfo) {
+  if (!cutoffUnits.aligned) {
+    exceptions.push({
+      code: "CUTOFF_RANGE_NOT_ALIGNED",
+      severity: "warning",
+      message:
+        `The selected range spans ${cutoffUnits.calendarDays} day(s), which is not a whole ` +
+        `number of ${cutoffsPerMonth === 2 ? "semi-monthly" : "configured"} cut-offs. ` +
+        `Cut-off salary was billed as ${cutoffUnits.units} cut-off(s).`,
+    });
+  }
+
+  // ── No salary encoded: computation is explicitly disabled, never zeroed ──
+  if (!basis) {
+    exceptions.push({
+      code: "MISSING_SALARY_RATE",
+      severity: "error",
+      message:
+        `Payroll calculation could not be completed. Employee: ${employee.name || employee.empId}. ` +
+        `Problem: Missing payroll salary configuration (monthly rate is not encoded).`,
+    });
     return {
       ...base,
       disabled: true,
       status: "disabled",
+      computationStatus: "disabled",
       reason: "Monthly rate is not encoded. Payroll computation is disabled.",
+      exceptions,
       monthlyRate: null,
+      annualRate: null,
       dailyRate: null,
       hourlyRate: null,
+      minuteRate: null,
       grossCutOffPay: null,
       cutoffBaseSalary: null,
+      baseSalary: null,
       factor: null,
       earnedGross: null,
       grossCutoffSalary: null,
+      premium: 0,
+      grossPay: null,
       attendanceDeduction: null,
+      absenceDeduction: null,
+      lateDeduction: null,
+      lateUndertimeDeduction: null,
+      otherDeductions: 0,
+      taxableIncome: null,
       taxAmount: null,
       deductions: [],
       totalConfiguredDeductions: 0,
       totalDeductions: null,
       netPay: null,
       netCutoffSalary: null,
+      overrides: [],
+      hasOverrides: false,
       remarks: "Encode the employee's monthly rate in the Salary module to enable payroll.",
     };
   }
 
-  // ── Money model (range-agnostic, daily-proportional + attendance factor) ──
-  // Rates come from `resolveCutoffBasis` (stored salary is MONTHLY). Gross pay is
-  // proportional to the actual working days in the SELECTED range, so the result
-  // is correct whether the range is one cut-off, a full month, or a custom span:
-  //   • one semi-monthly cut-off (~11 working days) ≈ monthlyRate / 2
-  //   • a full month (~22 working days)             = monthlyRate
-  // This replaces the previous fixed monthlyRate / cutoffsPerMonth, which
-  // under-paid full-month ranges (paid only half) and mis-scaled custom ranges.
-  const monthlyRate = basis.monthlyRate;
-  const dailyRate = basis.dailyRate;
-  const hourlyRate = basis.hourlyRate;
-
-  // Days the employee is due pay for = attendance days + excused-but-paid days.
-  const paidWorkingDays = countedDays + paidExcusedDays;
-  const grossForRange = dailyRate * paidWorkingDays;
-
-  const totalRequired = requiredMinutes * countedDays;
-  // Attendance factor applies ONLY to the counted (attendance-required) days.
-  const factor = totalRequired > 0 ? (totalRequired - totalDeductionMinutes) / totalRequired : 1;
-  const safeFactor = Math.max(0, factor);
-
-  // Per-day peso deduction = dailyRate × (dayDeductionMinutes / requiredMinutes).
-  // Summed across counted days this equals the total attendanceDeduction, so the
-  // daily column stays consistent with the Net Pay Breakdown and payroll totals.
-  let absencePesoRaw = 0; // peso lost to full-day absences/incomplete days
+  // ── Per-day peso deductions, split into absence vs late/undertime ─────────
+  // Workbook: absence unit = monthly / workingDays (SUMMARY!H); late unit =
+  // monthly / hours / 60 / workingDays (SUMMARY!G). Both fall out of
+  // dailyRate x (dayDeductionMinutes / requiredMinutes), so the per-day column
+  // always sums back to the aggregate with no double counting.
+  let absencePeso = 0;
+  let latePeso = 0;
   if (requiredMinutes > 0) {
     for (const dd of days) {
-      dd.deductionAmount = dd.counted
-        ? money(dailyRate * (dd.deductionMinutes / requiredMinutes))
-        : 0;
-      if (dd.counted && (dd.type === "absent" || dd.type === "incomplete")) {
-        absencePesoRaw += dailyRate * (dd.deductionMinutes / requiredMinutes);
+      if (!dd.counted) {
+        dd.deductionAmount = 0;
+        continue;
       }
+      const amt = basis.dailyRate * (dd.deductionMinutes / requiredMinutes);
+      dd.deductionAmount = money(amt);
+      if (dd.type === "absent" || dd.type === "incomplete") absencePeso += amt;
+      else latePeso += amt;
     }
   }
-  // ── Single payroll pipeline ──────────────────────────────────────────────
-  // Every surface (Payroll Summary, Daily Breakdown, Net Pay Breakdown and the
-  // Excel export) consumes this exact result. Business-critical formulas:
-  //   grossPay            = full pay due for the working days in the range
-  //   attendanceDeduction = peso lost to absence / late / undertime
-  //   taxAmount           = grossPay × taxRate   (tax on the PERIOD GROSS)
-  //   configured          = SSS / PhilHealth / other configured deductions
-  //   totalDeductions     = attendanceDeduction + taxAmount + configured
-  //   netPay              = grossPay − totalDeductions   (tax NOT subtracted twice)
-  // Example: gross ₱20,000, no late/absent, 3% tax → tax ₱600, net ₱19,400.
-  const grossPay = grossForRange;
-  // Excused working days are paid in full; counted days are scaled by attendance.
-  const earnedGross = dailyRate * (paidExcusedDays + countedDays * safeFactor);
-  const attendanceDeduction = money(grossPay - earnedGross);
-  const taxAmount = money(grossPay * (taxRatePercent / 100));
 
-  // Split the attendance deduction into absence vs late/undertime peso so the
-  // Payroll worksheet can show "Absents" and "Late" columns that still sum back
-  // to the single attendanceDeduction figure (no double counting).
-  const absenceDeduction = money(absencePesoRaw);
-  const lateUndertimeDeduction = money(attendanceDeduction - absenceDeduction);
+  // ── Salary basis ─────────────────────────────────────────────────────────
+  // "fixed-cutoff" (workbook SUMMARY!D): cut-off salary = monthly / cut-offs,
+  // independent of how many working days the cut-off happens to contain.
+  // "proportional-days": cut-off salary = dailyRate x paid working days.
+  const paidWorkingDays = countedDays + paidExcusedDays;
+  const systemBaseSalary =
+    rules.salaryComputationMethod === "proportional-days"
+      ? basis.dailyRate * paidWorkingDays
+      : basis.grossCutOffPay * cutoffUnits.units;
 
-  // Configured deductions (SSS, PhilHealth, etc.) applied against the period gross.
-  const deductions = deductionRules.map((r) => {
+  if (paidWorkingDays === 0) {
+    exceptions.push({
+      code: "NO_PAID_WORKING_DAYS",
+      severity: "warning",
+      message: `${employee.name || employee.empId}: no paid working days fall inside the selected range.`,
+    });
+  }
+  if (countedDays > 0 && daysPresent === 0 && absentDays + incompleteDays === countedDays) {
+    exceptions.push({
+      code: "NO_ATTENDANCE_RECORD",
+      severity: "warning",
+      message: `${employee.name || employee.empId}: no DTR record found for any working day in the range — the whole cut-off is deducted as absence.`,
+    });
+  }
+  // Days HR intentionally blanked (for the employee to hand-write on the printed
+  // form) carry no times, so payroll deducts them. That is correct but easy to
+  // miss, so it is stated rather than left to be discovered in the net pay.
+  if (blankDays > 0) {
+    exceptions.push({
+      code: "BLANK_DTR_DAYS",
+      severity: "warning",
+      message: `${employee.name || employee.empId}: ${blankDays} day(s) were intentionally left blank on the DTR and have no time records, so they are deducted as absences. Encode the times or mark the day if they should be paid.`,
+    });
+  }
+
+  const systemValues = {
+    monthlyRate: basis.monthlyRate,
+    workingDaysPerMonth,
+    baseSalary: systemBaseSalary,
+    lateMinutes: shortfallMinutes,
+    lateDeduction: latePeso,
+    absentDays,
+    absenceDeduction: absencePeso,
+    premium: rules.premiumEnabled ? safeNum(premiumAmount) : 0,
+    otherDeductions: null, // filled from configured deduction rules below
+    taxAmount: null, // derived
+  };
+
+  const result = finalizePayroll({
+    base,
+    basis,
+    rules,
+    tk,
+    salary,
+    deductionRules,
+    systemValues,
+    cutoffUnits,
+    paidWorkingDays,
+    countedDays,
+    requiredMinutes,
+    totalDeductionMinutes,
+    exceptions,
+    days,
+  });
+
+  return overrides && overrides.length
+    ? applyPayrollOverrides(result, overrides, {
+        basis,
+        rules,
+        tk,
+        salary,
+        deductionRules,
+        base,
+        cutoffUnits,
+        paidWorkingDays,
+        countedDays,
+        requiredMinutes,
+        totalDeductionMinutes,
+        days,
+      })
+    : result;
+}
+
+/**
+ * Turn a set of (system or overridden) input values into the final payroll
+ * money model. This is the only place the money pipeline is expressed.
+ *
+ *   baseSalary                                             (SUMMARY!D)
+ * + premium                                                (PREMIUM!N)
+ * = grossPay
+ * − lateDeduction        = minuteRate x lateMinutes         (SUMMARY!G)
+ * − absenceDeduction     = dailyRate  x absentDays          (SUMMARY!H)
+ * = netBeforeStatutory                                      (SUMMARY!J)
+ * − tax                  = netBeforeStatutory x rate        (SUMMARY!K)
+ * − otherDeductions      (configured / HR-entered)          (SUMMARY!L constants)
+ * = netPay
+ */
+function finalizePayroll({
+  base,
+  basis,
+  rules,
+  tk,
+  salary,
+  deductionRules,
+  systemValues,
+  cutoffUnits,
+  paidWorkingDays,
+  countedDays,
+  requiredMinutes,
+  totalDeductionMinutes,
+  exceptions,
+  days,
+  overrideMap = null,
+}) {
+  const has = (k) => overrideMap && overrideMap[k] !== undefined && overrideMap[k] !== null;
+  const val = (k) => (has(k) ? Number(overrideMap[k]) : systemValues[k]);
+
+  const monthlyRate = safeNum(val("monthlyRate"));
+  const workingDaysPerMonth = Math.max(1, safeNum(val("workingDaysPerMonth")));
+  const requiredHoursPerDay = Number(tk.requiredHoursPerDay) || 1;
+
+  // Recompute the rate ladder whenever the monthly rate or the working-day
+  // divisor is overridden, so all dependent figures stay internally consistent.
+  const dailyRate = monthlyRate / workingDaysPerMonth;
+  const hourlyRate = dailyRate / requiredHoursPerDay;
+  const minuteRate = hourlyRate / 60;
+
+  const rateChanged =
+    has("monthlyRate") || has("workingDaysPerMonth");
+
+  // Cut-off salary
+  let baseSalary;
+  if (has("baseSalary")) {
+    baseSalary = safeNum(overrideMap.baseSalary);
+  } else if (rateChanged) {
+    baseSalary =
+      rules.salaryComputationMethod === "proportional-days"
+        ? dailyRate * paidWorkingDays
+        : (monthlyRate / basis.cutoffsPerMonth) * cutoffUnits.units;
+  } else {
+    baseSalary = safeNum(systemValues.baseSalary);
+  }
+
+  // Late / undertime
+  const lateMinutes = Math.max(0, safeNum(val("lateMinutes")));
+  let lateDeduction;
+  if (has("lateDeduction")) lateDeduction = safeNum(overrideMap.lateDeduction);
+  else if (has("lateMinutes") || rateChanged) lateDeduction = minuteRate * lateMinutes;
+  else lateDeduction = safeNum(systemValues.lateDeduction);
+
+  // Absence
+  const absentDays = Math.max(0, safeNum(val("absentDays")));
+  let absenceDeduction;
+  if (has("absenceDeduction")) absenceDeduction = safeNum(overrideMap.absenceDeduction);
+  else if (has("absentDays") || rateChanged) absenceDeduction = dailyRate * absentDays;
+  else absenceDeduction = safeNum(systemValues.absenceDeduction);
+
+  const attendanceDeduction = lateDeduction + absenceDeduction;
+
+  // Premium (PREMIUM!N — a separate earning, taxed at the same rate when taxable)
+  const premium = Math.max(0, safeNum(val("premium")));
+
+  // Configured deductions (SSS / Pag-IBIG / PhilHealth / employee-specific).
+  // Percentage rules apply to the cut-off salary, matching how HR quotes them.
+  const deductions = (deductionRules || []).map((r) => {
     const method = r.method === "percentage" ? "percentage" : "fixed";
     const applied =
       method === "percentage"
-        ? grossPay * ((Number(r.percentage) || 0) / 100)
+        ? baseSalary * ((Number(r.percentage) || 0) / 100)
         : Number(r.amount) || 0;
     return {
       name: r.name,
@@ -526,46 +908,279 @@ export function computeEmployeePayroll({
       method,
       rate: method === "percentage" ? Number(r.percentage) || 0 : Number(r.amount) || 0,
       appliedAmount: money(applied),
+      // Which cut-off this deduction is collected on. The controller has already
+      // filtered out deductions that do not apply to this range; this is carried
+      // through so the breakdown and the payslip can show WHY it appears.
+      cutoffApplication: r.cutoffApplication || "every",
       source: r.source || "system",
     };
   });
-  const totalConfiguredDeductions = money(deductions.reduce((s, x) => s + x.appliedAmount, 0));
-  const totalDeductions = money(attendanceDeduction + taxAmount + totalConfiguredDeductions);
-  const netPay = money(grossPay - totalDeductions);
+  const configuredTotal = deductions.reduce((s, x) => s + x.appliedAmount, 0);
+  const otherDeductions = has("otherDeductions")
+    ? Math.max(0, safeNum(overrideMap.otherDeductions))
+    : configuredTotal;
 
-  // "Ready" whenever the employee is due any pay in the range (attendance days
-  // OR excused-but-paid days like a whole-cut-off holiday).
-  const noPay = paidWorkingDays === 0;
+  // Gross + taxable base
+  const grossPay = baseSalary + premium;
+  const taxablePremium = rules.premiumTaxable ? premium : 0;
+  const netBeforeStatutory = baseSalary - attendanceDeduction; // SUMMARY!J
+  const taxableIncome =
+    rules.taxBase === "gross"
+      ? baseSalary + taxablePremium
+      : netBeforeStatutory + taxablePremium;
+
+  const annualRate = monthlyRate * (Number(rules.annualSalaryMultiplier) || 12);
+  const thresholdExempt =
+    Number(rules.taxExemptAnnualBelow) > 0 && annualRate < Number(rules.taxExemptAnnualBelow);
+  const employeeExempt = Boolean(salary?.taxExempt);
+  const taxExempt = !rules.taxEnabled || thresholdExempt || employeeExempt;
+  const taxRatePercent = taxExempt ? 0 : Number(rules.taxRatePercent) || 0;
+
+  let taxAmount;
+  if (has("taxAmount")) taxAmount = Math.max(0, safeNum(overrideMap.taxAmount));
+  else taxAmount = Math.max(0, taxableIncome) * (taxRatePercent / 100);
+
+  const totalDeductions = attendanceDeduction + taxAmount + otherDeductions;
+  const netPay = grossPay - totalDeductions;
+
+  if (netPay < 0) {
+    exceptions.push({
+      code: "NEGATIVE_NET_PAY",
+      severity: "error",
+      message: `${base.name || base.empId}: deductions (${money(totalDeductions)}) exceed gross pay (${money(grossPay)}). Review the deductions or overrides before releasing this payroll.`,
+    });
+  }
+
+  const totalRequired = requiredMinutes * countedDays;
+  const factor = totalRequired > 0 ? Math.max(0, (totalRequired - totalDeductionMinutes) / totalRequired) : 1;
+  const earnedGross = baseSalary - attendanceDeduction;
 
   return {
     ...base,
-    paidWorkingDays,
     disabled: false,
-    status: noPay ? "no-attendance" : "ready",
+    status: paidWorkingDays === 0 ? "no-attendance" : "ready",
+    computationStatus: paidWorkingDays === 0 ? "no-attendance" : "ready",
     reason: null,
+    exceptions,
+
+    // Rates
     monthlyRate: money(monthlyRate),
-    monthlyRateSource: salaryInfo.source,
+    monthlyRateSource: basis.source,
+    annualRate: money(annualRate),
+    workingDaysPerMonth,
     dailyRate: money(dailyRate),
     hourlyRate: money(hourlyRate),
-    grossCutOffPay: money(grossForRange),
-    // Backward-compatible aliases used by existing UI
-    cutoffBaseSalary: money(grossForRange),
-    factor: Math.round(safeFactor * 100000) / 100000,
+    minuteRate: Math.round(minuteRate * 10000) / 10000,
+
+    // Earnings
+    baseSalary: money(baseSalary),
+    // Backward-compatible aliases consumed by the existing UI / export.
+    grossCutOffPay: money(baseSalary),
+    cutoffBaseSalary: money(baseSalary),
+    premium: money(premium),
+    grossPay: money(grossPay),
+
+    // Attendance money
+    lateMinutes: Math.round(lateMinutes),
+    absentDays,
+    lateDeduction: money(lateDeduction),
+    lateUndertimeDeduction: money(lateDeduction), // legacy alias
+    absenceDeduction: money(absenceDeduction),
+    attendanceDeduction: money(attendanceDeduction),
+    factor: Math.round(factor * 100000) / 100000,
     earnedGross: money(earnedGross),
     grossCutoffSalary: money(earnedGross),
-    // Total pay for the period after absence/late/undertime (before tax & configured).
     totalRateForPeriod: money(earnedGross),
-    attendanceDeduction: money(attendanceDeduction),
-    absenceDeduction,
-    lateUndertimeDeduction,
+    netBeforeStatutory: money(netBeforeStatutory),
+
+    // Statutory / other
+    taxExempt,
+    taxExemptReason: employeeExempt
+      ? "Employee holds a tax-exemption certificate"
+      : thresholdExempt
+      ? `Annual salary below the ${money(rules.taxExemptAnnualBelow)} exemption threshold`
+      : !rules.taxEnabled
+      ? "Tax is disabled in Payroll Settings"
+      : null,
+    taxRatePercent,
+    taxableIncome: money(Math.max(0, taxableIncome)),
     taxAmount: money(taxAmount),
     deductions,
-    totalConfiguredDeductions: money(totalConfiguredDeductions),
+    totalConfiguredDeductions: money(configuredTotal),
+    otherDeductions: money(otherDeductions),
     totalDeductions: money(totalDeductions),
     netPay: money(netPay),
     netCutoffSalary: money(netPay),
-    remarks: noPay
-      ? "No paid working days in the selected range (all rest days)."
-      : "",
+
+    overrides: [],
+    hasOverrides: false,
+    remarks:
+      paidWorkingDays === 0
+        ? "No paid working days in the selected range (all rest days)."
+        : "",
+    days,
+  };
+}
+
+/**
+ * Layer HR overrides on top of a system-computed payroll result.
+ *
+ * Overrides never destroy the system figure: every touched field is reported as
+ * { field, systemValue, overrideValue, finalValue, difference, reason, changedBy,
+ *   changedAt } and the whole money pipeline is re-run from the overridden
+ * inputs so downstream totals (tax, net pay) stay consistent.
+ *
+ * @param {object} systemResult - the result of `finalizePayroll`
+ * @param {Array<{field:string, value:number, reason?:string, changedBy?:string,
+ *                changedByName?:string, changedAt?:Date}>} overrides
+ * @param {object} ctx - the same inputs `finalizePayroll` was called with
+ */
+export function applyPayrollOverrides(systemResult, overrides, ctx) {
+  if (!Array.isArray(overrides) || !overrides.length) return systemResult;
+  if (systemResult.disabled) return systemResult;
+
+  const accepted = [];
+  const overrideMap = {};
+  for (const o of overrides) {
+    const field = o?.field;
+    if (!field || !OVERRIDABLE_FIELDS[field]) continue;
+    const num = Number(o.value);
+    if (!Number.isFinite(num)) continue;
+    const spec = OVERRIDABLE_FIELDS[field];
+    if (spec.min !== undefined && num < spec.min) continue;
+    if (spec.max !== undefined && num > spec.max) continue;
+    overrideMap[field] = num;
+    accepted.push({ ...o, field, value: num });
+  }
+  if (!accepted.length) return systemResult;
+
+  const systemValues = {
+    monthlyRate: systemResult.monthlyRate,
+    workingDaysPerMonth: systemResult.workingDaysPerMonth,
+    baseSalary: systemResult.baseSalary,
+    lateMinutes: systemResult.lateMinutes,
+    lateDeduction: systemResult.lateDeduction,
+    absentDays: systemResult.absentDays,
+    absenceDeduction: systemResult.absenceDeduction,
+    premium: systemResult.premium,
+    otherDeductions: systemResult.otherDeductions,
+    taxAmount: systemResult.taxAmount,
+  };
+
+  const finalResult = finalizePayroll({
+    base: ctx.base,
+    basis: ctx.basis,
+    rules: ctx.rules,
+    tk: ctx.tk,
+    salary: ctx.salary,
+    deductionRules: ctx.deductionRules,
+    systemValues,
+    cutoffUnits: ctx.cutoffUnits,
+    paidWorkingDays: ctx.paidWorkingDays,
+    countedDays: ctx.countedDays,
+    requiredMinutes: ctx.requiredMinutes,
+    totalDeductionMinutes: ctx.totalDeductionMinutes,
+    exceptions: [...(systemResult.exceptions || [])],
+    days: ctx.days,
+    overrideMap,
+  });
+
+  const trail = accepted.map((o) => {
+    const systemValue = safeNum(systemValues[o.field]);
+    const finalValue = safeNum(finalResult[o.field] ?? o.value);
+    return {
+      field: o.field,
+      label: OVERRIDABLE_FIELDS[o.field].label,
+      kind: OVERRIDABLE_FIELDS[o.field].kind,
+      systemValue: money(systemValue),
+      overrideValue: money(o.value),
+      finalValue: money(finalValue),
+      difference: money(finalValue - systemValue),
+      reason: o.reason || "",
+      changedBy: o.changedBy || null,
+      changedByName: o.changedByName || "",
+      changedAt: o.changedAt || new Date(),
+    };
+  });
+
+  return {
+    ...finalResult,
+    overrides: trail,
+    hasOverrides: true,
+    // Keep the untouched machine result addressable so HR (and the override
+    // report) can always show System vs Override vs Final.
+    systemComputed: {
+      baseSalary: systemResult.baseSalary,
+      premium: systemResult.premium,
+      grossPay: systemResult.grossPay,
+      lateMinutes: systemResult.lateMinutes,
+      lateDeduction: systemResult.lateDeduction,
+      absentDays: systemResult.absentDays,
+      absenceDeduction: systemResult.absenceDeduction,
+      otherDeductions: systemResult.otherDeductions,
+      taxAmount: systemResult.taxAmount,
+      totalDeductions: systemResult.totalDeductions,
+      netPay: systemResult.netPay,
+    },
+  };
+}
+
+/**
+ * Salary-equivalence rules from the workbook's Fund 101 / ERF / PER SECTION
+ * sheets. Kept in the engine so the salary-table report and the payroll module
+ * share one implementation.
+ *
+ * @param {{currentSalary:number, proposedSalary:number}} input
+ * @param {object} rules resolved payroll settings
+ */
+export function computeSalaryEquivalence({ currentSalary, proposedSalary }, rules) {
+  const r = rules || DEFAULT_PAYROLL;
+  const mult = Number(r.annualSalaryMultiplier) || 12;
+  const cur = Number(currentSalary) || 0;
+  const prop = Number(proposedSalary) || 0;
+
+  const hasProposed = Number.isFinite(Number(proposedSalary)) && Number(proposedSalary) > 0;
+  let equivalent;
+  if (r.salaryEquivalenceRule === "current") equivalent = cur;
+  else if (r.salaryEquivalenceRule === "proposed") equivalent = hasProposed ? prop : cur;
+  else equivalent = Math.max(cur, prop); // Fund 101!L = MAX(current, proposed)
+
+  return {
+    currentSalary: money(cur),
+    currentAnnualSalary: money(cur * mult),
+    proposedSalary: hasProposed ? money(prop) : null,
+    proposedAnnualSalary: hasProposed ? money(prop * mult) : null,
+    // Fund 101!J = current annual − proposed annual
+    annualDifference: money(cur * mult - prop * mult),
+    // Fund 101!K = IF(current > proposed, "current", "proposed")
+    higherValue: cur > prop ? "current" : "proposed",
+    equivalentSalary: money(equivalent),
+    equivalentAnnualSalary: money(equivalent * mult),
+    // Rows 26/30 of the ERF sheet have no proposed salary, which silently turns
+    // the annual difference into the full annual salary. Flag instead of hiding.
+    dataGap: hasProposed ? null : "No salary-table (proposed) rate encoded — annual difference is not meaningful.",
+  };
+}
+
+/**
+ * Premium accrual (PREMIUM sheet): rate% of everything already paid out inside
+ * the premium period.
+ *
+ * @param {number[]} paidCutoffAmounts amounts released in the premium period
+ * @param {object} rules resolved payroll settings
+ */
+export function computePremiumAccrual(paidCutoffAmounts, rules) {
+  const r = rules || DEFAULT_PAYROLL;
+  const total = (paidCutoffAmounts || []).reduce((s, n) => s + (Number(n) || 0), 0);
+  const premium = total * ((Number(r.premiumRatePercent) || 0) / 100);
+  const rate = r.premiumTaxable ? (Number(r.taxRatePercent) || 0) / 100 : 0;
+  const tax = premium * rate;
+  return {
+    accumulatedPay: money(total),
+    ratePercent: Number(r.premiumRatePercent) || 0,
+    premium: money(premium),
+    tax: money(tax),
+    premiumAfterTax: money(premium - tax),
+    cutoffCount: (paidCutoffAmounts || []).length,
   };
 }

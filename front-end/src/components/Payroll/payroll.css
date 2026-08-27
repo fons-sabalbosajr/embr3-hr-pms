@@ -305,3 +305,312 @@
 .dark .payroll-worksheet .ant-table-summary > tr > td {
   background: var(--payroll-worksheet-head-dark, rgba(255, 255, 255, 0.05));
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PAYROLL MANAGEMENT — header, workflow, responsive table
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.payroll-header-card {
+  margin-bottom: 12px;
+}
+
+.payroll-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.payroll-header__title {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.payroll-header__actions {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+}
+
+/* Below tablet the workflow buttons become a full-width wrapped row so no
+   action is pushed off-screen. */
+@media (max-width: 767px) {
+  .payroll-header {
+    flex-direction: column;
+  }
+  .payroll-header__actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .payroll-header__actions .ant-btn {
+    flex: 1 1 auto;
+    min-width: 88px;
+  }
+}
+
+.payroll-filters-collapse {
+  margin-bottom: 0;
+}
+
+.payroll-filters-collapse .ant-collapse-content-box {
+  padding-block: 10px !important;
+}
+
+/* Row states -------------------------------------------------------------- */
+
+.payroll-row--overridden > td:first-child {
+  box-shadow: inset 3px 0 0 #d46b08;
+}
+
+.payroll-row--locked > td:first-child {
+  box-shadow: inset 3px 0 0 #cf1322;
+}
+
+.payroll-summary-row > td {
+  background: #fafafa;
+}
+
+[data-theme="dark"] .payroll-summary-row > td,
+.dark .payroll-summary-row > td {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+/* Clickable rows ---------------------------------------------------------- */
+/* The expandable "+" row was replaced by the detail modal, so the whole row is
+   now the affordance. The hover tint is what tells the user that. */
+
+.payroll-worksheet .ant-table-tbody > tr.ant-table-row:hover > td {
+  background: #f0f6ff;
+}
+
+[data-theme="dark"] .payroll-worksheet .ant-table-tbody > tr.ant-table-row:hover > td,
+.dark .payroll-worksheet .ant-table-tbody > tr.ant-table-row:hover > td {
+  background: rgba(24, 144, 255, 0.12);
+}
+
+/* Override modal --------------------------------------------------------- */
+
+.payroll-override-modal .ant-table-cell {
+  white-space: nowrap;
+}
+
+.payroll-override-modal .ant-alert-message {
+  margin-bottom: 2px;
+}
+
+@media (max-width: 575px) {
+  .payroll-override-modal {
+    max-width: calc(100vw - 16px);
+    margin: 8px auto;
+  }
+}
+
+/* Tables ----------------------------------------------------------------- */
+/* Wide payroll tables scroll inside their own container; the page body never
+   scrolls horizontally. */
+
+.payroll-page-table .ant-table-wrapper,
+.payroll-detail-table .ant-table-wrapper {
+  max-width: 100%;
+}
+
+.payroll-page-table .ant-table-content,
+.payroll-page-table .ant-table-body {
+  overscroll-behavior-x: contain;
+}
+
+@media (max-width: 991px) {
+  /* Fixed columns are disabled on compact layouts (see PayrollPage), so the
+     table behaves as one continuously scrollable grid. */
+  .payroll-page-table .ant-table-thead > tr > th,
+  .payroll-page-table .ant-table-tbody > tr > td {
+    padding: 4px 6px !important;
+  }
+}
+
+@media (max-width: 575px) {
+  .payroll-header__title .ant-typography {
+    font-size: 16px;
+  }
+}
+
+/* Print ------------------------------------------------------------------ */
+/* Reports are generated as PDF/DOCX, but a browser print of the page should
+   still be readable. */
+
+@media print {
+  .payroll-header__actions,
+  .payroll-filters-collapse,
+  .ant-pagination,
+  .ant-table-selection-column {
+    display: none !important;
+  }
+  .payroll-page-table .ant-table {
+    font-size: 9px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   FILTER TOOLBAR — one fluid row
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.payroll-toolbar-card {
+  margin-bottom: 12px;
+}
+
+.payroll-toolbar-card .ant-card-body {
+  padding: 8px 10px;
+}
+
+/* Flex rather than a fixed grid: every control claims a share of the row and
+   the row only wraps when the viewport genuinely cannot hold it. */
+.payroll-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.payroll-toolbar__mode {
+  flex: 0 0 auto;
+}
+
+/* The period picker is the most important control, so it takes the largest
+   share of whatever space is left. */
+.payroll-toolbar__period {
+  flex: 3 1 240px;
+  min-width: 190px;
+}
+
+.payroll-toolbar__filter {
+  flex: 1 1 118px;
+  min-width: 96px;
+}
+
+.payroll-toolbar__filter--narrow {
+  flex: 1 1 92px;
+  min-width: 84px;
+}
+
+.payroll-toolbar__search {
+  flex: 1 1 150px;
+  min-width: 120px;
+}
+
+@media (max-width: 575px) {
+  /* On a phone the segmented control and period each take a full line; the
+     remaining filters pair up two-per-row. */
+  .payroll-toolbar__mode,
+  .payroll-toolbar__period {
+    flex: 1 1 100%;
+  }
+  .payroll-toolbar__filter,
+  .payroll-toolbar__filter--narrow,
+  .payroll-toolbar__search {
+    flex: 1 1 calc(50% - 3px);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PAYROLL TABLE — grouped headers, numeric alignment, readability
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Tabular figures so money columns line up digit-for-digit. */
+.payroll-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.payroll-minitag {
+  font-size: 9px;
+  line-height: 15px;
+  padding-inline: 4px;
+  margin-inline-end: 0;
+}
+
+/* Employee cell: name, then a muted single-line meta row. */
+.payroll-emp-cell__name {
+  font-size: 12px;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.payroll-emp-cell__meta {
+  display: flex;
+  gap: 3px;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Group header row: visually distinct from the leaf header row so the
+   Attendance / Deductions / Pay grouping reads at a glance. */
+.payroll-page-table .ant-table-thead > tr:first-child > th {
+  background: #eef2f8;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 600;
+  text-align: center;
+}
+
+.payroll-page-table .ant-table-thead > tr:nth-child(2) > th {
+  font-size: 11px;
+  font-weight: 500;
+}
+
+[data-theme="dark"] .payroll-page-table .ant-table-thead > tr:first-child > th,
+.dark .payroll-page-table .ant-table-thead > tr:first-child > th {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* A vertical rule at each group boundary keeps the three blocks separated
+   while scrolling horizontally. */
+.payroll-page-table .ant-table-tbody > tr > td.payroll-group-start,
+.payroll-page-table .ant-table-thead > tr > th.payroll-group-start {
+  border-inline-start: 2px solid #e4e9f0;
+}
+
+/* Zebra striping — with this many numeric columns, row tracking is the
+   difference between reading a figure and guessing at it. */
+.payroll-page-table .ant-table-tbody > tr:nth-child(even) > td {
+  background: #fcfcfd;
+}
+
+[data-theme="dark"] .payroll-page-table .ant-table-tbody > tr:nth-child(even) > td,
+.dark .payroll-page-table .ant-table-tbody > tr:nth-child(even) > td {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.payroll-page-table .ant-table-tbody > tr:hover > td {
+  background: #f0f6ff !important;
+}
+
+[data-theme="dark"] .payroll-page-table .ant-table-tbody > tr:hover > td,
+.dark .payroll-page-table .ant-table-tbody > tr:hover > td {
+  background: rgba(24, 144, 255, 0.12) !important;
+}
+
+/* Keep the header compact so more rows fit on screen. */
+.payroll-page-table .ant-table-thead > tr > th {
+  padding: 5px 8px !important;
+  white-space: nowrap;
+}
+
+.payroll-page-table .ant-table-tbody > tr > td {
+  padding: 5px 8px !important;
+}
+
+/* Sort arrows are noisy at this density — show them on hover / when active. */
+.payroll-page-table .ant-table-column-sorter {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.payroll-page-table th:hover .ant-table-column-sorter,
+.payroll-page-table .ant-table-column-sort .ant-table-column-sorter {
+  opacity: 1;
+}

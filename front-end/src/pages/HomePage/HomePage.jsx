@@ -68,6 +68,8 @@ import DTRReports from "../DTR/DTRReports/DTRReports";
 import Holidays from "../Holidays/Holidays";
 import RecordConfigSettings from "../../components/Settings/RecordConfigSettings/RecordConfigSettings";
 import TimekeepingSettings from "../../components/Settings/TimekeepingSettings/TimekeepingSettings";
+import VeraSettings from "../../components/Settings/VeraSettings/VeraSettings";
+import VeraChat from "../../components/Vera/VeraChat";
 import PayrollPage from "../../components/Payroll/PayrollPage";import DeveloperSettings from "../../components/Settings/DevSettings/DevSettings";
 import AnnouncementManager from "../../components/Settings/AnnouncementManager/AnnouncementManager";
 import Notifications from "../Notifications/Notifications";
@@ -746,6 +748,11 @@ const HomePage = () => {
             key: "/notifications",
             label: "Notifications",
             permissions: ["canManageNotifications"],
+          },
+          {
+            key: "/settings/vera",
+            label: "VERA Assistant",
+            permissions: ["canAccessSettings"],
           },
           {
             key: "/settings/developer-settings",
@@ -2505,6 +2512,14 @@ const HomePage = () => {
                   }
                 />
                 <Route
+                  path="/settings/vera"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canAccessSettings"]}>
+                      <VeraSettings />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="/settings/developer-settings"
                   element={
                     <ProtectedRoute
@@ -2584,6 +2599,12 @@ const HomePage = () => {
           </Footer>
         </div>
       </Layout>
+
+      {/* VERA — the in-app assistant. It renders nothing unless the server
+          reports it as available, so this is inert on a deployment that has not
+          configured it. In demo mode the bug-report button already occupies the
+          bottom-right corner, so the launcher is suppressed there. */}
+      {!isDemoActive && <VeraChat />}
 
       {isDemoActive && (
         <>

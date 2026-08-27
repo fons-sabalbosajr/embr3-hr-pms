@@ -64,6 +64,20 @@ const DeductionTypeSchema = new mongoose.Schema({
     type: Boolean,
     default: true,
   },
+  /**
+   * Which cut-off of the month this deduction is taken on.
+   *   "every"  — both cut-offs (the default; a per-cut-off amount).
+   *   "first"  — 1st cut-off only (period starting on or before the 15th).
+   *   "second" — 2nd cut-off only (period starting on or after the 16th).
+   * Contributions and loans are commonly collected once a month rather than
+   * twice, and applying those every cut-off double-deducts. A full-month
+   * payroll range always includes both.
+   */
+  cutoffApplication: {
+    type: String,
+    enum: ['every', 'first', 'second'],
+    default: 'every',
+  },
   // Optional effectivity window
   effectiveDate: {
     type: Date,

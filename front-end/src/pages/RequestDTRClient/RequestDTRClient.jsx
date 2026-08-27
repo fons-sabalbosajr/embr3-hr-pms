@@ -27,6 +27,7 @@ import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
 import "./requestdtrclient.css";
+import VeraChat from "../../components/Vera/VeraChat";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -417,6 +418,13 @@ const RequestDTRClient = () => {
             </Link>
           </div>
         </Card>
+
+        {/* VERA on the portal: explains how to submit a request and what to
+            expect. The server serves this surface a separate, deliberately
+            narrow knowledge base and refuses every record lookup, so it cannot
+            be used to probe for information about a member of staff. Renders
+            nothing unless an administrator has enabled the portal assistant. */}
+        <VeraChat variant="public" />
       </div>
     </ConfigProvider>
   );

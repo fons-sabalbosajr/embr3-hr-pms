@@ -79,6 +79,8 @@ const applyFormat = (ws, rows, cols, fmt) => {
 export function exportPayrollToExcel(rows, meta, opts = {}) {
   const wb = XLSX.utils.book_new();
 
+  // Mirrors the Payroll Management table and the payroll SUMMARY worksheet:
+  // cut-off salary, then late and absence deductions split out, then tax.
   const headers = [
     "No.",
     "Employee No.",
@@ -86,19 +88,30 @@ export function exportPayrollToExcel(rows, meta, opts = {}) {
     "Position",
     "Division",
     "Section/Unit",
+    "Fund",
     "Salary Type",
     "Monthly Rate",
     "Working Days",
+    "Days Present",
+    // Holidays, suspensions, training, CTO/RSO/leave — paid without an
+    // attendance requirement, so a full salary against few present days
+    // reconciles on the sheet itself.
+    "Paid Non-Work",
+    "Holidays",
+    "Suspensions",
     "Rendered (h)",
     "Absent",
     "Late (min)",
-    "Undertime (min)",
+    "Cut-off Salary",
+    "Late Ded.",
+    "Absence Ded.",
+    "Premium",
     "Gross Pay",
-    "Attendance Ded.",
     "Tax",
     "Other Ded.",
     "Total Ded.",
     "Net Pay",
+    "Overrides",
     "Status",
   ];
 
@@ -119,13 +132,20 @@ export function exportPayrollToExcel(rows, meta, opts = {}) {
     headers,
   ];
 
-  const totals = { gross: 0, attendance: 0, tax: 0, other: 0, total: 0, net: 0 };
+  const totals = {
+    base: 0, late: 0, absence: 0, premium: 0, gross: 0,
+    tax: 0, other: 0, total: 0, net: 0,
+  };
   rows.forEach((r, i) => {
+    const base = r.baseSalary ?? r.grossCutOffPay;
     if (!r.disabled) {
-      totals.gross += num(r.grossCutOffPay) || 0;
-      totals.attendance += num(r.attendanceDeduction) || 0;
+      totals.base += num(base) || 0;
+      totals.late += num(r.lateDeduction ?? r.lateUndertimeDeduction) || 0;
+      totals.absence += num(r.absenceDeduction) || 0;
+      totals.premium += num(r.premium) || 0;
+      totals.gross += num(r.grossPay ?? base) || 0;
       totals.tax += num(r.taxAmount) || 0;
-      totals.other += num(r.totalConfiguredDeductions) || 0;
+      totals.other += num(r.otherDeductions ?? r.totalConfiguredDeductions) || 0;
       totals.total += num(r.totalDeductions) || 0;
       totals.net += num(r.netPay ?? r.netCutoffSalary) || 0;
     }
@@ -136,57 +156,68 @@ export function exportPayrollToExcel(rows, meta, opts = {}) {
       r.position || "",
       r.division || "",
       r.sectionOrUnit || "",
+      r.fund || "",
       r.salaryType || "",
       num(r.monthlyRate),
       num(r.numWorkingDays),
+      num(r.daysPresent),
+      num(r.paidExcusedDays),
+      num(r.holidayDays),
+      num(r.suspensionDays),
       r.totalRenderedMinutes != null ? Number((r.totalRenderedMinutes / 60).toFixed(2)) : null,
       num(r.absentDays),
       num(r.lateMinutes),
-      num(r.undertimeMinutes),
-      r.disabled ? null : num(r.grossCutOffPay),
-      r.disabled ? null : num(r.attendanceDeduction),
+      r.disabled ? null : num(base),
+      r.disabled ? null : num(r.lateDeduction ?? r.lateUndertimeDeduction),
+      r.disabled ? null : num(r.absenceDeduction),
+      r.disabled ? null : num(r.premium),
+      r.disabled ? null : num(r.grossPay ?? base),
       r.disabled ? null : num(r.taxAmount),
-      r.disabled ? null : num(r.totalConfiguredDeductions),
+      r.disabled ? null : num(r.otherDeductions ?? r.totalConfiguredDeductions),
       r.disabled ? null : num(r.totalDeductions),
       r.disabled ? null : num(r.netPay ?? r.netCutoffSalary),
-      r.disabled ? "NO SALARY RATE" : "OK",
+      (r.overrides || []).length || null,
+      r.disabled ? "NO SALARY RATE" : r.hasOverrides ? "ADJUSTED" : "OK",
     ]);
   });
 
   // ── Totals row ──
   const totalsRowIdx = aoa.length;
-  aoa.push([
-    "",
-    "",
-    "TOTAL",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    Number(totals.gross.toFixed(2)),
-    Number(totals.attendance.toFixed(2)),
-    Number(totals.tax.toFixed(2)),
-    Number(totals.other.toFixed(2)),
-    Number(totals.total.toFixed(2)),
-    Number(totals.net.toFixed(2)),
-    "",
-  ]);
+  // Column positions are derived from `headers` rather than hard-coded, so
+  // inserting or reordering a column cannot silently misplace a total.
+  const col = (title) => headers.indexOf(title);
+  const totalsRow = new Array(headers.length).fill("");
+  totalsRow[col("Name")] = "TOTAL";
+  const totalCells = [
+    ["Cut-off Salary", totals.base],
+    ["Late Ded.", totals.late],
+    ["Absence Ded.", totals.absence],
+    ["Premium", totals.premium],
+    ["Gross Pay", totals.gross],
+    ["Tax", totals.tax],
+    ["Other Ded.", totals.other],
+    ["Total Ded.", totals.total],
+    ["Net Pay", totals.net],
+  ];
+  for (const [title, value] of totalCells) {
+    totalsRow[col(title)] = Number(value.toFixed(2));
+  }
+  aoa.push(totalsRow);
 
   const ws = XLSX.utils.aoa_to_sheet(aoa);
 
   // Column widths (wch = approx character count) — professional proportions.
-  ws["!cols"] = [
-    { wch: 5 }, { wch: 13 }, { wch: 28 }, { wch: 22 }, { wch: 20 }, { wch: 20 },
-    { wch: 16 }, { wch: 13 }, { wch: 11 }, { wch: 11 }, { wch: 8 }, { wch: 10 },
-    { wch: 13 }, { wch: 14 }, { wch: 15 }, { wch: 12 }, { wch: 12 }, { wch: 13 },
-    { wch: 14 }, { wch: 15 },
-  ];
+  // Per-column widths, keyed off the header list so they stay in step with it.
+  const COL_WIDTH = {
+    "No.": 5, "Employee No.": 13, Name: 28, Position: 22, Division: 20,
+    "Section/Unit": 20, Fund: 10, "Salary Type": 16, "Monthly Rate": 13,
+    "Working Days": 11, "Days Present": 11, "Paid Non-Work": 13, Holidays: 10,
+    Suspensions: 12, "Rendered (h)": 11, Absent: 8, "Late (min)": 10,
+    "Cut-off Salary": 14, "Late Ded.": 12, "Absence Ded.": 13, Premium: 12,
+    "Gross Pay": 13, Tax: 12, "Other Ded.": 12, "Total Ded.": 13,
+    "Net Pay": 14, Overrides: 10, Status: 16,
+  };
+  ws["!cols"] = headers.map((h) => ({ wch: COL_WIDTH[h] || 12 }));
 
   // Merge the title + metadata rows across the table width.
   ws["!merges"] = [
@@ -203,11 +234,27 @@ export function exportPayrollToExcel(rows, meta, opts = {}) {
   // Number formats: data rows start at index 7; include the totals row.
   const dataRows = [];
   for (let r = 7; r <= totalsRowIdx; r++) dataRows.push(r);
-  applyFormat(ws, dataRows, [7], FMT_PESO); // Monthly Rate
-  applyFormat(ws, dataRows, [8, 10], FMT_INT); // Working Days, Absent
-  applyFormat(ws, dataRows, [9], FMT_HRS); // Rendered (h)
-  applyFormat(ws, dataRows, [11, 12], FMT_INT); // Late, Undertime (min)
-  applyFormat(ws, dataRows, [13, 14, 15, 16, 17, 18], FMT_PESO); // money columns
+  // Formats are addressed by header name for the same reason as the totals row.
+  const cols = (...titles) => titles.map((t) => headers.indexOf(t)).filter((i) => i >= 0);
+  applyFormat(
+    ws,
+    dataRows,
+    cols(
+      "Monthly Rate", "Cut-off Salary", "Late Ded.", "Absence Ded.", "Premium",
+      "Gross Pay", "Tax", "Other Ded.", "Total Ded.", "Net Pay"
+    ),
+    FMT_PESO
+  );
+  applyFormat(
+    ws,
+    dataRows,
+    cols(
+      "Working Days", "Days Present", "Paid Non-Work", "Holidays", "Suspensions",
+      "Absent", "Late (min)", "Overrides"
+    ),
+    FMT_INT
+  );
+  applyFormat(ws, dataRows, cols("Rendered (h)"), FMT_HRS);
 
   XLSX.utils.book_append_sheet(wb, ws, "Payroll Report");
 
@@ -274,15 +321,44 @@ export function exportEmployeePayrollToExcel(row, meta, opts = {}) {
   // ── Net Pay Breakdown block (same values as the modal) ──
   aoa.push([]);
   aoa.push(["Net Pay Breakdown"]);
-  aoa.push(["Gross Cut-off Pay", num(row.grossCutOffPay)]);
-  aoa.push(["Less: Attendance Deduction", num(row.attendanceDeduction)]);
-  aoa.push([`Less: Withholding Tax (${row.taxRatePercent ?? 0}%)`, num(row.taxAmount)]);
+  aoa.push(["Cut-off Salary", num(row.baseSalary ?? row.grossCutOffPay)]);
+  if (num(row.premium)) aoa.push(["Add: Premium", num(row.premium)]);
+  aoa.push(["Gross Pay", num(row.grossPay ?? row.baseSalary ?? row.grossCutOffPay)]);
+  aoa.push(["Less: Late / Undertime", num(row.lateDeduction ?? row.lateUndertimeDeduction)]);
+  aoa.push(["Less: Absence", num(row.absenceDeduction)]);
   (row.deductions || []).forEach((ded) => {
     aoa.push([`Less: ${ded.name}`, num(ded.appliedAmount)]);
   });
+  aoa.push([
+    row.taxExempt
+      ? "Less: Withholding Tax (exempt)"
+      : `Less: Withholding Tax (${row.taxRatePercent ?? 0}%)`,
+    num(row.taxAmount),
+  ]);
   aoa.push(["Total Deductions", num(row.totalDeductions)]);
-  aoa.push(["Net Cut-off Pay", num(row.netPay ?? row.netCutoffSalary)]);
-  const breakdownStart = totalsRowIdx + 3; // first "Gross Cut-off Pay" row index
+  aoa.push(["Net Pay", num(row.netPay ?? row.netCutoffSalary)]);
+  const breakdownEnd = aoa.length; // exclusive — anything after is a new block
+
+  // HR overrides — system vs override vs final, so the sheet is auditable too.
+  if ((row.overrides || []).length) {
+    aoa.push([]);
+    aoa.push(["HR Overrides"]);
+    aoa.push(["Field", "System", "Override", "Final", "Difference", "Reason", "Changed By", "Changed At"]);
+    row.overrides.forEach((o) => {
+      aoa.push([
+        o.label || o.field,
+        num(o.systemValue),
+        num(o.overrideValue),
+        num(o.finalValue),
+        num(o.difference),
+        o.reason || "",
+        o.changedByName || "",
+        o.changedAt ? dayjs(o.changedAt).format("MMM D, YYYY h:mm A") : "",
+      ]);
+    });
+  }
+
+  const breakdownStart = totalsRowIdx + 3; // first breakdown value row index
 
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws["!cols"] = [
@@ -305,8 +381,15 @@ export function exportEmployeePayrollToExcel(row, meta, opts = {}) {
 
   // Net Pay Breakdown amounts (column B).
   const breakdownRows = [];
-  for (let r = breakdownStart; r < aoa.length; r++) breakdownRows.push(r);
+  for (let r = breakdownStart; r < breakdownEnd; r++) breakdownRows.push(r);
   applyFormat(ws, breakdownRows, [1], FMT_PESO);
+
+  // HR override amounts (System / Override / Final / Difference).
+  if (breakdownEnd + 3 < aoa.length) {
+    const overrideRows = [];
+    for (let r = breakdownEnd + 3; r < aoa.length; r++) overrideRows.push(r);
+    applyFormat(ws, overrideRows, [1, 2, 3, 4], FMT_PESO);
+  }
 
   XLSX.utils.book_append_sheet(wb, ws, "Daily Breakdown");
 

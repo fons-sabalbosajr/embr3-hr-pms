@@ -3,6 +3,7 @@ import { Button, Typography, Grid, ConfigProvider, theme } from "antd";
 import { Link } from "react-router-dom";
 import { FileTextOutlined, ClockCircleOutlined, ArrowRightOutlined } from "@ant-design/icons";
 import emblogo from "../../assets/emblogo.svg";
+import VeraChat from "../../components/Vera/VeraChat";
 import "./publicrequests.css";
 
 const { Title, Text } = Typography;
@@ -82,6 +83,10 @@ const PublicRequests = () => {
             For assistance, please contact the HR office directly.
           </div>
         </div>
+
+        {/* VERA on the portal — a narrow, lookup-free assistant that explains
+            how to submit a request. See RequestDTRClient for the full posture. */}
+        <VeraChat variant="public" />
       </div>
     </ConfigProvider>
   );

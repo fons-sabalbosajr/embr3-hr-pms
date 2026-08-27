@@ -20,6 +20,61 @@ dayjs.extend(timezone);
 
 const LOCAL_TZ = "Asia/Manila";
 
+/** Escape a user string for safe use inside a RegExp. */
+const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * GET /api/employees/lookup?q=&limit=
+ *
+ * A type-ahead picker. Deliberately NOT `getEmployees`, which ignores `search`
+ * altogether: a picker calling it downloaded the entire non-resigned employee
+ * collection — full documents, plus a Settings read — on EVERY keystroke, then
+ * threw away all but the first 30 in the browser. Typing a four-letter name
+ * meant four whole-table transfers.
+ *
+ * This does the filtering in Mongo, returns four fields, and caps the result, so
+ * the cost is bounded by `limit` instead of by headcount.
+ */
+export const lookupEmployees = async (req, res) => {
+  try {
+    const q = String(req.query.q || req.query.search || "").trim();
+    const limit = Math.min(Math.max(parseInt(req.query.limit || "20", 10) || 20, 1), 50);
+
+    // Two characters is the shortest query worth running: one letter matches
+    // most of the office and would defeat the point of the cap.
+    if (q.length < 2) {
+      return res.json({ success: true, data: [], truncated: false });
+    }
+
+    const rx = new RegExp(escapeRe(q), "i");
+    // An employee ID is matched on its digits alone, so "2019-045", "2019045"
+    // and "045" all find the same person regardless of how it was encoded.
+    const digits = q.replace(/\D/g, "");
+    const or = [{ name: rx }, { empId: rx }];
+    if (digits.length >= 2) {
+      const digitRx = new RegExp(digits.replace(/\d/g, (d) => `${d}\\D*`), "i");
+      or.push({ empId: digitRx }, { alternateEmpIds: digitRx });
+    }
+
+    const filter = { isResigned: { $ne: true }, $or: or };
+    const rows = await Employee.find(filter)
+      .select("empId name empType position division sectionOrUnit")
+      .sort({ name: 1 })
+      .limit(limit + 1) // one extra, purely to detect truncation
+      .lean();
+
+    const truncated = rows.length > limit;
+    return res.json({
+      success: true,
+      data: truncated ? rows.slice(0, limit) : rows,
+      truncated,
+    });
+  } catch (error) {
+    console.error("Error in lookupEmployees:", error);
+    return res.status(500).json({ success: false, message: "Employee lookup failed" });
+  }
+};
+
 // Public: search employees by empId prefix with smart variants (hyphen/zero handling)
 export const searchEmployeesByEmpId = async (req, res) => {
   try {

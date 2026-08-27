@@ -6,12 +6,65 @@ html, body, #root {
 	color: var(--app-text-color, #141414);
 }
 
+/* ── UA form-control rendering follows the APP theme, not the OS ──────────────
+   index.html advertises `color-scheme: light dark`, which lets the browser paint
+   its own widgets dark whenever the OS is in dark mode. The app's dark theme is
+   keyed on [data-theme="dark"] / .dark — the USER's choice in the app — so with
+   the OS dark and the app light the browser was darkening every control that did
+   not declare its own background, while our CSS kept the dark text colour: dark
+   text on a dark box, i.e. invisible typing. Pinning color-scheme here makes the
+   two agree, and fixes the same class of bug for scrollbars, spin buttons and
+   the native date/time popups. */
+:root {
+	color-scheme: light;
+}
+[data-theme="dark"],
+.dark {
+	color-scheme: dark;
+}
+/* Auth/public pages opt out of the app theme entirely and are always light. */
+.theme-exempt {
+	color-scheme: light;
+}
+
+/* ── Autofill ────────────────────────────────────────────────────────────────
+   Chrome and Edge paint a saved-credential field with their own pale blue and
+   ignore `background-color`, so a login form with restored credentials looked
+   nothing like the same form typed by hand. The huge inset shadow is the only
+   thing that overrides it; `-webkit-text-fill-color` does the same for the text.
+   `transition` delays the swatch long enough that it never becomes visible. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+	-webkit-box-shadow: 0 0 0 1000px var(--app-field-bg, #ffffff) inset !important;
+	box-shadow: 0 0 0 1000px var(--app-field-bg, #ffffff) inset !important;
+	-webkit-text-fill-color: var(--app-text-color, #141414) !important;
+	caret-color: var(--app-text-color, #141414);
+	transition: background-color 100000s ease-in-out 0s;
+}
+[data-theme="dark"],
+.dark {
+	--app-field-bg: #141c2b;
+}
+
 /* Pages opting out of light/dark theme (public/auth/request portals) */
 .theme-exempt {
 	--app-content-bg: transparent;
 	--app-surface-bg: rgba(255,255,255,0.92);
 	--app-text-color: #141414;
 	--app-text-muted: #595959;
+	/* Field tokens. The rules below force these with !important so the app's
+	   dark theme cannot leak into a public page — but they read from variables,
+	   so a page can still retint its own fields (see authpage.css) instead of
+	   fighting the !important and losing. */
+	--app-field-bg: #ffffff;
+	--app-field-border: #d9d9d9;
+	--app-field-border-hover: #4096ff;
+	--app-field-focus: #1677ff;
+	--app-field-focus-ring: rgba(22,119,255,0.2);
 }
 .theme-exempt .ant-card {
 	background: rgba(255,255,255,0.92) !important;
@@ -36,13 +89,29 @@ html, body, #root {
 .theme-exempt .ant-input,
 .theme-exempt .ant-input-affix-wrapper,
 .theme-exempt .ant-input-password,
-.theme-exempt .ant-input-password input,
 .theme-exempt .ant-input-textarea,
 .theme-exempt .ant-select-selector,
 .theme-exempt .ant-picker {
-	background: #ffffff !important;
-	border-color: #d9d9d9 !important;
-	color: #141414 !important;
+	background: var(--app-field-bg, #ffffff) !important;
+	border-color: var(--app-field-border, #d9d9d9) !important;
+	color: var(--app-text-color, #141414) !important;
+}
+
+/* The inner <input> of an affix/password wrapper must stay TRANSPARENT. Giving
+   it the field background too produced a visible inner rectangle whenever the
+   wrapper was tinted at all — the two-tone box in the login fields. */
+.theme-exempt .ant-input-affix-wrapper > input.ant-input,
+.theme-exempt .ant-input-password input.ant-input,
+.theme-exempt .ant-input-number-input {
+	background: transparent !important;
+	color: var(--app-text-color, #141414) !important;
+}
+
+.theme-exempt .ant-input:hover,
+.theme-exempt .ant-input-affix-wrapper:hover,
+.theme-exempt .ant-select:not(.ant-select-disabled):hover .ant-select-selector,
+.theme-exempt .ant-picker:hover {
+	border-color: var(--app-field-border-hover, #4096ff) !important;
 }
 
 .theme-exempt input::placeholder,
@@ -54,10 +123,11 @@ html, body, #root {
 /* Focus states (light theme) */
 .theme-exempt .ant-input:focus,
 .theme-exempt .ant-input-affix-wrapper-focused,
+.theme-exempt .ant-input-password-focused,
 .theme-exempt .ant-picker-focused,
 .theme-exempt .ant-select-focused .ant-select-selector {
-	border-color: #1677ff !important;
-	box-shadow: 0 0 0 2px rgba(22,119,255,0.2) !important;
+	border-color: var(--app-field-focus, #1677ff) !important;
+	box-shadow: 0 0 0 2px var(--app-field-focus-ring, rgba(22,119,255,0.2)) !important;
 }
 
 /* Dropdown/popup surfaces */

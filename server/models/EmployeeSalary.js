@@ -12,9 +12,19 @@ const employeeSalarySchema = new mongoose.Schema(
     basicSalary: { type: Number, default: 0 }, // For Regular
     ratePerMonth: { type: Number, default: 0 }, // For COS
     dailyRate: { type: Number, default: 0 }, // For COS
+    // Salary-table (proposed) monthly rate, from the workbook's "Salary Table"
+    // columns. Optional: when absent the salary-equivalence report reports a data
+    // gap instead of treating the annual difference as real.
+    proposedSalary: { type: Number, default: 0 },
+    proposedSalaryEffectiveYear: { type: Number },
     payrollType: { type: String, enum: ["monthly", "semi-monthly", "weekly", "daily"], default: "monthly" },
     bankAccountName: { type: String },
     bankAccountNumber: { type: String },
+    // Workbook note (SUMMARY!K23): "pag less than 250k per year ang salary - no
+    // tax (tax exemption certificate required)". The certificate is a
+    // per-employee fact, so exemption is flagged here rather than inferred from
+    // the salary amount. Honoured by the payroll engine.
+    taxExempt: { type: Boolean, default: false },
     tin: { type: String }, // Tax Identification Number
     sss: { type: String }, // Social Security System
     philhealth: { type: String },

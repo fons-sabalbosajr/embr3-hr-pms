@@ -190,22 +190,43 @@
 .auth-card .ant-form-item { margin-bottom: 14px; }
 .auth-card .ant-form-item-label > label { font-weight: 600; font-size: 13px; color: #595959; }
 
-/* ── Inputs ──────────────────────────────────────────────────────── */
+/* ── Inputs ──────────────────────────────────────────────────────────────────
+   The field colours are set as TOKENS rather than as properties on .auth-input.
+   index.css forces field background/border/focus with !important on every
+   .theme-exempt page (so the app's dark theme cannot leak into a public page),
+   which silently beat every declaration here — the soft tint and the navy focus
+   ring below never rendered, leaving flat white boxes with a generic blue ring.
+   The forcing rules read these variables, so setting them is what actually
+   takes effect. */
+.auth-root {
+  --app-field-bg: #f7f9fc;
+  --app-field-border: #d9e3ef;
+  --app-field-border-hover: #003d6b;
+  --app-field-focus: #003d6b;
+  --app-field-focus-ring: rgba(0, 61, 107, 0.14);
+}
+
 .auth-input.ant-input-affix-wrapper,
 .auth-input.ant-input-password {
   border-radius: 8px;
-  border-color: #d9e3ef;
-  background: #fafbfc;
-  transition: border-color 0.2s, box-shadow 0.2s;
+  transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
 }
-.auth-input.ant-input-affix-wrapper:hover,
-.auth-input.ant-input-password:hover { border-color: #003d6b; }
+/* A focused field lifts to plain white so the active row reads as the one
+   accepting input. */
 .auth-input.ant-input-affix-wrapper-focused,
 .auth-input.ant-input-password-focused {
-  border-color: #003d6b !important;
-  box-shadow: 0 0 0 2px rgba(0,61,107,0.1) !important;
+  background: #ffffff !important;
 }
-.auth-input-icon { color: #8c8c8c; }
+.auth-input-icon { color: #8c9cb0; transition: color 0.2s; }
+.auth-input.ant-input-affix-wrapper-focused .auth-input-icon { color: #003d6b; }
+
+/* The eye toggle sits on the tinted field, so it must not paint its own box. */
+.auth-input .ant-input-suffix .ant-input-password-icon {
+  color: #8c9cb0;
+}
+.auth-input .ant-input-suffix .ant-input-password-icon:hover {
+  color: #003d6b;
+}
 
 /* ── Submit button ───────────────────────────────────────────────── */
 .auth-submit-btn {

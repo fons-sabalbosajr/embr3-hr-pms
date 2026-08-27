@@ -17,6 +17,13 @@ const validate = (b = {}) => {
     const p = Number(b.percentage);
     if (!Number.isFinite(p) || p < 0 || p > 100) return "Percentage must be between 0 and 100.";
   }
+  // Which cut-off the deduction is collected on. Rejected rather than silently
+  // coerced, so a bad value never quietly becomes "every" and double-deducts.
+  if (b.cutoffApplication !== undefined && b.cutoffApplication !== null && b.cutoffApplication !== "") {
+    if (!["every", "first", "second"].includes(b.cutoffApplication)) {
+      return "Cut-off application must be every, first or second.";
+    }
+  }
   return null;
 };
 

@@ -23,6 +23,21 @@ const employeeDeductionSchema = new mongoose.Schema(
     calculationType: { type: String, enum: ["fixed", "percentage"], default: "fixed" },
     amount: { type: Number, default: 0, min: 0 }, // used when calculationType === "fixed"
     percentage: { type: Number, default: 0, min: 0, max: 100 }, // % of gross when "percentage"
+    /**
+     * Which cut-off of the month this deduction is taken on.
+     *   "every"  — both cut-offs (the default; a per-cut-off amount).
+     *   "first"  — 1st cut-off only (period starting on or before the 15th).
+     *   "second" — 2nd cut-off only (period starting on or after the 16th).
+     * COS staff in particular have contributions and loans collected once a
+     * month, so applying them every cut-off double-deducts.
+     * A full-month payroll range always includes both.
+     */
+    cutoffApplication: {
+      type: String,
+      enum: ["every", "first", "second"],
+      default: "every",
+      index: true,
+    },
     effectiveDate: { type: Date },
     active: { type: Boolean, default: true },
     remarks: { type: String, default: "" },

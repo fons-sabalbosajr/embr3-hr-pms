@@ -72,7 +72,46 @@ const buildTransport = () => {
   });
 };
 
-const transporter = buildTransport();
+/**
+ * The SMTP transport is POOLED (`pool: true` by default), which means it owns
+ * live sockets and an internal keep-alive timer for as long as it exists.
+ *
+ * It used to be constructed at module import time, which had three costs:
+ *   • every process that imported this module — including one that never sends
+ *     mail, and including the test runner — paid for a connection pool;
+ *   • it was built even when DISABLE_EMAIL was set or no SMTP was configured;
+ *   • nothing ever closed it, so the pool's handle kept the process alive
+ *     (this is what stopped the test runner from exiting) and a deploy/restart
+ *     killed sockets instead of draining them.
+ *
+ * It is now created on first use and cached, and can be closed explicitly.
+ */
+let transporter = null;
+
+const getTransport = () => {
+  if (!transporter) transporter = buildTransport();
+  return transporter;
+};
+
+/** True when no SMTP destination is configured at all. */
+const hasSmtpConfig = () =>
+  Boolean(process.env.SMTP_URL || process.env.EMAIL_HOST || process.env.EMAIL_USER);
+
+/**
+ * Release the SMTP connection pool. Safe to call more than once, and safe to
+ * call when no transport was ever built. Call this on graceful shutdown so
+ * pooled connections are closed rather than severed.
+ */
+export const closeEmailTransport = () => {
+  if (!transporter) return;
+  try {
+    transporter.close();
+  } catch (err) {
+    console.error("[Email] Failed to close the SMTP transport:", err?.message || err);
+  } finally {
+    transporter = null;
+  }
+};
 
 // Optional: verify transport at startup for clearer diagnostics
 export const verifyEmailTransport = async () => {
@@ -86,7 +125,7 @@ export const verifyEmailTransport = async () => {
     return;
   }
   // If no SMTP URL, host, or user is configured, avoid attempting a network verify
-  if (!process.env.SMTP_URL && !process.env.EMAIL_HOST && !process.env.EMAIL_USER) {
+  if (!hasSmtpConfig()) {
     console.log("[Email] No SMTP configuration detected; skipping verify.");
     return;
   }
@@ -96,7 +135,7 @@ export const verifyEmailTransport = async () => {
   while (attempt < maxAttempts) {
     try {
       // verify() opens a connection and checks the server greeting
-      await transporter.verify();
+      await getTransport().verify();
       console.log("[Email] SMTP transport ready for", process.env.EMAIL_USER || process.env.EMAIL_HOST || "configured host");
       return;
     } catch (err) {
@@ -118,11 +157,21 @@ const sendWithRetry = async (mailOptions, label = "email") => {
     console.log(`[Email] Email disabled; skipping send (${label}). To:`, mailOptions?.to);
     return { skipped: true };
   }
+  // Without any SMTP destination, sending would open a connection to the Gmail
+  // fallback host and fail three times with a confusing timeout. Say so once
+  // instead — and never build a connection pool the deployment cannot use.
+  if (!hasSmtpConfig()) {
+    console.warn(
+      `[Email] No SMTP configuration detected; skipping send (${label}). To:`,
+      mailOptions?.to
+    );
+    return { skipped: true, reason: "no-smtp-config" };
+  }
   const maxAttempts = 3;
   let attempt = 0;
   while (attempt < maxAttempts) {
     try {
-      return await transporter.sendMail(mailOptions);
+      return await getTransport().sendMail(mailOptions);
     } catch (err) {
       attempt += 1;
       const delay = Math.min(1000 * attempt, 5000);

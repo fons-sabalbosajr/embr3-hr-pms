@@ -15,6 +15,7 @@ import { Link } from "react-router-dom";
 import bgImage from "../../assets/bgemb.webp";
 import axiosInstance from "../../api/axiosInstance";
 import "./paysliprequest.css";
+import VeraChat from "../../components/Vera/VeraChat";
 import dayjs from "dayjs";
 import { CalendarOutlined } from "@ant-design/icons";
 
@@ -341,6 +342,9 @@ const PayslipRequest = () => {
             </Link>
           </div>
         </Card>
+
+        {/* VERA on the portal — see RequestDTRClient for the security posture. */}
+        <VeraChat variant="public" />
       </div>
     </ConfigProvider>
   );

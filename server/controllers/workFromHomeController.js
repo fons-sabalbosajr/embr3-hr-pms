@@ -1,5 +1,5 @@
 import WorkFromHome from "../models/WorkFromHome.js";
-import { uploadToDrive } from "../utils/googleDrive.js";
+import { saveAttachment } from "../utils/attachmentStorage.js";
 
 /**
  * Google Drive folder for WFH attachments.
@@ -125,41 +125,37 @@ export const uploadAttachment = async (req, res) => {
     if (!req.file) {
       return res.status(400).json({ success: false, message: "No file uploaded" });
     }
-    if (!WFH_DRIVE_FOLDER) {
-      return res.status(503).json({
-        success: false,
-        message:
-          "Drive storage not configured. Set GOOGLE_DRIVE_FOLDER_ID_WFH (or GOOGLE_DRIVE_FOLDER_ID_FILE / GOOGLE_DRIVE_FOLDER_ID) to a Shared Drive folder ID.",
-      });
-    }
 
     const { originalname, mimetype, buffer } = req.file;
-
-    const result = await uploadToDrive({
+    // Same storage path as the leave / offset forms — this endpoint had an
+    // identical copy of the Drive quota failure.
+    const saved = await saveAttachment({
       buffer,
       mimeType: mimetype,
       filename: originalname,
       folderId: WFH_DRIVE_FOLDER,
+      subdir: "wfh-forms",
+      req,
     });
 
-    res.json({
+    return res.json({
       success: true,
       data: {
-        attachmentUrl: result.webViewLink,
-        attachmentName: originalname,
-        attachmentDriveId: result.id,
+        attachmentUrl: saved.url,
+        attachmentName: saved.name,
+        attachmentDriveId: saved.driveId,
+        storage: saved.provider,
       },
+      notice: saved.notice || undefined,
     });
   } catch (e) {
-    console.error("WFH attachment upload error:", e);
-    const errMsg = String(e?.message || "").toLowerCase();
-    if (errMsg.includes("storage quota")) {
-      return res.status(500).json({
-        success: false,
-        message:
-          "Upload failed: Service Account has no storage quota. Set GOOGLE_DRIVE_FOLDER_ID_WFH (or GOOGLE_DRIVE_FOLDER_ID_FILE) to a Shared Drive folder ID shared with the service account.",
-      });
-    }
-    res.status(500).json({ success: false, message: e.message });
+    console.error(`[WFH] attachment upload failed: ${e.message}`);
+    if (e.remedy) console.error(`[WFH] ${e.remedy}`);
+    return res.status(e.driveReason ? 503 : 500).json({
+      success: false,
+      message: e.driveReason
+        ? `Could not store the form. ${e.message}`
+        : e.message || "Upload failed",
+    });
   }
 };

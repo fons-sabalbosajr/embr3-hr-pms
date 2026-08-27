@@ -29,6 +29,7 @@ import { generatePaySlipPreviewRegular } from "../../../../../../utils/generateP
 import useDemoMode from "../../../../../hooks/useDemoMode.js";
 import useLoading from "../../../../../hooks/useLoading.js";
 import axiosInstance from "../../../../../api/axiosInstance.js";
+import usePayrollRules from "../../../../../hooks/usePayrollRules.js";
 import { swalSuccess, swalError, swalWarning } from "../../../../../utils/swalHelper";
 
 const DeductionRow = ({
@@ -195,6 +196,8 @@ const GeneratePayslipModal = ({
   // Track auto-update vs manual edit for COS cutOffPay
   const autoUpdatingCutOffPayRef = useRef(false);
   const cutOffPayManuallyEditedRef = useRef(false);
+  // Shared with Payslip.jsx and the payroll engine — see usePayrollRules.
+  const { rules: payrollDivisors } = usePayrollRules();
 
   useEffect(() => {
     const fetchDeductionTypes = async () => {
@@ -304,17 +307,19 @@ const GeneratePayslipModal = ({
       const peraAcaValue = form.getFieldValue("peraAca") || 0;
       const peraAcaCutOff = form.getFieldValue("peraAcaCutOff") || "first";
 
-      // Read cut-off pay (Contract 'Rate per Cut Off') with sensible fallbacks
+      // Read cut-off pay (Contract 'Rate per Cut Off') with sensible fallbacks.
+      // The divisor comes from Payroll Settings, not a literal, so this fallback
+      // agrees with the payroll computation engine.
       const cutOffPayValue =
         form.getFieldValue("cutOffPay") ??
         cutOffPay ??
-        ratePerMonthValue / 2;
+        ratePerMonthValue / payrollDivisors.cutoffsPerMonth;
 
-      // secondPeriodEarned: prefer form -> prop -> half-month fallback
+      // secondPeriodEarned: prefer form -> prop -> single-cut-off fallback
       const secondPeriodEarned =
         form.getFieldValue("secondCutOffGross") ??
         secondCutOffGross ??
-        ratePerMonthValue / 2;
+        ratePerMonthValue / payrollDivisors.cutoffsPerMonth;
       // Helper for tax calculations
       const calculateTax = (earnings, deductions) => {
         const otherDeductions = (deductions || []).filter(
@@ -735,7 +740,8 @@ const GeneratePayslipModal = ({
                   ) {
                     const monthly =
                       changedValues.ratePerMonth ?? allValues.ratePerMonth;
-                    const computed = (parseFloat(monthly) || 0) / 2;
+                    const computed =
+                      (parseFloat(monthly) || 0) / payrollDivisors.cutoffsPerMonth;
                     autoUpdatingCutOffPayRef.current = true;
                     form.setFieldsValue({ cutOffPay: computed });
                     const nextValues = { ...allValues, cutOffPay: computed };
@@ -927,7 +933,7 @@ const GeneratePayslipModal = ({
                               ? cutOffPay
                               : ((selectedEmployee.salaryInfo?.ratePerMonth ||
                                   selectedEmployee.salaryInfo?.basicSalary ||
-                                  0) / 2)
+                                  0) / payrollDivisors.cutoffsPerMonth)
                           }
                         >
                           <InputNumber
@@ -961,7 +967,7 @@ const GeneratePayslipModal = ({
                           initialValue={Math.round(
                             (selectedEmployee.salaryInfo?.ratePerMonth ||
                               selectedEmployee.salaryInfo?.basicSalary ||
-                              0) / 22
+                              0) / payrollDivisors.workingDaysPerMonth
                           )}
                         >
                           <InputNumber

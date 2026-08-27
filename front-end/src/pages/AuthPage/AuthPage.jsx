@@ -18,6 +18,7 @@ import Swal from "sweetalert2";
 import { swalSuccess, swalError, swalWarning } from "../../utils/swalHelper";
 import bgImage from "../../assets/bgemb.webp";
 import emblogo from "../../assets/emblogo.svg";
+import VeraChat from "../../components/Vera/VeraChat";
 import {
   UserOutlined,
   LockOutlined,
@@ -541,6 +542,15 @@ const AuthPage = () => {
           />
         </div>
       </div>
+
+      {/* VERA — the same PUBLIC surface as the request portal, so every guard
+          already written for anonymous visitors applies here unchanged: no data
+          access, no record lookups, no internal-system topics, and a pasted
+          password is refused with a warning rather than processed. She helps
+          with registering, email verification, pending approval and password
+          resets — never with obtaining access, and she is never told whether
+          any given account exists. Hidden in demo mode, matching HomePage. */}
+      {!demoInfo?.enabled && <VeraChat variant="public" />}
     </div>
   );
 };

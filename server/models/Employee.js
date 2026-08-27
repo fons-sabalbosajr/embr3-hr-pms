@@ -34,6 +34,10 @@ const employeeSchema = new mongoose.Schema(
     designation: { type: String },
     division: { type: String },
     sectionOrUnit: { type: String },
+    // Payroll charging attributes (workbook Fund 101 / ERF sheets group salaries
+    // by Fund and Assignment). Optional; blank falls back to sectionOrUnit.
+    fund: { type: String, trim: true, default: "" },
+    assignment: { type: String, trim: true, default: "" },
     emails: { type: [String], default: [] },
     acNo: { type: String },
     // Payroll identifiers (shown in the Payroll worksheet "Payroll IDs" column).
@@ -82,6 +86,11 @@ employeeSchema.pre("save", function (next) {
 employeeSchema.index({ empId: 1 });
 employeeSchema.index({ alternateEmpIds: 1 });
 employeeSchema.index({ createdAt: -1 });
+// The type-ahead picker (GET /employees/lookup) filters on active staff and
+// sorts by name. Without this the sort was an in-memory sort of the whole
+// collection on every keystroke; with it Mongo walks the index and can stop as
+// soon as the row limit is met.
+employeeSchema.index({ isResigned: 1, name: 1 });
 
 const Employee = mongoose.model("Employee", employeeSchema);
 export default Employee;

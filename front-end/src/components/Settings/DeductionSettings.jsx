@@ -622,6 +622,22 @@ const DeductionSettings = () => {
             <Form.Item name="perCutoff" label="Amount is per cut-off" valuePropName="checked" initialValue={true} style={{ marginBottom: 0 }}>
               <Switch disabled={readOnly && isDemoActive && isDemoUser} checkedChildren="Yes" unCheckedChildren="No" />
             </Form.Item>
+            <Form.Item
+              name="cutoffApplication"
+              label="Deduct on"
+              initialValue="every"
+              style={{ minWidth: 220, marginBottom: 0 }}
+              tooltip="Contributions and loans are often collected once a month. Choosing a single cut-off takes the amount once per month instead of twice. A full-month payroll range always includes both."
+            >
+              <Select
+                disabled={readOnly && isDemoActive && isDemoUser}
+                options={[
+                  { label: "Every cut-off", value: "every" },
+                  { label: "1st cut-off only (1–15)", value: "first" },
+                  { label: "2nd cut-off only (16–end)", value: "second" },
+                ]}
+              />
+            </Form.Item>
           </Space>
                 </>
               )

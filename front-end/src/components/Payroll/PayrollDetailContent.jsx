@@ -13,6 +13,7 @@ import {
   Descriptions,
   Card,
   Statistic,
+  Space,
 } from "antd";
 import {
   WarningOutlined,
@@ -29,9 +30,17 @@ import {
   MinusCircleOutlined,
   ScheduleOutlined,
   FileTextOutlined,
+  SwapOutlined,
+  EditOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { minutesToHM, peso } from "../../../utils/exportPayroll";
+import { formatOverrideValue } from "./payrollOverrideFields";
+import {
+  divisionAcronym,
+  sectionAcronym,
+  positionAcronym,
+} from "../../utils/orgAcronyms";
 
 const { Text } = Typography;
 
@@ -58,6 +67,19 @@ const TYPE_META = {
     color: "red",
     icon: <ExclamationCircleOutlined />,
   },
+  // HR-entered DTR day markers that are paid in full.
+  cto: { label: "CTO / Offset", color: "purple", icon: <SwapOutlined /> },
+  rso: { label: "RSO", color: "blue", icon: <FileTextOutlined /> },
+  leave: { label: "Leave", color: "lime", icon: <CalendarOutlined /> },
+  paidStatus: { label: "Paid (marked)", color: "cyan", icon: <CheckCircleOutlined /> },
+};
+
+/** Provenance of a day's time records (see the payroll engine's `dataSource`). */
+const RECORD_SOURCE_META = {
+  biometric: { label: "From the uploaded biometric scan", color: "green", short: "scan" },
+  flashFill: { label: "Completed by Flash Fill from biometric logs", color: "blue", short: "filled" },
+  manual: { label: "Manual HR correction entered in View DTR", color: "orange", short: "manual" },
+  blank: { label: "Left blank for the employee to hand-write — deducted", color: "red", short: "blank" },
 };
 
 const SPECIAL_TYPES = new Set([
@@ -66,6 +88,10 @@ const SPECIAL_TYPES = new Set([
   "suspension",
   "training",
   "wfh",
+  "cto",
+  "rso",
+  "leave",
+  "paidStatus",
 ]);
 const cellStyle = { fontSize: 12 };
 
@@ -103,6 +129,7 @@ const CUBE_STATUS = {
   training: { label: "Training", color: "#2f54eb" },
   wfh: { label: "Work-from-home", color: "#08979c" },
   holiday: { label: "Holiday", color: "#d4a017" },
+  paidMarked: { label: "Paid (CTO/RSO/Leave)", color: "#722ed1" },
   suspension: { label: "Suspension", color: "#b34700" },
   absent: { label: "Absent", color: "#cf1322" },
   incomplete: { label: "Incomplete", color: "#d46b08" },
@@ -118,6 +145,11 @@ const cubeStatusOf = (d) => {
     case "nationalHoliday":
     case "localHoliday":
       return "holiday";
+    case "cto":
+    case "rso":
+    case "leave":
+    case "paidStatus":
+      return "paidMarked";
     case "suspension":
       return "suspension";
     case "restDay":
@@ -202,21 +234,24 @@ export default function PayrollDetailContent({ row, meta }) {
     ? `${dayjs(cutoff.start).format("MMM D")} – ${dayjs(cutoff.end).format("MMM D, YYYY")}`
     : "—";
 
+  // Paid non-working days (holidays, suspensions, training, CTO/RSO/leave) are
+  // credited a full rendered day, so they belong on BOTH sides of this ratio —
+  // counting them only in "Rendered" made a clean cut-off read as over 100%.
   const requiredTotal =
-    (row.requiredMinutesPerDay || 0) * (row.numWorkingDays || 0);
+    (row.requiredMinutesPerDay || 0) *
+    ((row.numWorkingDays || 0) + (row.paidExcusedDays || 0));
   const renderedPct = requiredTotal
     ? Math.min(
         100,
         Math.round((row.totalRenderedMinutes / requiredTotal) * 100),
       )
     : 0;
-  const deductionPct = row.grossCutOffPay
-    ? Math.min(
-        100,
-        Math.round(((row.totalDeductions || 0) / row.grossCutOffPay) * 100),
-      )
+  // Base salary is the cut-off salary before premium; gross adds the premium.
+  const base = row.baseSalary ?? row.grossCutOffPay ?? row.cutoffBaseSalary;
+  const gross = row.grossPay ?? base;
+  const deductionPct = gross
+    ? Math.min(100, Math.round(((row.totalDeductions || 0) / gross) * 100))
     : 0;
-  const gross = row.grossCutOffPay ?? row.cutoffBaseSalary;
 
   if (row.disabled) {
     return (
@@ -251,7 +286,7 @@ export default function PayrollDetailContent({ row, meta }) {
         <Row gutter={[12, 8]} align="middle">
           <Col xs={12} sm={8}>
             <Statistic
-              title="Gross Cut-off Pay"
+              title="Gross Pay"
               value={gross || 0}
               precision={2}
               prefix="₱"
@@ -279,6 +314,46 @@ export default function PayrollDetailContent({ row, meta }) {
         </Row>
       </Card>
 
+      {/* ── Who this row is ────────────────────────────────────────────────────
+          Position, unit and fund used to live only in the table's expandable
+          "+" row, which this modal replaced. Without them the modal identified
+          an employee by name alone — not enough when two people share a
+          surname, and the fund is what the register is grouped by. */}
+      <Descriptions
+        size="small"
+        column={{ xs: 1, sm: 2, md: 3 }}
+        bordered
+        style={{ marginBottom: 12, fontSize: 12 }}
+      >
+        <Descriptions.Item label="Employee">
+          <Text strong style={{ fontSize: 12 }}>{row.name || "—"}</Text>
+          {row.empId ? (
+            <Text type="secondary" style={{ fontSize: 11 }}> · {row.empId}</Text>
+          ) : null}
+        </Descriptions.Item>
+        <Descriptions.Item label="Position">
+          {positionAcronym(row.position || row.designation) || "—"}
+        </Descriptions.Item>
+        <Descriptions.Item label="Division / Section">
+          {[divisionAcronym(row.division), sectionAcronym(row.sectionOrUnit)]
+            .filter(Boolean)
+            .join(" / ") || "—"}
+        </Descriptions.Item>
+        <Descriptions.Item label="Fund / Assignment">
+          {[row.fund, row.assignment].filter(Boolean).join(" / ") || "—"}
+        </Descriptions.Item>
+        <Descriptions.Item label="Paid non-working">
+          {row.paidExcusedDays || 0}
+          <Text type="secondary" style={{ fontSize: 11 }}>
+            {" "}
+            (hol {row.holidayDays || 0} · susp {row.suspensionDays || 0})
+          </Text>
+        </Descriptions.Item>
+        <Descriptions.Item label="Training / CTO / RSO">
+          {row.trainingDays || 0} / {row.ctoDays || 0} / {row.rsoDays || 0}
+        </Descriptions.Item>
+      </Descriptions>
+
       {/* ── Compact summary table ── */}
       <Descriptions
         size="small"
@@ -297,6 +372,15 @@ export default function PayrollDetailContent({ row, meta }) {
         </Descriptions.Item>
         <Descriptions.Item label="Working Days">
           {row.numWorkingDays}
+          {row.workingDaysPerMonth ? (
+            <Text type="secondary" style={{ fontSize: 11 }}>
+              {" "}
+              (÷ {row.workingDaysPerMonth}/mo)
+            </Text>
+          ) : null}
+        </Descriptions.Item>
+        <Descriptions.Item label="Days Present">
+          {row.daysPresent ?? "—"}
         </Descriptions.Item>
         <Descriptions.Item label="Rendered">
           {minutesToHM(row.totalRenderedMinutes)}
@@ -304,17 +388,23 @@ export default function PayrollDetailContent({ row, meta }) {
         <Descriptions.Item label="Required">
           {minutesToHM(requiredTotal)}
         </Descriptions.Item>
-        <Descriptions.Item label="Late">
-          {minutesToHM(row.lateMinutes)}
+        <Descriptions.Item label="Late / Undertime">
+          {Math.round(row.lateMinutes || 0)} min ({minutesToHM(row.lateMinutes)})
         </Descriptions.Item>
-        <Descriptions.Item label="Undertime">
-          {minutesToHM(row.undertimeMinutes)}
+        <Descriptions.Item label="Tardiness">
+          {minutesToHM(row.tardinessMinutes ?? 0)}
         </Descriptions.Item>
         <Descriptions.Item label="Overtime">
           {minutesToHM(row.overtimeMinutes)}
         </Descriptions.Item>
         <Descriptions.Item label="Absent Days">
           {row.absentDays}
+          {row.incompleteDays ? (
+            <Text type="secondary" style={{ fontSize: 11 }}>
+              {" "}
+              + {row.incompleteDays} incomplete
+            </Text>
+          ) : null}
         </Descriptions.Item>
       </Descriptions>
 
@@ -352,19 +442,21 @@ export default function PayrollDetailContent({ row, meta }) {
         labelStyle={{ width: "60%" }}
         contentStyle={{ textAlign: "right", whiteSpace: "nowrap" }}
       >
-        <Descriptions.Item label="Gross Cut-off Pay">
-          {peso(gross)}
-        </Descriptions.Item>
-        <Descriptions.Item label="Less: Attendance">
-          <Text type="danger">− {peso(row.attendanceDeduction)}</Text>
-        </Descriptions.Item>
-        {row.taxAmount ? (
-          <Descriptions.Item
-            label={`Less: Withholding Tax (${row.taxRatePercent}%)`}
-          >
-            <Text type="danger">− {peso(row.taxAmount)}</Text>
+        <Descriptions.Item label="Cut-off Salary">{peso(base)}</Descriptions.Item>
+        {Number(row.premium) ? (
+          <Descriptions.Item label="Add: Premium">
+            <Text type="success">+ {peso(row.premium)}</Text>
           </Descriptions.Item>
         ) : null}
+        <Descriptions.Item label="Gross Pay">
+          <Text strong>{peso(gross)}</Text>
+        </Descriptions.Item>
+        <Descriptions.Item label="Less: Late / Undertime">
+          <Text type="danger">− {peso(row.lateDeduction)}</Text>
+        </Descriptions.Item>
+        <Descriptions.Item label="Less: Absence">
+          <Text type="danger">− {peso(row.absenceDeduction)}</Text>
+        </Descriptions.Item>
         {(row.deductions || []).map((d, i) => (
           <Descriptions.Item
             key={i}
@@ -373,13 +465,163 @@ export default function PayrollDetailContent({ row, meta }) {
             <Text type="danger">− {peso(d.appliedAmount)}</Text>
           </Descriptions.Item>
         ))}
-        <Descriptions.Item label="Net Cut-off Pay">
+        <Descriptions.Item
+          label={
+            row.taxExempt
+              ? "Less: Withholding Tax (exempt)"
+              : `Less: Withholding Tax (${row.taxRatePercent || 0}% of ${peso(row.taxableIncome)})`
+          }
+        >
+          {row.taxExempt ? (
+            <Tooltip title={row.taxExemptReason}>
+              <Tag style={{ fontSize: 10 }}>exempt</Tag>
+            </Tooltip>
+          ) : (
+            <Text type="danger">− {peso(row.taxAmount)}</Text>
+          )}
+        </Descriptions.Item>
+        <Descriptions.Item label="Net Pay">
           <Text strong style={{ color: "#3f8600", fontSize: 13 }}>
             {peso(netPay)}
           </Text>
         </Descriptions.Item>
       </Descriptions>
     </>
+  );
+
+  // ── HR overrides: System / Override / Final / Difference ──
+  const overrides = row.overrides || [];
+  const overridesTab = overrides.length ? (
+    <>
+      <Alert
+        type="warning"
+        showIcon
+        style={{ marginBottom: 10 }}
+        message="This payroll contains HR adjustments"
+        description="The system-computed figure is preserved alongside every override. Net pay was recalculated by the payroll engine from the overridden values."
+      />
+      <Table
+        size="small"
+        className="payroll-detail-table"
+        rowKey="field"
+        pagination={false}
+        dataSource={overrides}
+        scroll={{ x: "max-content" }}
+        columns={[
+          {
+            title: "Field",
+            dataIndex: "label",
+            key: "label",
+            render: (v, r) => <span style={cellStyle}>{v || r.field}</span>,
+          },
+          {
+            title: "System Computation",
+            dataIndex: "systemValue",
+            key: "systemValue",
+            align: "right",
+            render: (v, r) => (
+              <Text type="secondary" style={cellStyle}>
+                {formatOverrideValue(r.kind, v)}
+              </Text>
+            ),
+          },
+          {
+            title: "HR Override",
+            dataIndex: "overrideValue",
+            key: "overrideValue",
+            align: "right",
+            render: (v, r) => (
+              <Text style={cellStyle}>{formatOverrideValue(r.kind, v)}</Text>
+            ),
+          },
+          {
+            title: "Final Value",
+            dataIndex: "finalValue",
+            key: "finalValue",
+            align: "right",
+            render: (v, r) => (
+              <Text strong style={cellStyle}>
+                {formatOverrideValue(r.kind, v)}
+              </Text>
+            ),
+          },
+          {
+            title: "Difference",
+            dataIndex: "difference",
+            key: "difference",
+            align: "right",
+            render: (v, r) => {
+              const n = Number(v) || 0;
+              return (
+                <Text
+                  type={n < 0 ? "danger" : n > 0 ? "success" : "secondary"}
+                  style={cellStyle}
+                >
+                  {n > 0 ? "+" : ""}
+                  {formatOverrideValue(r.kind, v)}
+                </Text>
+              );
+            },
+          },
+          {
+            title: "Reason",
+            dataIndex: "reason",
+            key: "reason",
+            render: (v) => <span style={cellStyle}>{v || "—"}</span>,
+          },
+          {
+            title: "Changed By",
+            dataIndex: "changedByName",
+            key: "changedByName",
+            render: (v) => <span style={cellStyle}>{v || "—"}</span>,
+          },
+          {
+            title: "Changed At",
+            dataIndex: "changedAt",
+            key: "changedAt",
+            render: (v) => (
+              <span style={cellStyle}>
+                {v ? dayjs(v).format("MMM D, YYYY h:mm A") : "—"}
+              </span>
+            ),
+          },
+        ]}
+      />
+      {row.systemComputed ? (
+        <Descriptions
+          size="small"
+          column={1}
+          bordered
+          title="System vs Final"
+          style={{ marginTop: 12 }}
+          labelStyle={{ width: "60%" }}
+          contentStyle={{ textAlign: "right", whiteSpace: "nowrap" }}
+        >
+          <Descriptions.Item label="System net pay">
+            {peso(row.systemComputed.netPay)}
+          </Descriptions.Item>
+          <Descriptions.Item label="Final net pay">
+            <Text strong>{peso(netPay)}</Text>
+          </Descriptions.Item>
+          <Descriptions.Item label="Net effect of overrides">
+            {(() => {
+              const diff = (Number(netPay) || 0) - (Number(row.systemComputed.netPay) || 0);
+              return (
+                <Text type={diff < 0 ? "danger" : diff > 0 ? "success" : "secondary"}>
+                  {diff > 0 ? "+" : ""}
+                  {peso(diff)}
+                </Text>
+              );
+            })()}
+          </Descriptions.Item>
+        </Descriptions>
+      ) : null}
+    </>
+  ) : (
+    <Empty
+      image={Empty.PRESENTED_IMAGE_SIMPLE}
+      description="No HR overrides on this payroll record — every figure is system-computed."
+    />
   );
 
   const dayColumns = [
@@ -430,6 +672,26 @@ export default function PayrollDetailContent({ row, meta }) {
       key: "timeOut",
       width: 84,
       render: (v) => <span style={cellStyle}>{v || "—"}</span>,
+    },
+    {
+      // Where this day's four times came from. Flash Fill completions and manual
+      // corrections are applied by payroll exactly as the printed DTR form
+      // applies them, so the provenance is shown rather than left implicit.
+      title: "Source",
+      dataIndex: "dataSource",
+      key: "dataSource",
+      width: 92,
+      render: (v) => {
+        const m = RECORD_SOURCE_META[v];
+        if (!m) return <Text type="secondary" style={cellStyle}>—</Text>;
+        return (
+          <Tooltip title={m.label}>
+            <Tag color={m.color} style={{ fontSize: 10, marginInlineEnd: 0 }}>
+              {m.short}
+            </Tag>
+          </Tooltip>
+        );
+      },
     },
     {
       title: "Rendered",
@@ -616,29 +878,99 @@ export default function PayrollDetailContent({ row, meta }) {
   );
 
   const remarksTab = (
-    <Descriptions size="small" column={1} bordered>
-      <Descriptions.Item label="Status">
-        <Tag
-          color={row.status === "ready" ? "green" : "orange"}
-          style={{ fontSize: 11 }}
-        >
-          {row.status || "—"}
-        </Tag>
-      </Descriptions.Item>
-      <Descriptions.Item label="Working Days Counted">
-        {row.numWorkingDays}
-      </Descriptions.Item>
-      <Descriptions.Item label="Attendance Factor">
-        {row.factor != null ? `${(row.factor * 100).toFixed(2)}%` : "—"}
-      </Descriptions.Item>
-      <Descriptions.Item label="Holidays / Trainings / Suspensions / WFH">
-        {row.holidayDays || 0} / {row.trainingDays || 0} /{" "}
-        {row.suspensionDays || 0} / {row.wfhDays || 0}
-      </Descriptions.Item>
-      <Descriptions.Item label="Remarks">
-        {row.remarks || "—"}
-      </Descriptions.Item>
-    </Descriptions>
+    <>
+      <Descriptions size="small" column={1} bordered>
+        <Descriptions.Item label="Computation Status">
+          <Tag
+            color={row.computationStatus === "ready" || row.status === "ready" ? "green" : "orange"}
+            style={{ fontSize: 11 }}
+          >
+            {row.computationStatus || row.status || "—"}
+          </Tag>
+        </Descriptions.Item>
+        <Descriptions.Item label="Payroll Status">
+          <Tag style={{ fontSize: 11 }}>{row.payrollStatus || "Unsaved"}</Tag>
+        </Descriptions.Item>
+        <Descriptions.Item label="Salary Computation Method">
+          {row.salaryComputationMethod === "proportional-days"
+            ? "Proportional — daily rate × working days"
+            : "Fixed cut-off — monthly ÷ cut-offs per month"}
+        </Descriptions.Item>
+        <Descriptions.Item label="Working Days Counted">
+          {row.numWorkingDays}
+        </Descriptions.Item>
+        <Descriptions.Item label="Attendance Factor">
+          {row.factor != null ? `${(row.factor * 100).toFixed(2)}%` : "—"}
+        </Descriptions.Item>
+        <Descriptions.Item label="Holidays / Trainings / Suspensions / WFH">
+          {row.holidayDays || 0} / {row.trainingDays || 0} / {row.suspensionDays || 0} /{" "}
+          {row.wfhDays || 0}
+        </Descriptions.Item>
+        <Descriptions.Item label="CTO / RSO / Leave days">
+          {row.ctoDays || 0} / {row.rsoDays || 0} / {row.leaveDays || 0}
+        </Descriptions.Item>
+        <Descriptions.Item label="Time-record source">
+          <Space size={4} wrap>
+            {[
+              ["biometric", row.biometricDays],
+              ["flashFill", row.flashFilledDays],
+              ["manual", row.manualDays],
+              ["blank", row.blankDays],
+            ]
+              .filter(([, n]) => Number(n) > 0)
+              .map(([k, n]) => (
+                <Tooltip key={k} title={RECORD_SOURCE_META[k].label}>
+                  <Tag color={RECORD_SOURCE_META[k].color} style={{ fontSize: 10 }}>
+                    {n} {RECORD_SOURCE_META[k].short}
+                  </Tag>
+                </Tooltip>
+              ))}
+            {!(
+              row.biometricDays ||
+              row.flashFilledDays ||
+              row.manualDays ||
+              row.blankDays
+            ) ? (
+              <Text type="secondary" style={{ fontSize: 12 }}>No time records</Text>
+            ) : null}
+          </Space>
+        </Descriptions.Item>
+        <Descriptions.Item label="Remarks">{row.remarks || "—"}</Descriptions.Item>
+      </Descriptions>
+
+      {(row.exceptions || []).length ? (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginTop: 12 }}
+          message="Computation exceptions"
+          description={
+            <ul style={{ margin: 0, paddingInlineStart: 18, fontSize: 12 }}>
+              {row.exceptions.map((e, i) => (
+                <li key={i}>{e.message}</li>
+              ))}
+            </ul>
+          }
+        />
+      ) : null}
+
+      {row.approvedByName || row.lockedByName ? (
+        <Descriptions size="small" column={1} bordered title="Approval" style={{ marginTop: 12 }}>
+          {row.approvedByName ? (
+            <Descriptions.Item label="Approved by">
+              {row.approvedByName}
+              {row.approvedAt ? ` · ${dayjs(row.approvedAt).format("MMM D, YYYY h:mm A")}` : ""}
+            </Descriptions.Item>
+          ) : null}
+          {row.lockedByName ? (
+            <Descriptions.Item label="Locked by">
+              {row.lockedByName}
+              {row.lockedAt ? ` · ${dayjs(row.lockedAt).format("MMM D, YYYY h:mm A")}` : ""}
+            </Descriptions.Item>
+          ) : null}
+        </Descriptions>
+      ) : null}
+    </>
   );
 
   return (
@@ -680,6 +1012,15 @@ export default function PayrollDetailContent({ row, meta }) {
             </span>
           ),
           children: specialTab,
+        },
+        {
+          key: "overrides",
+          label: (
+            <span>
+              <EditOutlined /> Overrides ({overrides.length})
+            </span>
+          ),
+          children: overridesTab,
         },
         {
           key: "remarks",

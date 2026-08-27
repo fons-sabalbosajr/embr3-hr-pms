@@ -155,6 +155,139 @@ const settingsSchema = new mongoose.Schema({
     updatedAt: { type: Date },
   },
 
+  // ── Payroll rules (drive the central payroll computation engine) ──
+  // Derived from feature/payroll computation.xlsx. See
+  // server/utils/payrollSettings.js for the full workbook -> rule map; the
+  // defaults here MUST stay in sync with DEFAULT_PAYROLL in that module.
+  payroll: {
+    // C. Salary
+    // "fixed-cutoff"      = SUMMARY!D (cut-off salary = monthly ÷ cut-offs/month)
+    // "proportional-days" = daily rate × working days in the selected range
+    salaryComputationMethod: {
+      type: String,
+      enum: ["fixed-cutoff", "proportional-days"],
+      default: "fixed-cutoff",
+    },
+    // Source of the working-day divisor used for the daily / per-minute rate.
+    workingDaysBasis: {
+      type: String,
+      enum: ["configured", "calendar-month"],
+      default: "configured",
+    },
+    // Fund 101!G/I: annual salary = monthly × multiplier
+    annualSalaryMultiplier: { type: Number, default: 12, min: 1, max: 24 },
+    // Fund 101!L: MAX(current, proposed)
+    salaryEquivalenceRule: {
+      type: String,
+      enum: ["higher", "current", "proposed"],
+      default: "higher",
+    },
+
+    // D. Attendance day statuses (SUMMARY "In consideration" table)
+    dayStatusHandling: {
+      absent: { type: String, enum: ["paid", "unpaid"], default: "unpaid" },
+      holiday: { type: String, enum: ["paid", "unpaid"], default: "paid" },
+      rso: { type: String, enum: ["paid", "unpaid"], default: "paid" },
+      cto: { type: String, enum: ["paid", "unpaid"], default: "paid" },
+      suspension: { type: String, enum: ["paid", "unpaid"], default: "paid" },
+      wellness: { type: String, enum: ["paid", "unpaid"], default: "paid" },
+      leave: { type: String, enum: ["paid", "unpaid"], default: "paid" },
+    },
+
+    // E. Tax
+    taxEnabled: { type: Boolean, default: true },
+    taxRatePercent: { type: Number, default: 3, min: 0, max: 100 },
+    // SUMMARY!K applies the rate to the net after attendance deductions.
+    taxBase: {
+      type: String,
+      enum: ["net-after-attendance", "gross"],
+      default: "net-after-attendance",
+    },
+    // Workbook note: "less than 250k per year — no tax (exemption certificate
+    // required)". Left OFF by default because the certificate is a per-employee
+    // fact (EmployeeSalary.taxExempt), and the workbook still taxes every row.
+    taxExemptAnnualBelow: { type: Number, default: 0, min: 0 },
+
+    // F. Premium (PREMIUM sheet: 20% of pay released in the premium period)
+    premiumEnabled: { type: Boolean, default: false },
+    premiumRatePercent: { type: Number, default: 20, min: 0, max: 100 },
+    premiumTaxable: { type: Boolean, default: true },
+    premiumCutoffAllocation: {
+      type: String,
+      enum: ["first", "second", "any"],
+      default: "second",
+    },
+
+    // G. Overrides
+    allowHrOverride: { type: Boolean, default: true },
+    requireOverrideReason: { type: Boolean, default: true },
+    requireOverrideApproval: { type: Boolean, default: false },
+
+    // H. Report settings
+    report: {
+      organizationName: { type: String, default: "Environmental Management Bureau" },
+      officeName: { type: String, default: "Region III" },
+      headerNote: { type: String, default: "" },
+      footerNote: { type: String, default: "" },
+      preparedByLabel: { type: String, default: "Prepared by" },
+      reviewedByLabel: { type: String, default: "Reviewed by" },
+      approvedByLabel: { type: String, default: "Approved by" },
+      preparedByName: { type: String, default: "" },
+      reviewedByName: { type: String, default: "" },
+      approvedByName: { type: String, default: "" },
+      dateFormat: { type: String, default: "MMMM D, YYYY" },
+      currencySymbol: { type: String, default: "PHP " },
+    },
+
+    updatedAt: { type: Date },
+  },
+
+  // ── VERA assistant configuration ──
+  // NON-SECRET settings only. The model API key is read exclusively from the
+  // server environment (ANTHROPIC_API_KEY / GEMINI_API_KEY) and is never stored
+  // here, never returned by the API, and never sent to the browser.
+  // A model call additionally requires the VERA_ENABLED environment switch, so
+  // enabling the toggle below can never start spending on its own.
+  vera: {
+    // ON by default. This only makes the assistant AVAILABLE — with no API key
+    // and no VERA_ENABLED environment switch it answers purely from the built-in
+    // help library, which costs nothing and sends nothing to any third party.
+    // Spending requires BOTH the environment switch and a key, so defaulting
+    // this to true cannot incur cost; it just means HR gets the help library
+    // without an administrator having to find a toggle first.
+    enabled: { type: Boolean, default: true },
+    provider: { type: String, enum: ["anthropic", "gemini"], default: "anthropic" },
+    // Blank falls back to the provider's env model (ANTHROPIC_MODEL / GEMINI_MODEL).
+    model: { type: String, default: "" },
+    maxTokens: { type: Number, default: 1024, min: 64, max: 8192 },
+    temperature: { type: Number, default: 0.2, min: 0, max: 1 },
+    requestTimeoutMs: { type: Number, default: 30000, min: 5000, max: 120000 },
+    // Per-user daily message cap. 0 = unlimited.
+    perUserDailyLimit: { type: Number, default: 100, min: 0, max: 10000 },
+    // Show the floating assistant launcher to HR users.
+    showLauncher: { type: Boolean, default: true },
+    // ── Public employee request portal ──
+    // OFF by default and deliberately opt-in: this is the only unauthenticated
+    // VERA surface, so enabling it is a conscious decision. The portal realm
+    // uses its own tiny knowledge base (how to request a payslip / DTR), refuses
+    // every record lookup and every internal-system topic, and is rate limited
+    // by IP rather than by user.
+    publicEnabled: { type: Boolean, default: false },
+    publicWelcomeMessage: { type: String, default: "" },
+    // Let VERA see the NAME of the page the user is on (never its data), so it
+    // can tailor navigation guidance.
+    sendPageContext: { type: Boolean, default: true },
+    // Answer verified developer accounts with the developer knowledge base.
+    developerMode: { type: Boolean, default: true },
+    // Optional greeting shown when the chat is opened. Blank uses the default.
+    welcomeMessage: { type: String, default: "" },
+    // Diagnostics written by the connection test / chat path.
+    lastSuccessfulConnectionAt: { type: Date },
+    lastError: { type: String, default: "" },
+    lastErrorAt: { type: Date },
+    updatedAt: { type: Date },
+  },
+
   // ── Generated DTR form configuration ──
   // The DTR form always shows the employee's immediate section supervisor,
   // resolved via Employee signatory assignment (unit/section or individual

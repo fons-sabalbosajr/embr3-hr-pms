@@ -3,7 +3,8 @@ import http from "http";
 import connectDB from "./config/db.js";
 import { ensureUserTypes } from "./utils/bootstrap.js";
 import { initSocket } from "./socket.js";
-import { verifyEmailTransport } from "./utils/email.js";
+import { verifyEmailTransport, closeEmailTransport } from "./utils/email.js";
+import mongoose from "mongoose";
 import Settings from "./models/Settings.js";
 import app from "./app.js";
 import { recordAppError } from "./utils/bugReportTracker.js";
@@ -71,5 +72,44 @@ connectDB().then(async () => {
     verifyEmailTransport().catch(() => {});
   }
 });
+
+// --- Graceful shutdown ---
+// pm2 (see ecosystem.config.cjs) and container runtimes signal a restart rather
+// than killing the process, so without this handler in-flight requests were cut
+// mid-response and the pooled SMTP connections were severed instead of drained.
+let shuttingDown = false;
+
+const shutdown = async (signal) => {
+  if (shuttingDown) return; // a second Ctrl-C should not re-enter
+  shuttingDown = true;
+  console.log(`[Shutdown] ${signal} received — closing gracefully...`);
+
+  // Hard deadline: never hang a deploy waiting on a stuck connection.
+  const forceExit = setTimeout(() => {
+    console.error("[Shutdown] Timed out after 10s — forcing exit.");
+    process.exit(1);
+  }, 10000);
+  forceExit.unref();
+
+  try {
+    // Stop accepting new connections, then let open ones finish.
+    await new Promise((resolve) => server.close(resolve));
+    closeEmailTransport();
+    await mongoose.connection.close(false);
+    console.log("[Shutdown] Closed cleanly.");
+    clearTimeout(forceExit);
+    process.exit(0);
+  } catch (err) {
+    console.error("[Shutdown] Error while closing:", err?.message || err);
+    clearTimeout(forceExit);
+    process.exit(1);
+  }
+};
+
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.on(signal, () => {
+    shutdown(signal);
+  });
+}
 
 export { app, server };

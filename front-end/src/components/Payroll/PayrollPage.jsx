@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Card,
   Row,
@@ -16,10 +16,13 @@ import {
   Tooltip,
   Segmented,
   Modal,
-  Form,
   Input,
-  InputNumber,
   Divider,
+  Dropdown,
+  Collapse,
+  Badge,
+  Grid,
+  Popover,
 } from "antd";
 import {
   CalculatorOutlined,
@@ -28,50 +31,154 @@ import {
   EyeOutlined,
   ReloadOutlined,
   WarningOutlined,
-  PlusOutlined,
   DatabaseOutlined,
   FilterOutlined,
   ApartmentOutlined,
   TeamOutlined,
   IdcardOutlined,
+  EditOutlined,
+  LockOutlined,
+  UnlockOutlined,
+  CheckCircleOutlined,
+  FileTextOutlined,
+  FilePdfOutlined,
+  FileWordOutlined,
+  DownOutlined,
+  AuditOutlined,
+  ExclamationCircleOutlined,
+  CalendarOutlined,
+  StopOutlined,
+  SearchOutlined,
+  CloseCircleOutlined,
+  ThunderboltOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 
 import useNotify from "../../hooks/useNotify";
 import useAuth from "../../hooks/useAuth";
-import { previewPayroll, savePayroll, getCutoffs, getNationalHolidaysForRange } from "../../api/payrollAPI";
+import {
+  previewPayroll,
+  savePayroll,
+  getCutoffs,
+  getNationalHolidaysForRange,
+  reviewPayrollRecords,
+  approvePayrollRecords,
+  lockPayrollRecords,
+  reopenPayrollRecords,
+  getPayrollOverrideReport,
+} from "../../api/payrollAPI";
 import { getEmployees } from "../../api/employeeAPI";
 import { peso, exportPayrollToExcel } from "../../../utils/exportPayroll";
+import {
+  divisionAcronym,
+  sectionAcronym,
+  positionAcronym,
+} from "../../utils/orgAcronyms";
+import {
+  payrollSlipPdf,
+  payrollSlipDocx,
+  payrollRegisterPdf,
+  payrollRegisterDocx,
+  payrollSummaryPdf,
+  payrollSummaryDocx,
+  payrollOverrideReportPdf,
+  payrollOverrideReportDocx,
+  payrollSlipsBatch,
+  statusLabel,
+} from "../../../utils/payrollReports";
 import PayrollDetailModal from "./PayrollDetailModal";
+import PayrollOverrideModal from "./PayrollOverrideModal";
 import "./payroll.css";
 
 const { Title, Text } = Typography;
 const { RangePicker } = DatePicker;
+const { useBreakpoint } = Grid;
 
 const asArray = (data) => (Array.isArray(data) ? data : data?.data || []);
 
 /**
- * Generate a compact acronym from a long office/division/section name.
- * Only called for display; the full name is always kept in the tooltip.
+ * Compact labels for long office names come from the OFFICIAL acronym maps in
+ * the front-end environment (see src/utils/orgAcronyms.js). This page used to
+ * derive initials mechanically, which produced labels the office does not use —
+ * "Provincial Environmental Management Unit - Bataan" became "PEMUB" instead of
+ * "PEMU - Bataan". The full name is always kept in the tooltip.
  */
-const toAcronym = (str) => {
-  if (!str) return str;
-  const stopWords = new Set(["and", "of", "the", "for", "in", "at", "to", "a", "an"]);
-  const acronym = str
-    .replace(/[&]/g, "and")
-    .replace(/[^a-zA-Z\s]/g, " ")
-    .split(/\s+/)
-    .filter((w) => w && !stopWords.has(w.toLowerCase()))
-    .map((w) => w[0].toUpperCase())
-    .join("");
-  // Only shorten if it actually saves space
-  return acronym.length >= 2 && acronym.length < str.length ? acronym : str;
+
+/**
+ * Office-wide day types that come from the holiday / suspension calendars, with
+ * how each is labelled in the "Holidays & Suspensions" panel.
+ */
+const SPECIAL_DAY_META = {
+  nationalHoliday: { label: "National Holiday", color: "gold", icon: <CalendarOutlined /> },
+  localHoliday: { label: "Local Holiday", color: "orange", icon: <CalendarOutlined /> },
+  suspension: { label: "Suspension of Work", color: "volcano", icon: <StopOutlined /> },
+};
+
+/**
+ * Status-filter values that describe a property of the COMPUTED row (an
+ * override, an exception, a filled time record) rather than the persisted
+ * payroll lifecycle state.
+ */
+const PSEUDO_STATUS = new Set(["overridden", "exceptions", "flashFilled"]);
+
+/**
+ * Where a day's time records came from. Flash Fill / Fill Time Records
+ * completes days whose biometric scan is missing or partial, and payroll now
+ * consumes those the same way the printed DTR form does — so HR needs to see
+ * which days rest on a fill rather than a raw scan.
+ */
+const RECORD_SOURCE_META = {
+  biometric: { label: "Biometric scan", color: "green", short: "scan" },
+  flashFill: { label: "Filled from biometrics", color: "blue", short: "filled" },
+  manual: { label: "Manual HR correction", color: "orange", short: "manual" },
+  blank: { label: "Left blank for hand-writing", color: "red", short: "blank" },
+};
+
+/** Per-employee paid non-working day counters, for the breakdown tooltip. */
+const PAID_NONWORK_PARTS = [
+  ["holidayDays", "Holiday"],
+  ["suspensionDays", "Suspension"],
+  ["trainingDays", "Training"],
+  ["ctoDays", "CTO / Offset"],
+  ["rsoDays", "RSO"],
+  ["leaveDays", "Leave"],
+];
+
+const STATUS_COLORS = {
+  draft: "default",
+  calculated: "blue",
+  under_review: "gold",
+  adjusted: "orange",
+  approved: "green",
+  locked: "red",
+  finalized: "green",
+};
+
+/** The furthest-along lifecycle state present in a set of rows. */
+const periodStatus = (rows) => {
+  const saved = rows.filter((r) => r.payrollStatus);
+  if (!saved.length) return { key: "unsaved", label: "Not saved", color: "default" };
+  const order = ["draft", "calculated", "under_review", "adjusted", "approved", "locked", "finalized"];
+  const counts = new Map();
+  for (const r of saved) counts.set(r.payrollStatus, (counts.get(r.payrollStatus) || 0) + 1);
+  if (counts.size === 1) {
+    const k = [...counts.keys()][0];
+    return { key: k, label: statusLabel(k), color: STATUS_COLORS[k] || "default" };
+  }
+  const lowest = order.find((k) => counts.has(k));
+  return { key: lowest, label: `Mixed — earliest: ${statusLabel(lowest)}`, color: "gold" };
 };
 
 export default function PayrollPage({ embedded = false }) {
   const { message } = useNotify();
   const { hasPermission, user } = useAuth();
-  const canProcess = hasPermission ? hasPermission(["canProcessDTR"]) : false;
+  // The server independently enforces this on every write; the UI only hides
+  // controls the operator cannot use.
+  const canProcess = hasPermission
+    ? hasPermission(["canProcessPayroll"]) || hasPermission(["canProcessDTR"])
+    : false;
+  const screens = useBreakpoint();
+  const isCompact = !screens.lg;
 
   const [cutoffs, setCutoffs] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -84,53 +191,23 @@ export default function PayrollPage({ embedded = false }) {
   const [divisionFilter, setDivisionFilter] = useState(null);
   const [sectionFilter, setSectionFilter] = useState(null);
   const [empTypeFilter, setEmpTypeFilter] = useState(null); // null | "Regular" | "COS"
+  const [statusFilter, setStatusFilter] = useState(null);
 
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState(null);
   const [computed, setComputed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [working, setWorking] = useState(false);
   const [error, setError] = useState(null);
+  const [selectedKeys, setSelectedKeys] = useState([]);
 
   const [detailRow, setDetailRow] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [overrideRow, setOverrideRow] = useState(null);
+  const [overrideOpen, setOverrideOpen] = useState(false);
 
-  // Custom payroll/deduction/adjustment columns (UI + data structure only; the
-  // computation for these is intentionally NOT wired into net pay yet).
-  const [customCols, setCustomCols] = useState([]); // { key, title, type }
-  const [customVals, setCustomVals] = useState({}); // { [employeeId]: { [colKey]: amount } }
-  const [colModalOpen, setColModalOpen] = useState(false);
-  const [colForm] = Form.useForm();
-
-  const addCustomColumn = async () => {
-    let v;
-    try {
-      v = await colForm.validateFields();
-    } catch {
-      return;
-    }
-    const key = `custom_${Date.now()}`;
-    setCustomCols((prev) => [...prev, { key, title: v.title.trim(), type: v.type }]);
-    setColModalOpen(false);
-    colForm.resetFields();
-  };
-
-  const removeCustomColumn = (key) => {
-    setCustomCols((prev) => prev.filter((c) => c.key !== key));
-    setCustomVals((prev) => {
-      const next = { ...prev };
-      for (const empId of Object.keys(next)) {
-        if (next[empId]) delete next[empId][key];
-      }
-      return next;
-    });
-  };
-
-  // Sum this employee's configured SSS deduction(s) from the computed row.
-  const sssOf = (r) =>
-    (r.deductions || [])
-      .filter((d) => /sss/i.test(`${d.category || ""} ${d.name || ""}`))
-      .reduce((s, d) => s + (d.appliedAmount || 0), 0);
+  const rules = meta?.payrollRules || null;
 
   useEffect(() => {
     (async () => {
@@ -160,21 +237,28 @@ export default function PayrollPage({ embedded = false }) {
   );
   const sections = useMemo(
     () =>
-      [...new Set(employees
-        .filter((e) => !divisionFilter || e.division === divisionFilter)
-        .map((e) => e.sectionOrUnit)
-        .filter(Boolean))].sort(),
+      [
+        ...new Set(
+          employees
+            .filter((e) => !divisionFilter || e.division === divisionFilter)
+            .map((e) => e.sectionOrUnit)
+            .filter(Boolean)
+        ),
+      ].sort(),
     [employees, divisionFilter]
   );
 
-  // COS employees are stored under a handful of non-"Regular" labels (e.g.
-  // "Contract of Service"); treat anything not exactly "Regular" as COS,
-  // matching the isCOS convention used elsewhere (e.g. GeneratePayslipModal).
-  const matchesEmpType = (e) => {
-    if (!empTypeFilter) return true;
-    const isRegular = e.empType === "Regular";
-    return empTypeFilter === "Regular" ? isRegular : !isRegular;
-  };
+  // COS employees are stored under a handful of non-"Regular" labels; treat
+  // anything not exactly "Regular" as COS, matching the isCOS convention used
+  // elsewhere (e.g. GeneratePayslipModal).
+  const matchesEmpType = useCallback(
+    (e) => {
+      if (!empTypeFilter) return true;
+      const isRegular = e.empType === "Regular";
+      return empTypeFilter === "Regular" ? isRegular : !isRegular;
+    },
+    [empTypeFilter]
+  );
 
   const employeeOptions = useMemo(
     () =>
@@ -183,8 +267,7 @@ export default function PayrollPage({ embedded = false }) {
         .filter((e) => !sectionFilter || e.sectionOrUnit === sectionFilter)
         .filter(matchesEmpType)
         .map((e) => ({ label: `${e.name}${e.empNo ? ` (${e.empNo})` : ""}`, value: e._id })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [employees, divisionFilter, sectionFilter, empTypeFilter]
+    [employees, divisionFilter, sectionFilter, matchesEmpType]
   );
 
   const buildCutoffPayload = () => {
@@ -199,7 +282,6 @@ export default function PayrollPage({ embedded = false }) {
     };
   };
 
-  // Resolve the [start, end] of the currently selected cut-off for holiday lookup.
   const getCutoffRange = () => {
     if (mode === "record") {
       const rec = cutoffs.find((c) => c._id === selectedCutoffId);
@@ -217,26 +299,37 @@ export default function PayrollPage({ embedded = false }) {
     return { ...payload, nationalHolidays };
   };
 
-  const handleCompute = async () => {
+  const requestPayload = async () => {
     const cutoffPayload = buildCutoffPayload();
-    if (!cutoffPayload) {
-      message.warning("Please select a cut-off period first.");
+    if (!cutoffPayload) return null;
+    return withNationalHolidays({
+      ...cutoffPayload,
+      employeeIds: empFilter,
+      division: divisionFilter || undefined,
+      sectionOrUnit: sectionFilter || undefined,
+      empType:
+        empTypeFilter === "Regular"
+          ? "Regular"
+          : empTypeFilter === "COS"
+          ? "Contract of Service"
+          : undefined,
+    });
+  };
+
+  const handleCompute = async () => {
+    const payload = await requestPayload();
+    if (!payload) {
+      message.warning("Select a payroll period first.");
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const payload = await withNationalHolidays({
-        ...cutoffPayload,
-        employeeIds: empFilter,
-        division: divisionFilter || undefined,
-        sectionOrUnit: sectionFilter || undefined,
-        empType: empTypeFilter === "Regular" ? "Regular" : empTypeFilter === "COS" ? "Contract of Service" : undefined,
-      });
       const res = await previewPayroll(payload);
       setRows(res.rows || []);
       setMeta(res.meta || null);
       setComputed(true);
+      setSelectedKeys([]);
       if (!res.rows?.length) message.info("No employees matched the selected filters.");
     } catch (err) {
       setError(err?.response?.data?.message || "Failed to compute payroll.");
@@ -247,23 +340,34 @@ export default function PayrollPage({ embedded = false }) {
   };
 
   const handleSave = async () => {
-    const cutoffPayload = buildCutoffPayload();
-    if (!cutoffPayload) return;
+    const payload = await requestPayload();
+    if (!payload) return;
     setSaving(true);
     try {
-      const res = await savePayroll(
-        await withNationalHolidays({
-          ...cutoffPayload,
-          employeeIds: empFilter,
-          division: divisionFilter || undefined,
-          sectionOrUnit: sectionFilter || undefined,
-          empType: empTypeFilter === "Regular" ? "Regular" : empTypeFilter === "COS" ? "Contract of Service" : undefined,
-        })
-      );
+      const res = await savePayroll(payload);
       const skipped = res.skipped?.length || 0;
+      const held = res.protected?.length || 0;
       message.success(
-        `Saved ${res.savedCount} computation(s)${skipped ? `, skipped ${skipped} (no salary rate)` : ""}.`
+        `Saved ${res.savedCount} computation(s)` +
+          (skipped ? `, skipped ${skipped} without a salary rate` : "") +
+          (held ? `, left ${held} approved/locked record(s) untouched` : "") +
+          "."
       );
+      if (held) {
+        Modal.info({
+          title: "Some records were preserved",
+          content: (
+            <div style={{ fontSize: 13 }}>
+              {res.protected.map((p) => (
+                <div key={p.empId}>
+                  <strong>{p.name}</strong> — {p.reason}
+                </div>
+              ))}
+            </div>
+          ),
+        });
+      }
+      await handleCompute(); // refresh so payroll ids / statuses appear
     } catch (err) {
       message.error(err?.response?.data?.message || "Failed to save computations.");
     } finally {
@@ -271,496 +375,1310 @@ export default function PayrollPage({ embedded = false }) {
     }
   };
 
-  const handleExport = () => {
+  /** Run a lifecycle transition against the selected (or all saved) records. */
+  const runLifecycle = async (action, fn, { needsReason = false } = {}) => {
+    const targets = (selectedKeys.length
+      ? rows.filter((r) => selectedKeys.includes(r.employeeId))
+      : rows
+    ).filter((r) => r.payrollId);
+
+    if (!targets.length) {
+      message.warning("Save the payroll period first — there is nothing to " + action + ".");
+      return;
+    }
+
+    const submit = async (reason) => {
+      setWorking(true);
+      try {
+        const res = await fn(targets.map((r) => r.payrollId), reason);
+        const ok = res.updated?.length || 0;
+        const no = res.rejected?.length || 0;
+        if (ok) message.success(`${ok} record(s) ${action}d.`);
+        if (no) {
+          Modal.warning({
+            title: `${no} record(s) could not be ${action}d`,
+            content: (
+              <div style={{ fontSize: 13 }}>
+                {res.rejected.map((r, i) => (
+                  <div key={i}>
+                    <strong>{r.name || r.id}</strong> — {r.reason}
+                  </div>
+                ))}
+              </div>
+            ),
+          });
+        }
+        await handleCompute();
+      } catch (err) {
+        message.error(err?.response?.data?.message || `Failed to ${action} payroll.`);
+      } finally {
+        setWorking(false);
+      }
+    };
+
+    if (!needsReason) return submit("");
+
+    let reason = "";
+    Modal.confirm({
+      title: `${action[0].toUpperCase()}${action.slice(1)} ${targets.length} payroll record(s)`,
+      content: (
+        <Input.TextArea
+          rows={3}
+          placeholder="Reason (recorded in the audit trail)"
+          onChange={(e) => {
+            reason = e.target.value;
+          }}
+        />
+      ),
+      okText: action[0].toUpperCase() + action.slice(1),
+      onOk: () => submit(reason),
+    });
+  };
+
+  const handleExportExcel = () => {
     if (!rows.length) return;
     exportPayrollToExcel(rows, meta, {
       generatedBy: user?.name || user?.username,
       office: divisionFilter || undefined,
     });
-    message.success("Payroll report exported.");
+    message.success("Payroll worksheet exported.");
   };
+
+  /** Report generation. Reports consume the payroll result — never recompute. */
+  const generateReport = async (kind, format) => {
+    if (!rows.length) {
+      message.warning("Compute the payroll period first.");
+      return;
+    }
+    try {
+      if (kind === "register") {
+        (format === "pdf" ? payrollRegisterPdf : payrollRegisterDocx)(rows, meta);
+      } else if (kind === "summary") {
+        (format === "pdf" ? payrollSummaryPdf : payrollSummaryDocx)(rows, meta);
+      } else if (kind === "slips") {
+        payrollSlipsBatch(rows, meta, format);
+      } else if (kind === "overrides") {
+        // The override report is authoritative from the server so it also covers
+        // records saved outside this preview.
+        const range = getCutoffRange();
+        let data = [];
+        try {
+          const res = await getPayrollOverrideReport(
+            range
+              ? {
+                  cutoffStart: dayjs(range[0]).startOf("day").toISOString(),
+                  cutoffEnd: dayjs(range[1]).endOf("day").toISOString(),
+                }
+              : {}
+          );
+          data = res.data || [];
+        } catch {
+          // Fall back to the overrides already present on the computed rows.
+          data = rows.flatMap((r) =>
+            (r.overrides || []).map((o) => ({ ...o, name: r.name, empId: r.empId, empNo: r.empNo, position: r.position }))
+          );
+        }
+        (format === "pdf" ? payrollOverrideReportPdf : payrollOverrideReportDocx)(data, meta);
+      }
+      message.success(`${format.toUpperCase()} generated.`);
+    } catch (err) {
+      message.error(err?.message || "Failed to generate the report.");
+    }
+  };
+
+  const reportMenu = {
+    items: [
+      { key: "register-pdf", icon: <FilePdfOutlined />, label: "Payroll Register (PDF)" },
+      { key: "register-docx", icon: <FileWordOutlined />, label: "Payroll Register (DOCX)" },
+      { type: "divider" },
+      { key: "summary-pdf", icon: <FilePdfOutlined />, label: "Payroll Summary (PDF)" },
+      { key: "summary-docx", icon: <FileWordOutlined />, label: "Payroll Summary (DOCX)" },
+      { type: "divider" },
+      { key: "slips-pdf", icon: <FilePdfOutlined />, label: "All Payroll Slips (PDF)" },
+      { key: "slips-docx", icon: <FileWordOutlined />, label: "All Payroll Slips (DOCX)" },
+      { type: "divider" },
+      { key: "overrides-pdf", icon: <FilePdfOutlined />, label: "Override Report (PDF)" },
+      { key: "overrides-docx", icon: <FileWordOutlined />, label: "Override Report (DOCX)" },
+    ],
+    onClick: ({ key }) => {
+      const [kind, format] = key.split("-");
+      generateReport(kind, format);
+    },
+  };
+
+  const rowReportMenu = (row) => ({
+    items: [
+      { key: "pdf", icon: <FilePdfOutlined />, label: "Payroll slip (PDF)" },
+      { key: "docx", icon: <FileWordOutlined />, label: "Payroll slip (DOCX)" },
+    ],
+    onClick: ({ key }) => {
+      (key === "pdf" ? payrollSlipPdf : payrollSlipDocx)(row, meta);
+      message.success(`Payroll slip generated for ${row.name}.`);
+    },
+  });
 
   const openDetail = (row) => {
     setDetailRow(row);
     setDetailOpen(true);
   };
+  const openOverride = (row) => {
+    setOverrideRow(row);
+    setOverrideOpen(true);
+  };
 
-  const disabledCount = rows.filter((r) => r.disabled).length;
-
-  // Dynamic custom columns (Premium / custom deduction / adjustment). Values are
-  // entered per employee and held in local state only for now.
-  const customColumns = customCols.map((col) => ({
-    title: (
-      <Tooltip title={`Remove "${col.title}"`}>
-        <span
-          style={{ cursor: canProcess ? "pointer" : "default" }}
-          onClick={() => canProcess && removeCustomColumn(col.key)}
-        >
-          {col.title}
-          <Text type="secondary" style={{ fontSize: 9, marginLeft: 4 }}>({col.type})</Text>
-        </span>
-      </Tooltip>
-    ),
-    key: col.key,
-    width: 120,
-    align: "right",
-    render: (_, r) =>
-      r.disabled ? (
-        <Text type="secondary">—</Text>
-      ) : (
-        <InputNumber
-          size="small"
-          style={{ width: "100%" }}
-          min={0}
-          controls={false}
-          value={customVals[r.employeeId]?.[col.key] ?? undefined}
-          placeholder="0.00"
-          formatter={(v) => (v === undefined || v === "" ? "" : `₱ ${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ","))}
-          parser={(v) => (v || "").replace(/₱\s?|,/g, "")}
-          onChange={(val) =>
-            setCustomVals((prev) => ({
-              ...prev,
-              [r.employeeId]: { ...(prev[r.employeeId] || {}), [col.key]: val },
-            }))
+  /** Refresh the affected row in place after an override is applied/removed. */
+  const handleOverrideSaved = (doc) => {
+    if (!doc) return;
+    setRows((prev) =>
+      prev.map((r) =>
+        String(r.employeeId) === String(doc.employeeId)
+          ? {
+              ...r,
+              ...pickPayrollFields(doc),
+              payrollStatus: doc.status,
+              payrollId: String(doc._id),
+              hasOverrides: (doc.overrides || []).length > 0,
+              overrides: doc.overrides || [],
+              systemComputed: doc.systemComputed || r.systemComputed,
+            }
+          : r
+      )
+    );
+    setOverrideRow((prev) =>
+      prev && String(prev.employeeId) === String(doc.employeeId)
+        ? {
+            ...prev,
+            ...pickPayrollFields(doc),
+            payrollStatus: doc.status,
+            hasOverrides: (doc.overrides || []).length > 0,
+            overrides: doc.overrides || [],
+            systemComputed: doc.systemComputed || prev.systemComputed,
           }
-        />
-      ),
-  }));
+        : prev
+    );
+  };
+
+  /** How many filters are narrowing the view (drives the Clear control). */
+  const activeFilterCount = [
+    divisionFilter,
+    sectionFilter,
+    empTypeFilter,
+    statusFilter,
+    empFilter.length ? empFilter : null,
+  ].filter(Boolean).length;
+
+  const clearFilters = () => {
+    setDivisionFilter(null);
+    setSectionFilter(null);
+    setEmpTypeFilter(null);
+    setStatusFilter(null);
+    setEmpFilter([]);
+  };
+
+  // ── Filtered view ──────────────────────────────────────────────────────────
+  const visibleRows = useMemo(() => {
+    return rows.filter((r) => {
+      if (statusFilter === "overridden" && !r.hasOverrides) return false;
+      if (statusFilter === "exceptions" && !(r.exceptions?.length || r.disabled)) return false;
+      if (
+        statusFilter === "flashFilled" &&
+        !((r.flashFilledDays || 0) > 0 || (r.manualDays || 0) > 0 || (r.blankDays || 0) > 0)
+      )
+        return false;
+      if (statusFilter && !PSEUDO_STATUS.has(statusFilter) && r.payrollStatus !== statusFilter)
+        return false;
+      return true;
+    });
+  }, [rows, statusFilter]);
+
+  const totals = useMemo(() => {
+    const active = visibleRows.filter((r) => !r.disabled);
+    const sum = (fn) => active.reduce((s, r) => s + (Number(fn(r)) || 0), 0);
+    return {
+      employees: visibleRows.length,
+      disabled: visibleRows.length - active.length,
+      overridden: visibleRows.filter((r) => r.hasOverrides).length,
+      exceptions: (meta?.exceptions || []).length,
+      // Time-record provenance across the period, so a payroll resting on
+      // Flash Fill or on blanked days is visible before it is approved.
+      flashFilledDays: sum((r) => r.flashFilledDays),
+      manualDays: sum((r) => r.manualDays),
+      blankDays: sum((r) => r.blankDays),
+      grossPay: sum((r) => r.grossPay),
+      premium: sum((r) => r.premium),
+      totalDeductions: sum((r) => r.totalDeductions),
+      taxAmount: sum((r) => r.taxAmount),
+      netPay: sum((r) => r.netPay),
+    };
+  }, [visibleRows, meta]);
+
+  const status = useMemo(() => periodStatus(rows), [rows]);
+
+  /**
+   * The office-wide holidays and suspensions this run applied, annotated with
+   * their actual payroll effect. HR needs to confirm the calendar is right
+   * *before* approving, so the panel states plainly whether each day was paid,
+   * required attendance, or fell on a rest day and changed nothing.
+   */
+  const specialDays = useMemo(() => {
+    const list = meta?.specialDays || [];
+    if (!list.length) return [];
+    const tkSettings = meta?.settings || {};
+    const workingDays = Array.isArray(tkSettings.workingDays)
+      ? tkSettings.workingDays
+      : [1, 2, 3, 4, 5];
+
+    return list
+      .map((d) => {
+        const day = dayjs(d.date);
+        const isWorkingDay = workingDays.includes(day.day());
+        const handling =
+          d.type === "suspension"
+            ? tkSettings.suspensionHandling
+            : tkSettings.holidayHandling;
+        const paid = handling !== "deducted";
+        return {
+          ...d,
+          weekday: day.format("dddd"),
+          isWorkingDay,
+          effect: !isWorkingDay
+            ? "restDay"
+            : paid
+            ? "paid"
+            : "deducted",
+        };
+      })
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  }, [meta]);
+
+  const appliedSpecialDays = specialDays.filter((d) => d.isWorkingDay);
+
+  const cutoffRange = getCutoffRange();
+  const periodText = cutoffRange
+    ? `${dayjs(cutoffRange[0]).format("MMM D")} – ${dayjs(cutoffRange[1]).format("MMM D, YYYY")}`
+    : "No period selected";
+
+  const anyLocked = rows.some((r) => r.locked);
+  const savedCount = rows.filter((r) => r.payrollId).length;
+
+  // ── Table ──────────────────────────────────────────────────────────────────
+  // A payroll worksheet is unavoidably wide, so the columns are GROUPED under
+  // three headers — Attendance, Deductions, Pay — which is what makes 15
+  // numeric columns readable instead of a wall of figures. Money is right
+  // aligned with tabular figures so columns line up digit-for-digit, and the
+  // numeric columns are sortable because "who was deducted the most?" is the
+  // first question HR asks of this screen.
+  const money = (v, { strong = false, danger = false } = {}) => (
+    <span
+      className="payroll-num"
+      style={{
+        fontWeight: strong ? 600 : 400,
+        color: danger ? "#cf1322" : strong ? "#3f8600" : undefined,
+      }}
+    >
+      {peso(v)}
+    </span>
+  );
+
+  const numSorter = (key) => (a, b) => (Number(a[key]) || 0) - (Number(b[key]) || 0);
 
   const columns = [
     {
-      title: "Employee Name",
+      title: "Employee",
       key: "employee",
-      fixed: "left",
-      width: 190,
+      fixed: isCompact ? undefined : "left",
+      width: 210,
+      sorter: (a, b) => String(a.name || "").localeCompare(String(b.name || "")),
+      defaultSortOrder: "ascend",
       render: (_, r) => (
-        <div style={{ whiteSpace: "normal" }}>
-          <Text style={{ fontSize: 12 }}>{r.name}</Text>
-          <br />
-          <Text type="secondary" style={{ fontSize: 11 }}>{r.empNo || r.empId}</Text>
+        <div className="payroll-emp-cell">
+          <div className="payroll-emp-cell__name">{r.name}</div>
+          <div className="payroll-emp-cell__meta">
+            <Text type="secondary" style={{ fontSize: 10 }}>
+              {r.empNo || r.empId}
+            </Text>
+            {r.position || r.designation ? (
+              <Tooltip title={r.position || r.designation}>
+                <Text type="secondary" style={{ fontSize: 10 }} ellipsis>
+                  · {positionAcronym(r.position || r.designation)}
+                </Text>
+              </Tooltip>
+            ) : null}
+          </div>
+          <Space size={3} wrap style={{ marginTop: 2 }}>
+            {r.hasOverrides ? (
+              <Tag color="orange" className="payroll-minitag">adjusted</Tag>
+            ) : null}
+            {r.locked ? <Tag color="red" className="payroll-minitag">locked</Tag> : null}
+            {r.fund ? <Tag className="payroll-minitag">{r.fund}</Tag> : null}
+          </Space>
         </div>
       ),
     },
+
+    // ── Attendance ─────────────────────────────────────────────────────────
     {
-      title: "Position / Designation",
-      key: "position",
-      width: 150,
+      title: "Attendance",
+      key: "grp-attendance",
+      children: [
+        {
+          title: "Present",
+          key: "days",
+          width: 78,
+          align: "right",
+          sorter: numSorter("daysPresent"),
+          render: (_, r) => (
+            <Tooltip
+              title={`${r.daysPresent || 0} present of ${r.numWorkingDays || 0} attendance-required working day(s)`}
+            >
+              <span className="payroll-num">
+                {r.daysPresent || 0}
+                <Text type="secondary" style={{ fontSize: 10 }}>
+                  /{r.numWorkingDays || 0}
+                </Text>
+              </span>
+            </Tooltip>
+          ),
+        },
+        {
+          // Provenance of the time records this row was computed from. Flash
+          // Fill completions and manual corrections are now applied by payroll,
+          // so which days rest on a fill must be visible before approval.
+          title: "Records",
+          key: "records",
+          width: 104,
+          responsive: ["lg"],
+          render: (_, r) => {
+            const parts = [
+              ["biometric", r.biometricDays || 0],
+              ["flashFill", r.flashFilledDays || 0],
+              ["manual", r.manualDays || 0],
+              ["blank", r.blankDays || 0],
+            ].filter(([, n]) => n > 0);
+            if (!parts.length) {
+              return <Text type="secondary" style={{ fontSize: 10 }}>no records</Text>;
+            }
+            return (
+              <Tooltip
+                title={
+                  <div style={{ fontSize: 12 }}>
+                    {parts.map(([k, n]) => (
+                      <div key={k}>
+                        {RECORD_SOURCE_META[k].label}: {n} day{n === 1 ? "" : "s"}
+                      </div>
+                    ))}
+                  </div>
+                }
+              >
+                <Space size={2} wrap>
+                  {parts.map(([k, n]) => (
+                    <Tag key={k} color={RECORD_SOURCE_META[k].color} className="payroll-minitag">
+                      {k === "flashFill" ? <ThunderboltOutlined /> : null}
+                      {n} {RECORD_SOURCE_META[k].short}
+                    </Tag>
+                  ))}
+                </Space>
+              </Tooltip>
+            );
+          },
+        },
+        {
+          title: "Paid Non-Work",
+          key: "paidNonWork",
+          width: 104,
+          align: "right",
+          responsive: ["xl"],
+          sorter: numSorter("paidExcusedDays"),
+          render: (_, r) => {
+            const parts = PAID_NONWORK_PARTS.map(([key, label]) => [label, r[key] || 0]).filter(
+              ([, n]) => n > 0
+            );
+            const total = r.paidExcusedDays || 0;
+            if (!total && !parts.length) {
+              return <Text type="secondary" style={{ fontSize: 11 }}>—</Text>;
+            }
+            return (
+              <Tooltip
+                title={
+                  parts.length ? (
+                    <div style={{ fontSize: 12 }}>
+                      {parts.map(([label, n]) => (
+                        <div key={label}>
+                          {label}: {n} day{n === 1 ? "" : "s"}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    "Paid days with no attendance requirement"
+                  )
+                }
+              >
+                <span className="payroll-num">
+                  {total}
+                  <Text type="secondary" style={{ fontSize: 10 }}> day{total === 1 ? "" : "s"}</Text>
+                </span>
+              </Tooltip>
+            );
+          },
+        },
+        {
+          title: "Late (min)",
+          dataIndex: "lateMinutes",
+          key: "lateMinutes",
+          width: 82,
+          align: "right",
+          sorter: numSorter("lateMinutes"),
+          render: (v, r) =>
+            r.disabled ? (
+              "—"
+            ) : (
+              <span className="payroll-num">{Math.round(v || 0)}</span>
+            ),
+        },
+        {
+          title: "Absent",
+          dataIndex: "absentDays",
+          key: "absentDays",
+          width: 74,
+          align: "right",
+          sorter: numSorter("absentDays"),
+          render: (v, r) =>
+            r.disabled ? (
+              "—"
+            ) : (
+              <span className="payroll-num">
+                {v || 0}
+                {r.incompleteDays ? (
+                  <Tooltip title={`${r.incompleteDays} incomplete DTR day(s)`}>
+                    <Text type="warning" style={{ fontSize: 10 }}> +{r.incompleteDays}</Text>
+                  </Tooltip>
+                ) : null}
+              </span>
+            ),
+        },
+      ],
+    },
+
+    // ── Deductions ─────────────────────────────────────────────────────────
+    {
+      title: "Deductions",
+      key: "grp-deductions",
+      children: [
+        {
+          title: "Late",
+          dataIndex: "lateDeduction",
+          key: "lateDeduction",
+          width: 106,
+          align: "right",
+          sorter: numSorter("lateDeduction"),
+          render: (v, r) => (r.disabled ? "—" : money(v || 0, { danger: !!v })),
+        },
+        {
+          title: "Absence",
+          dataIndex: "absenceDeduction",
+          key: "absenceDeduction",
+          width: 112,
+          align: "right",
+          sorter: numSorter("absenceDeduction"),
+          render: (v, r) => (r.disabled ? "—" : money(v || 0, { danger: !!v })),
+        },
+        {
+          title: "Other",
+          dataIndex: "otherDeductions",
+          key: "otherDeductions",
+          width: 106,
+          align: "right",
+          responsive: ["xl"],
+          sorter: numSorter("otherDeductions"),
+          render: (v, r) => (r.disabled ? "—" : money(v || 0, { danger: !!v })),
+        },
+        {
+          title: "Tax",
+          dataIndex: "taxAmount",
+          key: "taxAmount",
+          width: 100,
+          align: "right",
+          responsive: ["md"],
+          sorter: numSorter("taxAmount"),
+          render: (v, r) =>
+            r.disabled ? (
+              "—"
+            ) : r.taxExempt ? (
+              <Tooltip title={r.taxExemptReason}>
+                <Tag className="payroll-minitag">exempt</Tag>
+              </Tooltip>
+            ) : (
+              money(v || 0, { danger: !!v })
+            ),
+        },
+        {
+          title: "Total",
+          dataIndex: "totalDeductions",
+          key: "totalDeductions",
+          width: 112,
+          align: "right",
+          responsive: ["lg"],
+          sorter: numSorter("totalDeductions"),
+          render: (v, r) => (r.disabled ? "—" : money(v || 0, { danger: !!v })),
+        },
+      ],
+    },
+
+    // ── Pay ────────────────────────────────────────────────────────────────
+    {
+      title: "Pay",
+      key: "grp-pay",
+      children: [
+        {
+          title: "Monthly",
+          dataIndex: "monthlyRate",
+          key: "monthlyRate",
+          width: 110,
+          align: "right",
+          responsive: ["lg"],
+          sorter: numSorter("monthlyRate"),
+          render: (v, r) =>
+            r.disabled ? (
+              <Tag color="warning" className="payroll-minitag">Not set</Tag>
+            ) : (
+              money(v)
+            ),
+        },
+        {
+          title: "Cut-off",
+          dataIndex: "baseSalary",
+          key: "baseSalary",
+          width: 112,
+          align: "right",
+          sorter: numSorter("baseSalary"),
+          render: (v, r) => (r.disabled ? "—" : money(v)),
+        },
+        {
+          title: "Premium",
+          dataIndex: "premium",
+          key: "premium",
+          width: 100,
+          align: "right",
+          responsive: ["xl"],
+          sorter: numSorter("premium"),
+          render: (v, r) => (r.disabled ? "—" : money(v || 0)),
+        },
+        {
+          title: "Gross",
+          dataIndex: "grossPay",
+          key: "grossPay",
+          width: 112,
+          align: "right",
+          responsive: ["lg"],
+          sorter: numSorter("grossPay"),
+          render: (v, r) => (r.disabled ? "—" : money(v)),
+        },
+        {
+          title: "Net Pay",
+          dataIndex: "netPay",
+          key: "netPay",
+          width: 124,
+          align: "right",
+          fixed: isCompact ? undefined : "right",
+          sorter: numSorter("netPay"),
+          render: (v, r) =>
+            r.disabled ? (
+              <Tooltip title={r.reason}>
+                <Tag icon={<WarningOutlined />} color="error" className="payroll-minitag">
+                  No rate
+                </Tag>
+              </Tooltip>
+            ) : (
+              money(v, { strong: true })
+            ),
+        },
+      ],
+    },
+
+    {
+      title: "Status",
+      key: "status",
+      width: 104,
+      responsive: ["md"],
       render: (_, r) => (
-        <span style={{ fontSize: 11, whiteSpace: "normal", wordBreak: "break-word" }}>
-          {r.position || r.designation || "—"}
-        </span>
+        <Space direction="vertical" size={2}>
+          <Tag color={STATUS_COLORS[r.payrollStatus] || "default"} className="payroll-minitag">
+            {r.payrollStatus ? statusLabel(r.payrollStatus) : "Unsaved"}
+          </Tag>
+          {r.exceptions?.length ? (
+            <Tooltip title={r.exceptions.map((e) => e.message).join("\n")}>
+              <Tag color="volcano" icon={<ExclamationCircleOutlined />} className="payroll-minitag">
+                {r.exceptions.length}
+              </Tag>
+            </Tooltip>
+          ) : null}
+          {/* The salary changed after this record was approved or locked. An
+              unlocked record would have been recomputed automatically; this one
+              is left alone on purpose, so the row says so. */}
+          {r.salaryStale ? (
+            <Tooltip
+              title={
+                <span>
+                  The salary changed after this payroll was {statusLabel(r.payrollStatus)}.
+                  <br />
+                  Computed with {peso(r.salaryStale.computedWithRate)} · now{" "}
+                  {peso(r.salaryStale.currentRate)}
+                  <br />
+                  {r.salaryStale.note}
+                  {r.salaryStale.changedByName ? ` — ${r.salaryStale.changedByName}` : ""}
+                  <br />
+                  Approved and locked records are never rewritten automatically. Reopen
+                  the period to apply the new rate.
+                </span>
+              }
+            >
+              <Tag color="gold" icon={<WarningOutlined />} className="payroll-minitag">
+                Salary changed
+              </Tag>
+            </Tooltip>
+          ) : null}
+        </Space>
       ),
-    },
-    {
-      title: "Type",
-      key: "type",
-      width: 90,
-      render: (_, r) => <Tag style={{ fontSize: 10 }}>{r.empType || r.salaryType || "—"}</Tag>,
-    },
-    {
-      title: "Payroll IDs",
-      key: "ids",
-      width: 150,
-      render: (_, r) => (
-        <div style={{ fontSize: 11, lineHeight: 1.5 }}>
-          <div><Text type="secondary">TIN</Text> {r.tin || "—"}</div>
-          <div><Text type="secondary">SSS</Text> {r.sss || "—"}</div>
-        </div>
-      ),
-    },
-    {
-      title: "Monthly Rate",
-      dataIndex: "monthlyRate",
-      key: "monthlyRate",
-      width: 110,
-      align: "right",
-      render: (v, r) => (r.disabled ? <Tag color="warning" style={{ fontSize: 10 }}>Not set</Tag> : <span style={{ fontSize: 12 }}>{peso(v)}</span>),
-    },
-    {
-      title: "Cut-off Rate",
-      dataIndex: "grossCutOffPay",
-      key: "cutoffRate",
-      width: 110,
-      align: "right",
-      render: (v, r) => (r.disabled ? "—" : <span style={{ fontSize: 12 }}>{peso(v)}</span>),
-    },
-    {
-      title: "Absents",
-      key: "absents",
-      width: 112,
-      align: "right",
-      render: (_, r) =>
-        r.disabled ? "—" : (
-          <div style={{ fontSize: 11, lineHeight: 1.4 }}>
-            <div>{r.absentDays || 0} day{(r.absentDays || 0) === 1 ? "" : "s"}</div>
-            <Text type="danger">{peso(r.absenceDeduction || 0)}</Text>
-          </div>
-        ),
-    },
-    {
-      title: "Late",
-      key: "late",
-      width: 112,
-      align: "right",
-      render: (_, r) =>
-        r.disabled ? "—" : (
-          <div style={{ fontSize: 11, lineHeight: 1.4 }}>
-            <div>{Math.round(r.lateMinutes || 0)} mins</div>
-            <Text type="danger">{peso(r.lateUndertimeDeduction || 0)}</Text>
-          </div>
-        ),
-    },
-    ...customColumns,
-    {
-      title: "Total Rate for Period",
-      dataIndex: "totalRateForPeriod",
-      key: "totalRate",
-      width: 120,
-      align: "right",
-      render: (v, r) => (r.disabled ? "—" : <span style={{ fontSize: 12 }}>{peso(v ?? r.grossCutoffSalary)}</span>),
-    },
-    {
-      title: "Tax",
-      dataIndex: "taxAmount",
-      key: "tax",
-      width: 96,
-      align: "right",
-      render: (v, r) => (r.disabled ? "—" : <Text type="danger" style={{ fontSize: 12 }}>{peso(v || 0)}</Text>),
-    },
-    {
-      title: "SSS",
-      key: "sss",
-      width: 96,
-      align: "right",
-      render: (_, r) => (r.disabled ? "—" : <Text type="danger" style={{ fontSize: 12 }}>{peso(sssOf(r))}</Text>),
-    },
-    {
-      title: "Net Pay",
-      dataIndex: "netPay",
-      key: "net",
-      width: 116,
-      align: "right",
-      fixed: "right",
-      render: (v, r) =>
-        r.disabled ? (
-          <Tooltip title={r.reason}>
-            <Tag icon={<WarningOutlined />} color="error" style={{ fontSize: 10 }}>No rate</Tag>
-          </Tooltip>
-        ) : (
-          <Text strong style={{ color: "#3f8600", fontSize: 12 }}>{peso(v ?? r.netCutoffSalary)}</Text>
-        ),
     },
     {
       title: "",
       key: "action",
-      fixed: "right",
-      width: 44,
+      fixed: isCompact ? undefined : "right",
+      width: 104,
       render: (_, r) => (
-        <Tooltip title="View breakdown">
-          <Button size="small" icon={<EyeOutlined />} onClick={() => openDetail(r)} />
-        </Tooltip>
+        <Space size={0}>
+          <Tooltip title="View breakdown">
+            <Button size="small" type="text" icon={<EyeOutlined />} onClick={() => openDetail(r)} />
+          </Tooltip>
+          {canProcess ? (
+            <Tooltip title={r.payrollId ? "HR override" : "Save the period to enable overrides"}>
+              <Button
+                size="small"
+                type="text"
+                icon={r.locked ? <LockOutlined /> : <EditOutlined />}
+                disabled={!r.payrollId || r.disabled}
+                onClick={() => openOverride(r)}
+              />
+            </Tooltip>
+          ) : null}
+          <Dropdown menu={rowReportMenu(r)} trigger={["click"]} disabled={r.disabled}>
+            <Tooltip title="Payroll slip">
+              <Button size="small" type="text" icon={<FileTextOutlined />} />
+            </Tooltip>
+          </Dropdown>
+        </Space>
       ),
     },
   ];
 
+  // Grouped columns render one cell per LEAF, so the summary must span the leaf
+  // count — plus the always-present expand column and the selection column when
+  // it is shown — rather than the top-level column count.
+  const leafColumnCount =
+    columns.reduce((n, c) => n + (c.children ? c.children.length : 1), 0) +
+    1 + // expand toggle
+    (canProcess ? 1 : 0); // row selection
+
   const summary = () => {
-    if (!rows.length) return null;
-    const active = rows.filter((r) => !r.disabled);
-    const sum = (fn) => active.reduce((s, r) => s + (fn(r) || 0), 0);
-    const totTotalRate = sum((r) => r.totalRateForPeriod ?? r.grossCutoffSalary);
-    const totTax = sum((r) => r.taxAmount);
-    const totSss = sum((r) => sssOf(r));
-    const totNet = sum((r) => r.netPay ?? r.netCutoffSalary);
-    // Columns before "Total Rate for Period": 8 fixed + N custom.
-    const leadSpan = 8 + customCols.length;
-    let idx = 0;
+    if (!visibleRows.length) return null;
     return (
       <Table.Summary fixed>
-        <Table.Summary.Row>
-          <Table.Summary.Cell index={idx++} colSpan={leadSpan}>
-            <Text strong style={{ fontSize: 12 }}>Totals ({active.length} employees)</Text>
+        <Table.Summary.Row className="payroll-summary-row">
+          <Table.Summary.Cell index={0} colSpan={leafColumnCount}>
+            <Space size={16} wrap style={{ fontSize: 12 }}>
+              <span>
+                <Text type="secondary">Employees</Text> <Text strong>{totals.employees}</Text>
+              </span>
+              <span>
+                <Text type="secondary">Gross</Text> <Text strong>{peso(totals.grossPay)}</Text>
+              </span>
+              <span>
+                <Text type="secondary">Deductions</Text>{" "}
+                <Text strong type="danger">{peso(totals.totalDeductions)}</Text>
+              </span>
+              <span>
+                <Text type="secondary">Tax</Text>{" "}
+                <Text strong type="danger">{peso(totals.taxAmount)}</Text>
+              </span>
+              {/* Premium and Overrides were only on the removed summary tiles.
+                  Shown only when non-zero, so the common case stays a short row
+                  and a non-zero value is the thing that draws the eye. */}
+              {totals.premium ? (
+                <span>
+                  <Text type="secondary">Premium</Text> <Text strong>{peso(totals.premium)}</Text>
+                </span>
+              ) : null}
+              <span>
+                <Text type="secondary">Net</Text>{" "}
+                <Text strong style={{ color: "#3f8600" }}>{peso(totals.netPay)}</Text>
+              </span>
+              {totals.overridden ? (
+                <span>
+                  <Text type="secondary">Overrides</Text>{" "}
+                  <Text strong style={{ color: "#d46b08" }}>{totals.overridden}</Text>
+                </span>
+              ) : null}
+            </Space>
           </Table.Summary.Cell>
-          <Table.Summary.Cell index={idx++} align="right">
-            <Text strong style={{ fontSize: 12 }}>{peso(totTotalRate)}</Text>
-          </Table.Summary.Cell>
-          <Table.Summary.Cell index={idx++} align="right">
-            <Text strong type="danger" style={{ fontSize: 12 }}>{peso(totTax)}</Text>
-          </Table.Summary.Cell>
-          <Table.Summary.Cell index={idx++} align="right">
-            <Text strong type="danger" style={{ fontSize: 12 }}>{peso(totSss)}</Text>
-          </Table.Summary.Cell>
-          <Table.Summary.Cell index={idx++} align="right">
-            <Text strong style={{ color: "#3f8600", fontSize: 12 }}>{peso(totNet)}</Text>
-          </Table.Summary.Cell>
-          <Table.Summary.Cell index={idx++} />
         </Table.Summary.Row>
       </Table.Summary>
     );
   };
 
+  // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <div className="payroll-page">
-      {!embedded && (
-        <div className="payroll-page__header">
-          <Space align="center">
-            <CalculatorOutlined style={{ fontSize: 22 }} />
-            <Title level={4} style={{ margin: 0 }}>Payroll</Title>
-          </Space>
-          <Text type="secondary">
-            Compute rendered hours and cut-off deductions from biometric DTR records, salary data,
-            trainings and holidays.
-          </Text>
-        </div>
-      )}
-
-      <Card size="small" className="payroll-filters" style={{ marginBottom: 16 }}>
-        {/* ── Cut-off Source ── */}
-        <div className="payroll-filters__section">
-          <Space size={6} className="payroll-filters__section-title">
-            <DatabaseOutlined />
-            <Text strong style={{ fontSize: 12 }}>Cut-off Source</Text>
-          </Space>
-          <Row gutter={[8, 8]} align="bottom" style={{ marginTop: 6 }}>
-            <Col xs={24} sm={9} md={7}>
-              <Segmented
-                block
-                size="small"
-                value={mode}
-                onChange={setMode}
-                options={[
-                  { label: "DTR Record", value: "record" },
-                  { label: "Manual", value: "manual" },
-                ]}
-              />
-            </Col>
-            {mode === "record" ? (
-              <Col xs={24} sm={15} md={17}>
-                <Select
-                  showSearch
-                  allowClear
-                  loading={initLoading}
-                  size="small"
-                  style={{ width: "100%" }}
-                  placeholder="Select a DTR cut-off"
-                  value={selectedCutoffId}
-                  onChange={setSelectedCutoffId}
-                  optionFilterProp="label"
-                  options={cutoffs.map((c) => ({
-                    value: c._id,
-                    label: `${c.DTR_Record_Name} · ${dayjs(c.DTR_Cut_Off?.start).format("MMM D")}–${dayjs(
-                      c.DTR_Cut_Off?.end
-                    ).format("MMM D, YYYY")}`,
-                  }))}
-                />
-              </Col>
-            ) : (
-              <Col xs={24} sm={15} md={17}>
-                <RangePicker
-                  size="small"
-                  style={{ width: "100%" }}
-                  value={manualRange}
-                  onChange={setManualRange}
-                />
-              </Col>
+      {/* ── Header: period + status + workflow actions ── */}
+      <Card size="small" className="payroll-header-card">
+        <div className="payroll-header">
+          <div className="payroll-header__title">
+            {!embedded && (
+              <Space align="center" size={8}>
+                <CalculatorOutlined style={{ fontSize: 20 }} />
+                <Title level={4} style={{ margin: 0 }}>
+                  Payroll Management
+                </Title>
+              </Space>
             )}
-          </Row>
-        </div>
-
-        <Divider style={{ margin: "12px 0" }} />
-
-        {/* ── Filters ── */}
-        <div className="payroll-filters__section">
-          <Space size={6} className="payroll-filters__section-title">
-            <FilterOutlined />
-            <Text strong style={{ fontSize: 12 }}>Filters</Text>
-          </Space>
-          <Row gutter={[8, 8]} style={{ marginTop: 6 }}>
-            <Col xs={24} sm={12} md={8}>
-              <Select
-                mode="multiple"
-                allowClear
-                size="small"
-                maxTagCount="responsive"
-                style={{ width: "100%" }}
-                placeholder={<><TeamOutlined /> Employees (optional)</>}
-                value={empFilter}
-                onChange={setEmpFilter}
-                optionFilterProp="label"
-                options={employeeOptions}
-              />
-            </Col>
-            <Col xs={12} sm={6} md={5}>
-              <Select
-                allowClear
-                size="small"
-                style={{ width: "100%" }}
-                placeholder={<><ApartmentOutlined /> Division</>}
-                value={divisionFilter}
-                onChange={(v) => {
-                  setDivisionFilter(v);
-                  setSectionFilter(null);
-                }}
-                options={divisions.map((d) => ({
-                  value: d,
-                  label: (
-                    <Tooltip title={d}>
-                      <span>{toAcronym(d)}</span>
-                    </Tooltip>
-                  ),
-                }))}
-              />
-            </Col>
-            <Col xs={12} sm={6} md={5}>
-              <Select
-                allowClear
-                size="small"
-                style={{ width: "100%" }}
-                placeholder="Section"
-                value={sectionFilter}
-                onChange={setSectionFilter}
-                options={sections.map((s) => ({
-                  value: s,
-                  label: (
-                    <Tooltip title={s}>
-                      <span>{toAcronym(s)}</span>
-                    </Tooltip>
-                  ),
-                }))}
-              />
-            </Col>
-            <Col xs={12} sm={6} md={3}>
-              <Select
-                allowClear
-                size="small"
-                style={{ width: "100%" }}
-                placeholder={<><IdcardOutlined /> Type</>}
-                value={empTypeFilter}
-                onChange={setEmpTypeFilter}
-                options={[
-                  { value: "Regular", label: "Regular" },
-                  { value: "COS", label: "COS" },
-                ]}
-              />
-            </Col>
-          </Row>
-        </div>
-
-        <Divider style={{ margin: "12px 0" }} />
-
-        {/* ── Actions ── */}
-        <div className="payroll-filters__section">
-          <Space size={6} className="payroll-filters__section-title">
-            <CalculatorOutlined />
-            <Text strong style={{ fontSize: 12 }}>Actions</Text>
-          </Space>
-          <div style={{ marginTop: 6 }}>
-            <Space size={6} wrap>
-              <Tooltip title="Compute payroll">
-                <Button
-                  type="primary"
-                  size="small"
-                  icon={<CalculatorOutlined />}
-                  loading={loading}
-                  onClick={handleCompute}
-                >
-                  Compute
-                </Button>
-              </Tooltip>
-              <Tooltip title="Export payroll report">
-                <Button
-                  size="small"
-                  color="green"
-                  variant="solid"
-                  icon={<FileExcelOutlined />}
-                  disabled={!rows.length}
-                  onClick={handleExport}
-                >
-                  Export
-                </Button>
-              </Tooltip>
-              {canProcess && (
-                <Popconfirm
-                  title="Save payroll computations?"
-                  description="Employees without a salary rate will be skipped."
-                  okText="Save"
-                  disabled={!rows.length || saving}
-                  onConfirm={handleSave}
-                >
-                  <Tooltip title="Save computations to database">
-                    <Button
-                      size="small"
-                      color="orange"
-                      variant="solid"
-                      icon={<SaveOutlined />}
-                      loading={saving}
-                      disabled={!rows.length}
-                    >
-                      Save
-                    </Button>
-                  </Tooltip>
-                </Popconfirm>
-              )}
-              {computed && (
-                <Tooltip title="Recompute">
-                  <Button size="small" icon={<ReloadOutlined />} onClick={handleCompute} disabled={loading} />
+            <Space size={6} wrap style={{ marginTop: embedded ? 0 : 4 }}>
+              <Tag icon={<DatabaseOutlined />}>{periodText}</Tag>
+              {cutoffRange ? (
+                <Tag>
+                  {dayjs(cutoffRange[0]).format("YYYY")} · {dayjs(cutoffRange[0]).format("MMMM")}
+                </Tag>
+              ) : null}
+              <Tag color={status.color}>{status.label}</Tag>
+              {savedCount ? <Tag>{savedCount} saved</Tag> : null}
+              {computed && totals.flashFilledDays ? (
+                <Tooltip title="Employee-days whose time records were completed by Flash Fill from the biometric logs. Payroll uses them exactly as the printed DTR form does.">
+                  <Tag color="blue" icon={<ThunderboltOutlined />}>
+                    {totals.flashFilledDays} filled
+                  </Tag>
                 </Tooltip>
-              )}
-              {canProcess && computed && (
-                <Tooltip title="Add a custom payroll / deduction / adjustment column">
-                  <Button size="small" icon={<PlusOutlined />} onClick={() => setColModalOpen(true)}>
-                    Add Column
-                  </Button>
+              ) : null}
+              {computed && totals.manualDays ? (
+                <Tooltip title="Employee-days corrected by hand in View DTR.">
+                  <Tag color="orange">{totals.manualDays} manual</Tag>
                 </Tooltip>
-              )}
+              ) : null}
+              {computed && totals.blankDays ? (
+                <Tooltip title="Employee-days deliberately left blank on the DTR. They carry no times, so payroll deducts them as absences.">
+                  <Tag color="red">{totals.blankDays} blank</Tag>
+                </Tooltip>
+              ) : null}
             </Space>
           </div>
+
+          <Space size={6} wrap className="payroll-header__actions">
+            <Button
+              type="primary"
+              size="small"
+              icon={<CalculatorOutlined />}
+              loading={loading}
+              onClick={handleCompute}
+            >
+              {computed ? "Recalculate" : "Generate Payroll"}
+            </Button>
+            {canProcess && (
+              <Popconfirm
+                title="Save payroll computations?"
+                description="Employees without a salary rate are skipped. Approved and locked records are preserved."
+                okText="Save"
+                disabled={!rows.length || saving}
+                onConfirm={handleSave}
+              >
+                <Button size="small" icon={<SaveOutlined />} loading={saving} disabled={!rows.length}>
+                  Save
+                </Button>
+              </Popconfirm>
+            )}
+            {canProcess && (
+              <>
+                <Button
+                  size="small"
+                  icon={<AuditOutlined />}
+                  disabled={!savedCount || working}
+                  onClick={() => runLifecycle("review", reviewPayrollRecords)}
+                >
+                  Review
+                </Button>
+                <Button
+                  size="small"
+                  icon={<CheckCircleOutlined />}
+                  disabled={!savedCount || working}
+                  onClick={() => runLifecycle("approve", approvePayrollRecords, { needsReason: true })}
+                >
+                  Approve
+                </Button>
+                <Popconfirm
+                  title="Lock the payroll period?"
+                  description="Locked records cannot be recalculated or adjusted. Unlocking needs an administrator."
+                  okText="Lock"
+                  disabled={!savedCount || working}
+                  onConfirm={() => runLifecycle("lock", lockPayrollRecords)}
+                >
+                  <Button size="small" icon={<LockOutlined />} disabled={!savedCount || working}>
+                    Lock
+                  </Button>
+                </Popconfirm>
+                {anyLocked || rows.some((r) => r.payrollStatus === "approved") ? (
+                  <Button
+                    size="small"
+                    icon={<UnlockOutlined />}
+                    disabled={working}
+                    onClick={() => runLifecycle("reopen", reopenPayrollRecords, { needsReason: true })}
+                  >
+                    Reopen
+                  </Button>
+                ) : null}
+              </>
+            )}
+            <Button
+              size="small"
+              icon={<FileExcelOutlined />}
+              disabled={!rows.length}
+              onClick={handleExportExcel}
+            >
+              Export
+            </Button>
+            <Dropdown menu={reportMenu} trigger={["click"]} disabled={!rows.length}>
+              <Button size="small" icon={<FileTextOutlined />}>
+                Reports <DownOutlined style={{ fontSize: 9 }} />
+              </Button>
+            </Dropdown>
+          </Space>
+        </div>
+        {selectedKeys.length ? (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginTop: 8 }}
+            message={`${selectedKeys.length} employee(s) selected — Review / Approve / Lock will apply to the selection only.`}
+            action={
+              <Button size="small" type="link" onClick={() => setSelectedKeys([])}>
+                Clear
+              </Button>
+            }
+          />
+        ) : null}
+      </Card>
+
+      {/* ── Filter toolbar ──────────────────────────────────────────────────
+          One fluid row. Each control flexes to fill the available width and
+          only wraps when the viewport genuinely cannot hold it, so the whole
+          payroll period + filter set is reachable without opening a panel.
+          Rarely-used filters live behind "More" so the row stays one line. */}
+      <Card size="small" className="payroll-toolbar-card">
+        <div className="payroll-toolbar">
+          <Segmented
+            className="payroll-toolbar__mode"
+            size="small"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { label: "DTR Record", value: "record" },
+              { label: "Manual", value: "manual" },
+            ]}
+          />
+
+          <div className="payroll-toolbar__period">
+            {mode === "record" ? (
+              <Select
+                showSearch
+                allowClear
+                loading={initLoading}
+                size="small"
+                style={{ width: "100%" }}
+                placeholder="Select a DTR cut-off period"
+                value={selectedCutoffId}
+                onChange={setSelectedCutoffId}
+                optionFilterProp="label"
+                options={cutoffs.map((c) => ({
+                  value: c._id,
+                  label: `${c.DTR_Record_Name} · ${dayjs(c.DTR_Cut_Off?.start).format(
+                    "MMM D"
+                  )}–${dayjs(c.DTR_Cut_Off?.end).format("MMM D, YYYY")}`,
+                }))}
+              />
+            ) : (
+              <RangePicker
+                size="small"
+                style={{ width: "100%" }}
+                value={manualRange}
+                onChange={setManualRange}
+              />
+            )}
+          </div>
+
+          <Select
+            allowClear
+            size="small"
+            className="payroll-toolbar__filter"
+            placeholder={<><ApartmentOutlined /> Division</>}
+            value={divisionFilter}
+            onChange={(v) => {
+              setDivisionFilter(v);
+              setSectionFilter(null);
+            }}
+            options={divisions.map((d) => ({
+              value: d,
+              label: <Tooltip title={d}><span>{divisionAcronym(d)}</span></Tooltip>,
+            }))}
+          />
+
+          <Select
+            allowClear
+            size="small"
+            className="payroll-toolbar__filter"
+            placeholder="Section"
+            value={sectionFilter}
+            onChange={setSectionFilter}
+            options={sections.map((s) => ({
+              value: s,
+              label: <Tooltip title={s}><span>{sectionAcronym(s)}</span></Tooltip>,
+            }))}
+          />
+
+          <Select
+            allowClear
+            size="small"
+            className="payroll-toolbar__filter payroll-toolbar__filter--narrow"
+            placeholder={<><IdcardOutlined /> Type</>}
+            value={empTypeFilter}
+            onChange={setEmpTypeFilter}
+            options={[
+              { value: "Regular", label: "Regular" },
+              { value: "COS", label: "COS" },
+            ]}
+          />
+
+          <Select
+            allowClear
+            size="small"
+            className="payroll-toolbar__filter"
+            placeholder="Status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { value: "calculated", label: "Calculated" },
+              { value: "under_review", label: "Under review" },
+              { value: "adjusted", label: "Adjusted" },
+              { value: "approved", label: "Approved" },
+              { value: "locked", label: "Locked" },
+              { value: "overridden", label: "Has overrides" },
+              { value: "exceptions", label: "Has exceptions" },
+              { value: "flashFilled", label: "Has filled records" },
+            ]}
+          />
+
+          {/* The "Find employee" box was removed: "Choose employees" under More
+              filters does the same job against the authoritative list, and two
+              overlapping employee filters meant a row could be hidden by one
+              while the other looked empty. */}
+
+          <Popover
+            trigger="click"
+            placement="bottomRight"
+            title={<Text strong style={{ fontSize: 12 }}>More filters</Text>}
+            content={
+              <div style={{ width: 280 }}>
+                <Text type="secondary" style={{ fontSize: 11 }}>
+                  Limit the run to specific employees
+                </Text>
+                <Select
+                  mode="multiple"
+                  allowClear
+                  size="small"
+                  maxTagCount="responsive"
+                  style={{ width: "100%", marginTop: 6 }}
+                  placeholder={<><TeamOutlined /> All employees</>}
+                  value={empFilter}
+                  onChange={setEmpFilter}
+                  optionFilterProp="label"
+                  options={employeeOptions}
+                />
+              </div>
+            }
+          >
+            <Badge count={empFilter.length} size="small" offset={[-2, 2]}>
+              <Button size="small" icon={<FilterOutlined />}>
+                More
+              </Button>
+            </Badge>
+          </Popover>
+
+          {activeFilterCount > 0 ? (
+            <Tooltip title="Clear all filters">
+              <Button size="small" type="text" icon={<CloseCircleOutlined />} onClick={clearFilters} />
+            </Tooltip>
+          ) : null}
         </div>
       </Card>
 
+      {/* ── Alerts ── */}
       {error && (
-        <Alert type="error" showIcon closable message={error} style={{ marginBottom: 12 }} onClose={() => setError(null)} />
+        <Alert
+          type="error"
+          showIcon
+          closable
+          message={error}
+          style={{ marginTop: 12 }}
+          onClose={() => setError(null)}
+        />
       )}
-      {disabledCount > 0 && (
+      {computed && totals.disabled > 0 && (
         <Alert
           type="warning"
           showIcon
-          style={{ marginBottom: 12 }}
-          message={`${disabledCount} employee(s) have no encoded monthly rate — payroll computation is disabled for them.`}
+          style={{ marginTop: 12 }}
+          message={`${totals.disabled} employee(s) have no encoded monthly rate — payroll computation is disabled for them.`}
+          description="Encode the monthly rate in Employees › Salary Information to include them."
         />
       )}
       {computed && meta?.biometric && !meta.biometric.hasData && (
         <Alert
           type="warning"
           showIcon
-          style={{ marginBottom: 12 }}
-          message="No biometric records found within the selected cut-off period."
-          description="Employees will appear as absent. Verify that the selected cut-off matches an uploaded biometric data range."
+          style={{ marginTop: 12 }}
+          message="No biometric records found within the selected payroll period."
+          description="Employees will appear as absent. Verify that the selected period matches an uploaded biometric data range."
         />
       )}
+      {computed && meta?.exceptions?.length ? (
+        <Collapse
+          size="small"
+          style={{ marginTop: 12 }}
+          items={[
+            {
+              key: "x",
+              label: (
+                <Space size={6}>
+                  <ExclamationCircleOutlined style={{ color: "#d4380d" }} />
+                  <Text strong style={{ fontSize: 12 }}>
+                    {meta.exceptions.length} computation exception(s)
+                  </Text>
+                  <Text type="secondary" style={{ fontSize: 11 }}>
+                    payroll never silently returns zero
+                  </Text>
+                </Space>
+              ),
+              children: (
+                <Table
+                  size="small"
+                  className="payroll-detail-table"
+                  rowKey={(_, i) => i}
+                  pagination={{ pageSize: 8, size: "small", hideOnSinglePage: true }}
+                  dataSource={meta.exceptions}
+                  scroll={{ x: "max-content" }}
+                  columns={[
+                    {
+                      title: "Severity",
+                      dataIndex: "severity",
+                      width: 90,
+                      render: (v) => (
+                        <Tag color={v === "error" ? "red" : "gold"} style={{ fontSize: 10 }}>
+                          {v || "warning"}
+                        </Tag>
+                      ),
+                    },
+                    { title: "Employee", dataIndex: "name", width: 170 },
+                    { title: "Detail", dataIndex: "message" },
+                  ]}
+                />
+              ),
+            },
+          ]}
+        />
+      ) : null}
 
+      {/* ── Holidays & suspensions applied to this period ── */}
+      {computed && specialDays.length ? (
+        <Collapse
+          size="small"
+          style={{ marginTop: 12 }}
+          defaultActiveKey={isCompact ? [] : ["sd"]}
+          items={[
+            {
+              key: "sd",
+              label: (
+                <Space size={6} wrap>
+                  <CalendarOutlined style={{ color: "#d4a017" }} />
+                  <Text strong style={{ fontSize: 12 }}>
+                    Holidays &amp; Suspensions
+                  </Text>
+                  <Tag color="gold" style={{ fontSize: 10 }}>
+                    {appliedSpecialDays.length} paid non-working day
+                    {appliedSpecialDays.length === 1 ? "" : "s"}
+                  </Tag>
+                  {specialDays.length > appliedSpecialDays.length ? (
+                    <Tag style={{ fontSize: 10 }}>
+                      {specialDays.length - appliedSpecialDays.length} on rest days
+                    </Tag>
+                  ) : null}
+                </Space>
+              ),
+              children: (
+                <>
+                  <Text type="secondary" style={{ fontSize: 11 }}>
+                    Declared holidays and suspensions of work are paid in full and require no
+                    attendance, so they never reduce the cut-off salary. A day that falls on a rest
+                    day displaces no work and changes nothing.
+                  </Text>
+                  <Table
+                    size="small"
+                    className="payroll-detail-table"
+                    style={{ marginTop: 8 }}
+                    rowKey={(r) => `${r.date}-${r.type}`}
+                    dataSource={specialDays}
+                    pagination={false}
+                    scroll={{ x: "max-content" }}
+                    columns={[
+                      {
+                        title: "Date",
+                        dataIndex: "date",
+                        width: 150,
+                        render: (v, r) => (
+                          <div style={{ fontSize: 12 }}>
+                            <div>{dayjs(v).format("MMM D, YYYY")}</div>
+                            <Text type="secondary" style={{ fontSize: 11 }}>
+                              {r.weekday}
+                            </Text>
+                          </div>
+                        ),
+                      },
+                      {
+                        title: "Type",
+                        dataIndex: "type",
+                        width: 170,
+                        render: (v) => {
+                          const m = SPECIAL_DAY_META[v] || { label: v, color: "default" };
+                          return (
+                            <Tag color={m.color} icon={m.icon} style={{ fontSize: 10 }}>
+                              {m.label}
+                            </Tag>
+                          );
+                        },
+                      },
+                      {
+                        title: "Reference / Name",
+                        key: "ref",
+                        render: (_, r) => (
+                          <span style={{ fontSize: 12, whiteSpace: "normal" }}>
+                            {r.detail || r.label || "—"}
+                          </span>
+                        ),
+                      },
+                      {
+                        title: "Payroll Effect",
+                        dataIndex: "effect",
+                        width: 230,
+                        render: (v) =>
+                          v === "paid" ? (
+                            <Tag color="green" style={{ fontSize: 10 }}>
+                              Paid — no attendance required
+                            </Tag>
+                          ) : v === "deducted" ? (
+                            <Tooltip title="Change this in Settings › Payroll › Attendance.">
+                              <Tag color="red" style={{ fontSize: 10 }}>
+                                Attendance required — deducted if absent
+                              </Tag>
+                            </Tooltip>
+                          ) : (
+                            <Tag style={{ fontSize: 10 }}>Rest day — no effect</Tag>
+                          ),
+                      },
+                    ]}
+                  />
+                  {specialDays.some((d) => d.effect === "deducted") ? (
+                    <Alert
+                      type="warning"
+                      showIcon
+                      style={{ marginTop: 8 }}
+                      message="Some holidays or suspensions are set to require attendance"
+                      description="Employees with no DTR record on those days are deducted a full day. The payroll rules taken from the reference workbook treat holidays and suspensions as with pay — review Settings › Payroll › Attendance if that is not intended."
+                    />
+                  ) : null}
+                </>
+              ),
+            },
+          ]}
+        />
+      ) : null}
+
+      {/* The summary tiles that used to sit here were removed at the office's
+          request. Every figure they carried is still available and is now in one
+          place rather than two: the table's own summary row totals the visible
+          rows (and follows the filters, which the tiles did not), and the
+          per-employee breakdown lives in the detail modal. */}
+
+      {/* ── Payroll table ── */}
       {!computed ? (
-        <Card>
+        <Card style={{ marginTop: 12 }}>
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="Select a cut-off and press Compute Payroll to begin."
+            description="Select a payroll period and press Generate Payroll to begin."
           />
         </Card>
       ) : (
-        <Card size="small">
+        <Card size="small" style={{ marginTop: 12 }}>
           <Table
             rowKey={(r) => r.employeeId}
             columns={columns}
-            dataSource={rows}
-            loading={loading}
+            dataSource={visibleRows}
+            loading={loading || working}
             size="small"
             bordered
             sticky
             className="payroll-summary-table payroll-page-table payroll-worksheet"
             scroll={{ x: "max-content" }}
-            pagination={{ pageSize: 20, showSizeChanger: true, size: "small" }}
-            rowClassName={(r) => (r.disabled ? "payroll-row--disabled" : "")}
+            pagination={{
+              pageSize: 25,
+              showSizeChanger: true,
+              size: "small",
+              showTotal: (t, r) => `${r[0]}–${r[1]} of ${t}`,
+            }}
+            rowClassName={(r) =>
+              [
+                r.disabled ? "payroll-row--disabled" : "",
+                r.hasOverrides ? "payroll-row--overridden" : "",
+                r.locked ? "payroll-row--locked" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")
+            }
+            rowSelection={
+              canProcess
+                ? {
+                    selectedRowKeys: selectedKeys,
+                    onChange: setSelectedKeys,
+                    getCheckboxProps: (r) => ({ disabled: !r.payrollId }),
+                  }
+                : undefined
+            }
+            // The expandable "+" row was replaced by the detail modal. It had
+            // become the worse of two overlapping surfaces: it duplicated most
+            // of the modal's Summary tab, it could not show the day-by-day
+            // breakdown or the override history, and on a narrow screen the
+            // expanded grid pushed the row it belonged to off the viewport.
+            // Clicking anywhere on a row now opens the one full breakdown.
+            onRow={(r) => ({
+              onClick: (e) => {
+                // Let the row's own controls work. The whole selection CELL is
+                // excluded, not just the checkbox: its padding is part of the
+                // click target a user aims at, and opening a modal when someone
+                // meant to tick a box is the worse failure.
+                if (
+                  e.target.closest(
+                    "button, a, input, label, .ant-checkbox, .ant-dropdown, .ant-table-selection-column"
+                  )
+                )
+                  return;
+                openDetail(r);
+              },
+              style: { cursor: "pointer" },
+            })}
             summary={summary}
-            locale={{ emptyText: <Empty description="No payroll rows." /> }}
+            locale={{ emptyText: <Empty description="No payroll rows match the filters." /> }}
           />
         </Card>
       )}
@@ -772,38 +1690,33 @@ export default function PayrollPage({ embedded = false }) {
         meta={meta}
       />
 
-      {/* Add custom payroll column (Premium / deduction / adjustment) */}
-      <Modal
-        title="Add Payroll Column"
-        open={colModalOpen}
-        onOk={addCustomColumn}
-        onCancel={() => setColModalOpen(false)}
-        okText="Add Column"
-        width={420}
-      >
-        <Form form={colForm} layout="vertical" size="small">
-          <Form.Item
-            name="title"
-            label="Column name"
-            rules={[{ required: true, message: "Enter a column name" }]}
-          >
-            <Input placeholder="e.g. Premium, Cash Advance, Adjustment" allowClear />
-          </Form.Item>
-          <Form.Item name="type" label="Column type" initialValue="deduction">
-            <Select
-              options={[
-                { label: "Premium", value: "premium" },
-                { label: "Deduction", value: "deduction" },
-                { label: "Adjustment", value: "adjustment" },
-              ]}
-            />
-          </Form.Item>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            You can enter an amount per employee. The computation for custom columns
-            will be wired into net pay later.
-          </Text>
-        </Form>
-      </Modal>
+      <PayrollOverrideModal
+        open={overrideOpen}
+        onClose={() => setOverrideOpen(false)}
+        row={overrideRow}
+        rules={rules}
+        onSaved={handleOverrideSaved}
+      />
     </div>
   );
+}
+
+/**
+ * Copy the payroll money fields off a saved PayrollComputation document onto a
+ * preview row, so an override result can be reflected without a full refetch.
+ */
+function pickPayrollFields(doc) {
+  const keys = [
+    "monthlyRate", "annualRate", "workingDaysPerMonth", "dailyRate", "hourlyRate", "minuteRate",
+    "baseSalary", "grossCutOffPay", "cutoffBaseSalary", "premium", "grossPay",
+    "lateMinutes", "absentDays", "lateDeduction", "absenceDeduction", "attendanceDeduction",
+    "netBeforeStatutory", "taxExempt", "taxExemptReason", "taxRatePercent", "taxableIncome",
+    "taxAmount", "deductions", "totalConfiguredDeductions", "otherDeductions",
+    "totalDeductions", "netPay", "netCutoffSalary", "exceptions",
+    "approvedByName", "approvedAt", "lockedByName", "lockedAt",
+  ];
+  const out = {};
+  for (const k of keys) if (doc[k] !== undefined) out[k] = doc[k];
+  out.locked = doc.status === "locked";
+  return out;
 }

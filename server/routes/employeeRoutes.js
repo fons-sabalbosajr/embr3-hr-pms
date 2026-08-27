@@ -21,6 +21,7 @@ import {
   deleteEmployeeCascade,
   purgeResignedEmployeesCascade,
   searchEmployeesByEmpId,
+  lookupEmployees,
 } from "../controllers/employeeController.js";
 
 const router = express.Router();
@@ -42,6 +43,15 @@ router.get(
   verifyToken,
   requirePermissions(["canViewEmployees"]),
   getEmployees
+);
+// Type-ahead picker. Same permission as reading the list, but bounded by a
+// `limit` and projected to four fields — see lookupEmployees for why this is not
+// served by GET "/".
+router.get(
+  "/lookup",
+  verifyToken,
+  requireAnyPermission(["canViewEmployees", "canViewDTR", "canProcessDTR", "canViewPayroll"]),
+  lookupEmployees
 );
 router.get(
   "/signatories",

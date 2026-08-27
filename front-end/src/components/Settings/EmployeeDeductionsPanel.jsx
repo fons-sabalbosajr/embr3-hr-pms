@@ -165,6 +165,25 @@ export default function EmployeeDeductionsPanel({ employeeType }) {
         ),
     },
     {
+      // Which cut-off the amount comes off. A once-a-month contribution set to
+      // "Every cut-off" would be collected twice, so this is worth seeing in the
+      // list rather than only inside the edit form.
+      title: "Deduct on",
+      dataIndex: "cutoffApplication",
+      key: "cutoffApplication",
+      render: (v) => {
+        const meta = {
+          first: { label: "1st cut-off", color: "blue" },
+          second: { label: "2nd cut-off", color: "purple" },
+        }[v];
+        return meta ? (
+          <Tag color={meta.color} style={{ fontSize: 10 }}>{meta.label}</Tag>
+        ) : (
+          <Tag style={{ fontSize: 10 }}>Every cut-off</Tag>
+        );
+      },
+    },
+    {
       title: "Effective",
       dataIndex: "effectiveDate",
       key: "effectiveDate",
@@ -312,6 +331,22 @@ export default function EmployeeDeductionsPanel({ employeeType }) {
             }
           </Form.Item>
           <Space size={16} style={{ display: "flex", flexWrap: "wrap", marginBottom: 8 }}>
+            <Form.Item
+              name="cutoffApplication"
+              label="Deduct on"
+              initialValue="every"
+              style={{ minWidth: 220 }}
+              tooltip="Contributions and loans are often collected once a month. Choosing a single cut-off takes the amount once per month instead of twice."
+            >
+              <Select
+                disabled={disabled}
+                options={[
+                  { value: "every", label: "Every cut-off" },
+                  { value: "first", label: "1st cut-off only (1–15)" },
+                  { value: "second", label: "2nd cut-off only (16–end)" },
+                ]}
+              />
+            </Form.Item>
             <Form.Item name="effectiveDate" label="Effective Date (optional)" style={{ minWidth: 180 }}>
               <DatePicker style={{ width: "100%" }} disabled={disabled} />
             </Form.Item>

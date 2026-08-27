@@ -17,6 +17,7 @@ import {
   Alert,
   Space,
   Tabs,
+  Tag,
 } from "antd";
 import {
   SaveOutlined,
@@ -26,12 +27,16 @@ import {
   ScheduleOutlined,
   ReadOutlined,
   FileProtectOutlined,
+  PercentageOutlined,
+  GiftOutlined,
+  EditOutlined,
+  PrinterOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 import axiosInstance from "../../../api/axiosInstance";
 import useNotify from "../../../hooks/useNotify";
 
-const { Title, Paragraph, Text } = Typography;
+const { Paragraph, Text } = Typography;
 
 const TIME_STORAGE = "HH:mm"; // 24h stored in DB
 const TIME_DISPLAY = "hh:mm A"; // 12h AM/PM shown to users
@@ -46,7 +51,8 @@ const WEEKDAYS = [
   { label: "Sat", value: 6 },
 ];
 
-const DEFAULTS = {
+// Work-schedule / attendance standards (Settings.timekeeping).
+const TK_DEFAULTS = {
   requiredHoursPerDay: 10,
   standardStart: "08:00",
   standardEnd: "17:00",
@@ -60,7 +66,6 @@ const DEFAULTS = {
   workingDaysPerMonth: 22,
   cutoffType: "semi-monthly",
   cutoffsPerMonth: 2,
-  taxRatePercent: 3,
   incompletePunchAsAbsent: true,
   holidayHandling: "excused",
   trainingHandling: "excused",
@@ -68,9 +73,69 @@ const DEFAULTS = {
   wfhHandling: "rendered",
 };
 
+// Payroll rules (Settings.payroll). Must mirror DEFAULT_PAYROLL on the server.
+const PR_DEFAULTS = {
+  salaryComputationMethod: "fixed-cutoff",
+  workingDaysBasis: "configured",
+  annualSalaryMultiplier: 12,
+  salaryEquivalenceRule: "higher",
+  taxEnabled: true,
+  taxRatePercent: 3,
+  taxBase: "net-after-attendance",
+  taxExemptAnnualBelow: 0,
+  premiumEnabled: false,
+  premiumRatePercent: 20,
+  premiumTaxable: true,
+  premiumCutoffAllocation: "second",
+  allowHrOverride: true,
+  requireOverrideReason: true,
+  requireOverrideApproval: false,
+};
+
+const DAY_STATUS_DEFAULTS = {
+  absent: "unpaid",
+  holiday: "paid",
+  rso: "paid",
+  cto: "paid",
+  suspension: "paid",
+  wellness: "paid",
+  leave: "paid",
+};
+
+const REPORT_DEFAULTS = {
+  organizationName: "Environmental Management Bureau",
+  officeName: "Region III",
+  headerNote: "",
+  footerNote: "",
+  preparedByLabel: "Prepared by",
+  reviewedByLabel: "Reviewed by",
+  approvedByLabel: "Approved by",
+  preparedByName: "",
+  reviewedByName: "",
+  approvedByName: "",
+  dateFormat: "MMMM D, YYYY",
+  currencySymbol: "PHP ",
+};
+
 const DTR_FORM_DEFAULTS = {
   supervisorLabel: "Section Incharge/Supervisor",
 };
+
+// Free-text DTR markers HR types in View DTR, and how payroll treats each.
+const DAY_STATUS_META = [
+  { key: "absent", label: "ABSENT", hint: "No record / unauthorized absence" },
+  { key: "holiday", label: "HOLIDAY", hint: "Legal or special holiday typed on the DTR" },
+  { key: "rso", label: "RSO", hint: "Regional Special Order / official business" },
+  { key: "cto", label: "CTO", hint: "Offset / compensatory time off" },
+  { key: "suspension", label: "SUSPENSION", hint: "Work suspension" },
+  { key: "wellness", label: "WELLNESS", hint: "Wellness program (COS)" },
+  { key: "leave", label: "LEAVE", hint: "Approved vacation / sick leave" },
+];
+
+const PAID_OPTIONS = [
+  { label: "With pay (full day credited)", value: "paid" },
+  { label: "Without pay (full-day deduction)", value: "unpaid" },
+];
 
 // Convert an "HH:mm" string to a dayjs object for TimePicker.
 const toDayjs = (hm) => (hm ? dayjs(hm, TIME_STORAGE) : null);
@@ -83,30 +148,59 @@ export default function TimekeepingSettings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const applyToForm = (tk, dtrForm) => {
-    const merged = { ...DEFAULTS, ...(tk || {}) };
+  const applyToForm = (tk, payroll, dtrForm) => {
+    const t = { ...TK_DEFAULTS, ...(tk || {}) };
+    const p = { ...PR_DEFAULTS, ...(payroll || {}) };
+    const dsh = { ...DAY_STATUS_DEFAULTS, ...(payroll?.dayStatusHandling || {}) };
+    const rep = { ...REPORT_DEFAULTS, ...(payroll?.report || {}) };
     const df = { ...DTR_FORM_DEFAULTS, ...(dtrForm || {}) };
+
     form.setFieldsValue({
-      requiredHoursPerDay: merged.requiredHoursPerDay,
-      gracePeriodMinutes: merged.gracePeriodMinutes,
-      cutoffType: merged.cutoffType,
-      cutoffsPerMonth: merged.cutoffsPerMonth,
-      workingDaysPerMonth: merged.workingDaysPerMonth,
-      taxRatePercent: merged.taxRatePercent,
-      flexiEnabled: merged.flexiEnabled,
-      incompletePunchAsAbsent: merged.incompletePunchAsAbsent,
-      holidayHandling: merged.holidayHandling,
-      trainingHandling: merged.trainingHandling,
-      suspensionHandling: merged.suspensionHandling,
-      wfhHandling: merged.wfhHandling,
-      workingDays: merged.workingDays,
-      standardStart: toDayjs(merged.standardStart),
-      standardEnd: toDayjs(merged.standardEnd),
-      flexiWindowStart: toDayjs(merged.flexiWindowStart),
-      flexiWindowEnd: toDayjs(merged.flexiWindowEnd),
-      lunchStart: toDayjs(merged.lunchStart),
-      lunchEnd: toDayjs(merged.lunchEnd),
-      // DTR form signatories (WHO signs is configured on DTR Reports > Payroll Signatories)
+      // Work schedule
+      requiredHoursPerDay: t.requiredHoursPerDay,
+      gracePeriodMinutes: t.gracePeriodMinutes,
+      workingDays: t.workingDays,
+      standardStart: toDayjs(t.standardStart),
+      standardEnd: toDayjs(t.standardEnd),
+      flexiEnabled: t.flexiEnabled,
+      flexiWindowStart: toDayjs(t.flexiWindowStart),
+      flexiWindowEnd: toDayjs(t.flexiWindowEnd),
+      lunchStart: toDayjs(t.lunchStart),
+      lunchEnd: toDayjs(t.lunchEnd),
+      // Period
+      cutoffType: t.cutoffType,
+      cutoffsPerMonth: t.cutoffsPerMonth,
+      workingDaysPerMonth: t.workingDaysPerMonth,
+      // Attendance handling
+      incompletePunchAsAbsent: t.incompletePunchAsAbsent,
+      holidayHandling: t.holidayHandling,
+      trainingHandling: t.trainingHandling,
+      suspensionHandling: t.suspensionHandling,
+      wfhHandling: t.wfhHandling,
+      // Salary
+      salaryComputationMethod: p.salaryComputationMethod,
+      workingDaysBasis: p.workingDaysBasis,
+      annualSalaryMultiplier: p.annualSalaryMultiplier,
+      salaryEquivalenceRule: p.salaryEquivalenceRule,
+      // Tax
+      taxEnabled: p.taxEnabled,
+      taxRatePercent: p.taxRatePercent,
+      taxBase: p.taxBase,
+      taxExemptAnnualBelow: p.taxExemptAnnualBelow,
+      // Premium
+      premiumEnabled: p.premiumEnabled,
+      premiumRatePercent: p.premiumRatePercent,
+      premiumTaxable: p.premiumTaxable,
+      premiumCutoffAllocation: p.premiumCutoffAllocation,
+      // Overrides
+      allowHrOverride: p.allowHrOverride,
+      requireOverrideReason: p.requireOverrideReason,
+      requireOverrideApproval: p.requireOverrideApproval,
+      // Day statuses
+      ...Object.fromEntries(DAY_STATUS_META.map((d) => [`status_${d.key}`, dsh[d.key]])),
+      // Report
+      ...Object.fromEntries(Object.keys(REPORT_DEFAULTS).map((k) => [`report_${k}`, rep[k]])),
+      // DTR form
       supervisorLabel: df.supervisorLabel,
     });
   };
@@ -115,10 +209,10 @@ export default function TimekeepingSettings() {
     setLoading(true);
     try {
       const res = await axiosInstance.get("/settings");
-      applyToForm(res.data?.timekeeping, res.data?.dtrForm);
+      applyToForm(res.data?.timekeeping, res.data?.payroll, res.data?.dtrForm);
     } catch {
-      message.error("Failed to load timekeeping settings");
-      applyToForm(DEFAULTS, DTR_FORM_DEFAULTS);
+      message.error("Failed to load payroll settings");
+      applyToForm(TK_DEFAULTS, PR_DEFAULTS, DTR_FORM_DEFAULTS);
     } finally {
       setLoading(false);
     }
@@ -134,8 +228,9 @@ export default function TimekeepingSettings() {
     try {
       values = await form.validateFields();
     } catch {
-      return; // validation errors already shown
+      return; // validation errors already shown inline
     }
+
     const payload = {
       timekeeping: {
         requiredHoursPerDay: Number(values.requiredHoursPerDay),
@@ -143,6 +238,8 @@ export default function TimekeepingSettings() {
         cutoffType: values.cutoffType,
         cutoffsPerMonth: Number(values.cutoffsPerMonth),
         workingDaysPerMonth: Number(values.workingDaysPerMonth),
+        // Kept in sync so installations still reading the legacy field agree
+        // with the payroll-level rate.
         taxRatePercent: Number(values.taxRatePercent),
         flexiEnabled: !!values.flexiEnabled,
         incompletePunchAsAbsent: !!values.incompletePunchAsAbsent,
@@ -158,45 +255,600 @@ export default function TimekeepingSettings() {
         lunchStart: toHM(values.lunchStart),
         lunchEnd: toHM(values.lunchEnd),
       },
+      payroll: {
+        salaryComputationMethod: values.salaryComputationMethod,
+        workingDaysBasis: values.workingDaysBasis,
+        annualSalaryMultiplier: Number(values.annualSalaryMultiplier),
+        salaryEquivalenceRule: values.salaryEquivalenceRule,
+        taxEnabled: !!values.taxEnabled,
+        taxRatePercent: Number(values.taxRatePercent),
+        taxBase: values.taxBase,
+        taxExemptAnnualBelow: Number(values.taxExemptAnnualBelow) || 0,
+        premiumEnabled: !!values.premiumEnabled,
+        premiumRatePercent: Number(values.premiumRatePercent),
+        premiumTaxable: !!values.premiumTaxable,
+        premiumCutoffAllocation: values.premiumCutoffAllocation,
+        allowHrOverride: !!values.allowHrOverride,
+        requireOverrideReason: !!values.requireOverrideReason,
+        requireOverrideApproval: !!values.requireOverrideApproval,
+        dayStatusHandling: Object.fromEntries(
+          DAY_STATUS_META.map((d) => [d.key, values[`status_${d.key}`]])
+        ),
+        report: Object.fromEntries(
+          Object.keys(REPORT_DEFAULTS).map((k) => [k, values[`report_${k}`] ?? ""])
+        ),
+      },
       dtrForm: {
         supervisorLabel: (values.supervisorLabel || "Section Incharge/Supervisor").trim(),
       },
     };
 
-    // Client-side consistency checks (mirrors backend)
+    // Client-side consistency checks (the backend repeats all of these).
     const toMin = (hm) => {
       if (!hm) return null;
       const [h, m] = hm.split(":").map(Number);
       return h * 60 + m;
     };
     if (toMin(payload.timekeeping.flexiWindowStart) >= toMin(payload.timekeeping.flexiWindowEnd)) {
-      message.error("Flexi window start must be earlier than the end time.");
+      message.error("Creditable window start must be earlier than the end time.");
       return;
     }
     if (toMin(payload.timekeeping.lunchStart) >= toMin(payload.timekeeping.lunchEnd)) {
-      message.error("Lunch start must be earlier than lunch end.");
+      message.error("Break start must be earlier than break end.");
+      return;
+    }
+    const lunchInsideWindow =
+      toMin(payload.timekeeping.lunchStart) >= toMin(payload.timekeeping.flexiWindowStart) &&
+      toMin(payload.timekeeping.lunchEnd) <= toMin(payload.timekeeping.flexiWindowEnd);
+    if (!lunchInsideWindow) {
+      message.error("The break period must fall inside the creditable window.");
       return;
     }
 
     setSaving(true);
     try {
       const res = await axiosInstance.put("/settings", payload);
-      applyToForm(res.data?.timekeeping, res.data?.dtrForm);
-      message.success("Timekeeping & payroll standards saved");
+      applyToForm(res.data?.timekeeping, res.data?.payroll, res.data?.dtrForm);
+      message.success("Payroll settings saved. New computations use these rules.");
     } catch (err) {
-      message.error(err?.response?.data?.message || "Failed to save timekeeping settings");
+      message.error(err?.response?.data?.message || "Failed to save payroll settings");
     } finally {
       setSaving(false);
     }
   };
+
+  // ── Tab: B. Work Schedule ──────────────────────────────────────────────────
+  const workScheduleTab = (
+    <>
+      <Divider orientation="left">Standard Day</Divider>
+      <Row gutter={16}>
+        <Col xs={24} sm={12} md={8}>
+          <Form.Item
+            name="requiredHoursPerDay"
+            label="Required rendered hours / day"
+            tooltip="Total creditable hours per working day. A 7 AM–7 PM compressed schedule is 10 hours; the flexible 8 AM–5 PM / 7 AM–4 PM / 9 AM–6 PM schedules are 8."
+            rules={[{ required: true, message: "Required" }]}
+          >
+            <InputNumber min={0} max={24} step={0.5} style={{ width: "100%" }} addonAfter="hrs" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={8}>
+          <Form.Item
+            name="gracePeriodMinutes"
+            label="Grace period"
+            tooltip="Minutes of tardiness ignored before a late arrival is reported. Does not change the rendered-hours shortfall."
+            rules={[{ required: true, message: "Required" }]}
+          >
+            <InputNumber min={0} max={240} style={{ width: "100%" }} addonAfter="min" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={8}>
+          <Form.Item
+            name="workingDays"
+            label="Working days of the week"
+            rules={[{ required: true, message: "Select at least one day" }]}
+          >
+            <Checkbox.Group options={WEEKDAYS} />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Divider orientation="left">Reference Working Hours</Divider>
+      <Text type="secondary">
+        Used only to report tardiness. Rendered hours are measured against the creditable window
+        below.
+      </Text>
+      <Row gutter={16} style={{ marginTop: 12 }}>
+        <Col xs={12} sm={8} md={6}>
+          <Form.Item name="standardStart" label="Work start" rules={[{ required: true, message: "Required" }]}>
+            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8} md={6}>
+          <Form.Item name="standardEnd" label="Work end" rules={[{ required: true, message: "Required" }]}>
+            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Divider orientation="left">
+        Creditable Window &amp; Break
+        <Form.Item name="flexiEnabled" valuePropName="checked" noStyle>
+          <Switch style={{ marginLeft: 12 }} checkedChildren="Flexi on" unCheckedChildren="Flexi off" />
+        </Form.Item>
+      </Divider>
+      <Text type="secondary">
+        Rendered hours = (break-out or window end, whichever is earlier − time-in or window start,
+        whichever is later) + (time-out or window end − break-in or break end). Nothing outside the
+        window is credited.
+      </Text>
+      <Row gutter={16} style={{ marginTop: 12 }}>
+        <Col xs={12} sm={8} md={6}>
+          <Form.Item name="flexiWindowStart" label="Window start" rules={[{ required: true, message: "Required" }]}>
+            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8} md={6}>
+          <Form.Item name="flexiWindowEnd" label="Window end" rules={[{ required: true, message: "Required" }]}>
+            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8} md={6}>
+          <Form.Item name="lunchStart" label="Break start" rules={[{ required: true, message: "Required" }]}>
+            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8} md={6}>
+          <Form.Item name="lunchEnd" label="Break end" rules={[{ required: true, message: "Required" }]}>
+            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
+          </Form.Item>
+        </Col>
+      </Row>
+    </>
+  );
+
+  // ── Tab: A. Payroll Period ─────────────────────────────────────────────────
+  const periodTab = (
+    <>
+      <Divider orientation="left">Cut-off Scheme</Divider>
+      <Row gutter={16}>
+        <Col xs={24} sm={12} md={8}>
+          <Form.Item
+            name="cutoffType"
+            label="Cut-off scheme"
+            tooltip="How the monthly rate is split. Semi-monthly pays half the monthly rate per cut-off."
+            rules={[{ required: true, message: "Required" }]}
+          >
+            <Select
+              options={[
+                { label: "Semi-monthly (÷ 2)", value: "semi-monthly" },
+                { label: "Monthly (÷ 1)", value: "monthly" },
+                { label: "Weekly (÷ 4)", value: "weekly" },
+              ]}
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={8}>
+          <Form.Item
+            name="cutoffsPerMonth"
+            label="Cut-offs / month (manual override)"
+            tooltip="Only used for a custom scheme. Normally derived from the cut-off scheme above."
+          >
+            <InputNumber min={1} max={31} style={{ width: "100%" }} />
+          </Form.Item>
+        </Col>
+      </Row>
+      <Alert
+        type="info"
+        showIcon
+        message="Where the payroll period comes from"
+        description="The payroll year, month and cut-off dates are selected per run on Payroll Management — either from an uploaded DTR cut-off record or as a manual date range. This scheme only decides how a monthly rate is divided across cut-offs."
+      />
+    </>
+  );
+
+  // ── Tab: C. Salary ─────────────────────────────────────────────────────────
+  const salaryTab = (
+    <>
+      <Divider orientation="left">Cut-off Salary</Divider>
+      <Row gutter={16}>
+        <Col xs={24} md={12}>
+          <Form.Item
+            name="salaryComputationMethod"
+            label="Salary computation method"
+            rules={[{ required: true, message: "Required" }]}
+            tooltip="Fixed cut-off pays the same amount every cut-off regardless of how many working days it contains — absence and late are then deducted from it. Proportional pays only for the working days inside the selected range."
+          >
+            <Select
+              options={[
+                { label: "Fixed cut-off — monthly ÷ cut-offs per month", value: "fixed-cutoff" },
+                { label: "Proportional — daily rate × working days in range", value: "proportional-days" },
+              ]}
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24} md={12}>
+          <Form.Item
+            name="workingDaysBasis"
+            label="Working-day divisor"
+            tooltip="Drives the daily rate (monthly ÷ working days) and the per-minute rate used for late deductions."
+          >
+            <Select
+              options={[
+                { label: "Use the configured number below", value: "configured" },
+                { label: "Count actual working days in the calendar month", value: "calendar-month" },
+              ]}
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={8}>
+          <Form.Item
+            name="workingDaysPerMonth"
+            label="Working days / month"
+            tooltip="Absence deduction = monthly ÷ this number. Late deduction = monthly ÷ required hours ÷ 60 ÷ this number × late minutes."
+            rules={[{ required: true, message: "Required" }]}
+          >
+            <InputNumber min={1} max={31} style={{ width: "100%" }} addonAfter="days" />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Divider orientation="left">Annual &amp; Salary-Table Rules</Divider>
+      <Row gutter={16}>
+        <Col xs={24} sm={12} md={8}>
+          <Form.Item
+            name="annualSalaryMultiplier"
+            label="Annual salary multiplier"
+            tooltip="Annual salary = monthly rate × this multiplier."
+            rules={[{ required: true, message: "Required" }]}
+          >
+            <InputNumber min={1} max={24} style={{ width: "100%" }} addonAfter="months" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={10}>
+          <Form.Item
+            name="salaryEquivalenceRule"
+            label="Salary equivalence"
+            tooltip="Which rate wins when an employee has both a current salary and a proposed salary-table rate. Used by the Salary Equivalence report."
+          >
+            <Select
+              options={[
+                { label: "Whichever is higher", value: "higher" },
+                { label: "Always the current salary", value: "current" },
+                { label: "Always the proposed salary", value: "proposed" },
+              ]}
+            />
+          </Form.Item>
+        </Col>
+      </Row>
+      <Alert
+        type="info"
+        showIcon
+        message="Deduction formulas"
+        description="Absence deduction = monthly salary ÷ working days per month × absent days. Late / undertime deduction = monthly salary ÷ required hours ÷ 60 ÷ working days per month × shortfall minutes. Both are computed once, on the server."
+      />
+    </>
+  );
+
+  // ── Tab: D. Attendance ─────────────────────────────────────────────────────
+  const attendanceTab = (
+    <>
+      <Divider orientation="left">Missing &amp; Incomplete Records</Divider>
+      <Row gutter={16}>
+        <Col xs={24} md={10}>
+          <Form.Item
+            name="incompletePunchAsAbsent"
+            label="Incomplete punches = full-day deduction"
+            valuePropName="checked"
+            tooltip="When on, a day missing any of the four punches is deducted as a whole absent day."
+          >
+            <Switch checkedChildren="Yes" unCheckedChildren="No" />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Divider orientation="left">Office-Wide Day Types</Divider>
+      <Row gutter={16}>
+        <Col xs={24} sm={12} md={6}>
+          <Form.Item name="holidayHandling" label="Holidays (national + local)">
+            <Select
+              options={[
+                { label: "Count as paid day (no deduction)", value: "excused" },
+                { label: "Non-paid / deduct if absent", value: "deducted" },
+              ]}
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={6}>
+          <Form.Item name="suspensionHandling" label="Suspension days">
+            <Select
+              options={[
+                { label: "Count as paid day (no deduction)", value: "excused" },
+                { label: "Non-paid / deduct if absent", value: "deducted" },
+              ]}
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={6}>
+          <Form.Item name="trainingHandling" label="Training days">
+            <Select
+              options={[
+                { label: "Count as paid day (no deduction)", value: "excused" },
+                { label: "Non-paid / deduct if absent", value: "deducted" },
+              ]}
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={6}>
+          <Form.Item name="wfhHandling" label="Work-from-home days">
+            <Select
+              options={[
+                { label: "Rendered (counted as paid day)", value: "rendered" },
+                { label: "Non-paid / deduct if absent", value: "deducted" },
+              ]}
+            />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Divider orientation="left">DTR Day Markers</Divider>
+      <Text type="secondary">
+        How payroll treats a day HR marked by name on the DTR (View DTR → status). A “with pay” day
+        credits the full required hours and is never deducted.
+      </Text>
+      <Row gutter={16} style={{ marginTop: 12 }}>
+        {DAY_STATUS_META.map((d) => (
+          <Col xs={24} sm={12} md={8} key={d.key}>
+            <Form.Item
+              name={`status_${d.key}`}
+              label={<Space size={4}><Tag style={{ marginInlineEnd: 0 }}>{d.label}</Tag></Space>}
+              tooltip={d.hint}
+            >
+              <Select options={PAID_OPTIONS} />
+            </Form.Item>
+          </Col>
+        ))}
+      </Row>
+    </>
+  );
+
+  // ── Tab: E. Tax ────────────────────────────────────────────────────────────
+  const taxTab = (
+    <>
+      <Divider orientation="left">Withholding Tax</Divider>
+      <Row gutter={16}>
+        <Col xs={24} sm={12} md={6}>
+          <Form.Item name="taxEnabled" label="Tax enabled" valuePropName="checked">
+            <Switch checkedChildren="On" unCheckedChildren="Off" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={6}>
+          <Form.Item
+            name="taxRatePercent"
+            label="Default tax rate"
+            rules={[{ required: true, message: "Required" }]}
+          >
+            <InputNumber min={0} max={100} step={0.5} style={{ width: "100%" }} addonAfter="%" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} md={12}>
+          <Form.Item
+            name="taxBase"
+            label="Tax computation method"
+            tooltip="Net after attendance applies the rate to the cut-off salary less late and absence deductions."
+          >
+            <Select
+              options={[
+                { label: "Net after attendance deductions", value: "net-after-attendance" },
+                { label: "Full period gross", value: "gross" },
+              ]}
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24} md={12}>
+          <Form.Item
+            name="taxExemptAnnualBelow"
+            label="Auto-exempt below annual salary"
+            tooltip="Leave at 0 to disable. Exemption normally requires a certificate on file, which is flagged per employee on the salary record instead."
+          >
+            <InputNumber
+              min={0}
+              step={1000}
+              style={{ width: "100%" }}
+              addonBefore="₱"
+              formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}
+              parser={(v) => (v || "").replace(/,/g, "")}
+            />
+          </Form.Item>
+        </Col>
+      </Row>
+      <Alert
+        type="warning"
+        showIcon
+        message="Tax exemption is a per-employee fact"
+        description="A salary below the annual threshold only exempts an employee when a tax-exemption certificate is on file. Set “Tax exempt” on the employee's salary record for that; the automatic threshold above is off by default so no one is silently un-taxed."
+      />
+    </>
+  );
+
+  // ── Tab: F. Premium ────────────────────────────────────────────────────────
+  const premiumTab = (
+    <>
+      <Divider orientation="left">Premium</Divider>
+      <Row gutter={16}>
+        <Col xs={24} sm={12} md={6}>
+          <Form.Item name="premiumEnabled" label="Premium enabled" valuePropName="checked">
+            <Switch checkedChildren="On" unCheckedChildren="Off" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={6}>
+          <Form.Item
+            name="premiumRatePercent"
+            label="Premium rate"
+            tooltip="Premium = this rate × the total pay already released inside the premium period."
+          >
+            <InputNumber min={0} max={100} step={1} style={{ width: "100%" }} addonAfter="%" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={6}>
+          <Form.Item name="premiumTaxable" label="Premium is taxable" valuePropName="checked">
+            <Switch checkedChildren="Yes" unCheckedChildren="No" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={6}>
+          <Form.Item name="premiumCutoffAllocation" label="Released on">
+            <Select
+              options={[
+                { label: "First cut-off of the month", value: "first" },
+                { label: "Second cut-off of the month", value: "second" },
+                { label: "Any cut-off", value: "any" },
+              ]}
+            />
+          </Form.Item>
+        </Col>
+      </Row>
+      <Alert
+        type="info"
+        showIcon
+        message="How the premium is accrued"
+        description="The system totals the net pay of every saved cut-off in the payroll year before the current one, applies the premium rate, and offers the result as the employee's premium earning. HR can override the amount per employee on Payroll Management."
+      />
+    </>
+  );
+
+  // ── Tab: G. Overrides ──────────────────────────────────────────────────────
+  const overrideTab = (
+    <>
+      <Divider orientation="left">HR Overrides</Divider>
+      <Row gutter={16}>
+        <Col xs={24} sm={12} md={8}>
+          <Form.Item name="allowHrOverride" label="Allow HR override" valuePropName="checked">
+            <Switch checkedChildren="Allowed" unCheckedChildren="Blocked" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={8}>
+          <Form.Item name="requireOverrideReason" label="Require a reason" valuePropName="checked">
+            <Switch checkedChildren="Required" unCheckedChildren="Optional" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={8}>
+          <Form.Item
+            name="requireOverrideApproval"
+            label="Require approval before release"
+            valuePropName="checked"
+            tooltip="When on, an adjusted payroll must be approved before it can be locked."
+          >
+            <Switch checkedChildren="Yes" unCheckedChildren="No" />
+          </Form.Item>
+        </Col>
+      </Row>
+      <Alert
+        type="info"
+        showIcon
+        message="What an override records"
+        description="An override never replaces the system figure. Both are kept — system value, override value, final value, difference, reason, who changed it and when — and every dependent amount (tax, total deductions, net pay) is recomputed by the payroll engine from the overridden input."
+      />
+    </>
+  );
+
+  // ── Tab: H. Report ─────────────────────────────────────────────────────────
+  const reportTab = (
+    <>
+      <Divider orientation="left">Report Header</Divider>
+      <Row gutter={16}>
+        <Col xs={24} md={12}>
+          <Form.Item name="report_organizationName" label="Organization name">
+            <Input allowClear placeholder="Environmental Management Bureau" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} md={12}>
+          <Form.Item name="report_officeName" label="Office / region">
+            <Input allowClear placeholder="Region III" />
+          </Form.Item>
+        </Col>
+        <Col xs={24}>
+          <Form.Item name="report_headerNote" label="Header note">
+            <Input allowClear placeholder="Optional line printed under the office name" />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Divider orientation="left">Signatories</Divider>
+      <Row gutter={16}>
+        {[
+          ["prepared", "preparedByLabel", "preparedByName"],
+          ["reviewed", "reviewedByLabel", "reviewedByName"],
+          ["approved", "approvedByLabel", "approvedByName"],
+        ].map(([key, labelField, nameField]) => (
+          <Col xs={24} md={8} key={key}>
+            <Form.Item name={`report_${labelField}`} label="Label">
+              <Input allowClear />
+            </Form.Item>
+            <Form.Item name={`report_${nameField}`} label="Name printed">
+              <Input allowClear placeholder="Leave blank for a signature line only" />
+            </Form.Item>
+          </Col>
+        ))}
+      </Row>
+
+      <Divider orientation="left">Formatting &amp; Footer</Divider>
+      <Row gutter={16}>
+        <Col xs={24} sm={12} md={8}>
+          <Form.Item name="report_dateFormat" label="Date format">
+            <Select
+              options={[
+                { label: "January 5, 2026", value: "MMMM D, YYYY" },
+                { label: "Jan 5, 2026", value: "MMM D, YYYY" },
+                { label: "05/01/2026", value: "DD/MM/YYYY" },
+                { label: "2026-01-05", value: "YYYY-MM-DD" },
+              ]}
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12} md={8}>
+          <Form.Item name="report_currencySymbol" label="Currency prefix">
+            <Input allowClear placeholder="PHP " />
+          </Form.Item>
+        </Col>
+        <Col xs={24}>
+          <Form.Item name="report_footerNote" label="Footer note">
+            <Input allowClear placeholder="Optional line printed at the bottom of every report" />
+          </Form.Item>
+        </Col>
+      </Row>
+    </>
+  );
+
+  // ── Tab: DTR generation ────────────────────────────────────────────────────
+  const dtrFormTab = (
+    <>
+      <Divider orientation="left">DTR Form Signatories</Divider>
+      <Text type="secondary">
+        Configure the signature block printed on generated DTR forms. The immediate section
+        supervisor is resolved automatically. To designate WHO signs for a specific employee, use
+        DTR Reports &gt; Payroll Signatories.
+      </Text>
+      <Row gutter={16} style={{ marginTop: 12 }}>
+        <Col xs={24} md={12}>
+          <Form.Item
+            name="supervisorLabel"
+            label="Immediate supervisor label"
+            tooltip="Text printed under the supervisor signature line."
+          >
+            <Input placeholder="Section Incharge/Supervisor" allowClear />
+          </Form.Item>
+        </Col>
+      </Row>
+    </>
+  );
 
   return (
     <Spin spinning={loading}>
       <Card
         title={
           <Space>
-            <ClockCircleOutlined />
-            <span>Timekeeping &amp; Payroll Standards</span>
+            <DollarOutlined />
+            <span>Payroll &amp; Timekeeping Settings</span>
           </Space>
         }
         extra={
@@ -206,284 +858,32 @@ export default function TimekeepingSettings() {
         }
       >
         <Paragraph type="secondary">
-          These standards drive rendered-hours, undertime, overtime, absence and payroll deduction
-          computations. Changes apply to all future payroll computations.
+          These rules drive the central payroll computation engine — rendered hours, late and
+          absence deductions, tax, premium and net pay. Payroll is never computed in the browser, so
+          a change here applies to every future computation, export and report.
         </Paragraph>
 
-        <Form form={form} layout="vertical" requiredMark disabled={saving}>
+        <Form form={form} layout="vertical" requiredMark disabled={saving} scrollToFirstError>
           <Tabs
-            defaultActiveKey="timekeeping"
+            defaultActiveKey="schedule"
+            tabPosition="top"
             items={[
-              {
-                key: "timekeeping",
-                forceRender: true,
-                label: (<span><ClockCircleOutlined /> Timekeeping Rules</span>),
-                children: (
-                  <>
-                    <Divider orientation="left">Daily Hours</Divider>
-                    <Row gutter={16}>
-                      <Col xs={24} sm={12} md={8}>
-                        <Form.Item
-                          name="requiredHoursPerDay"
-                          label="Required rendered hours / day"
-                          tooltip="Total hours an employee must render each working day (Excel default: 10)."
-                          rules={[{ required: true, message: "Required" }]}
-                        >
-                          <InputNumber min={0} max={24} step={0.5} style={{ width: "100%" }} addonAfter="hrs" />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={24} sm={12} md={8}>
-                        <Form.Item
-                          name="gracePeriodMinutes"
-                          label="Grace period"
-                          tooltip="Minutes of lateness ignored before a 'late' is counted."
-                          rules={[{ required: true, message: "Required" }]}
-                        >
-                          <InputNumber min={0} max={240} style={{ width: "100%" }} addonAfter="min" />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={24} sm={12} md={8}>
-                        <Form.Item name="workingDays" label="Working days" rules={[{ required: true, message: "Select at least one day" }]}>
-                          <Checkbox.Group options={WEEKDAYS} />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-
-                    <Divider orientation="left">Standard Working Hours</Divider>
-                    <Row gutter={16}>
-                      <Col xs={12} sm={8} md={6}>
-                        <Form.Item name="standardStart" label="Standard start" rules={[{ required: true, message: "Required" }]}>
-                          <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={12} sm={8} md={6}>
-                        <Form.Item name="standardEnd" label="Standard end" rules={[{ required: true, message: "Required" }]}>
-                          <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-
-                    <Divider orientation="left">
-                      Flexi-Time
-                      <Form.Item name="flexiEnabled" valuePropName="checked" noStyle>
-                        <Switch style={{ marginLeft: 12 }} checkedChildren="On" unCheckedChildren="Off" />
-                      </Form.Item>
-                    </Divider>
-                    <Text type="secondary">
-                      The flexi window is the earliest and latest time of day that can be credited toward
-                      rendered hours.
-                    </Text>
-                    <Row gutter={16} style={{ marginTop: 12 }}>
-                      <Col xs={12} sm={8} md={6}>
-                        <Form.Item name="flexiWindowStart" label="Window start" rules={[{ required: true, message: "Required" }]}>
-                          <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={12} sm={8} md={6}>
-                        <Form.Item name="flexiWindowEnd" label="Window end" rules={[{ required: true, message: "Required" }]}>
-                          <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={12} sm={8} md={6}>
-                        <Form.Item name="lunchStart" label="Lunch start" rules={[{ required: true, message: "Required" }]}>
-                          <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={12} sm={8} md={6}>
-                        <Form.Item name="lunchEnd" label="Lunch end" rules={[{ required: true, message: "Required" }]}>
-                          <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-                  </>
-                ),
-              },
-              {
-                key: "payroll",
-                forceRender: true,
-                label: (<span><DollarOutlined /> Payroll Rules</span>),
-                children: (
-                  <>
-                    <Divider orientation="left">Payroll Basis</Divider>
-                    <Row gutter={16}>
-                      <Col xs={24} sm={12} md={8}>
-                        <Form.Item
-                          name="workingDaysPerMonth"
-                          label="Working days / month"
-                          tooltip="Used to derive the daily rate (monthly ÷ working days). Payroll gross is proportional to the working days in the selected range."
-                          rules={[{ required: true, message: "Required" }]}
-                        >
-                          <InputNumber min={1} max={31} style={{ width: "100%" }} addonAfter="days" />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={24} sm={12} md={8}>
-                        <Form.Item
-                          name="taxRatePercent"
-                          label="Withholding tax rate"
-                          tooltip="Applied to the period gross pay (e.g. 3% of ₱20,000 = ₱600)."
-                          rules={[{ required: true, message: "Required" }]}
-                        >
-                          <InputNumber min={0} max={100} step={0.5} style={{ width: "100%" }} addonAfter="%" />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={24} sm={12} md={8}>
-                        <Form.Item
-                          name="incompletePunchAsAbsent"
-                          label="Incomplete punches = full-day deduction"
-                          valuePropName="checked"
-                          tooltip="When on, a day with fewer than 4 punches is deducted as a full absent day."
-                        >
-                          <Switch checkedChildren="Yes" unCheckedChildren="No" />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-                    <Alert
-                      type="info"
-                      showIcon
-                      style={{ marginTop: 8 }}
-                      message="How payroll is computed"
-                      description="Gross pay is proportional to the working days in the selected range (one cut-off ≈ monthly ÷ cut-offs, a full month = full monthly). Attendance deduction = peso lost to absence/late/undertime. Tax = gross × tax rate. Total deductions = attendance + tax + configured deductions. Net pay = gross − total deductions (tax is never subtracted twice)."
-                    />
-                  </>
-                ),
-              },
-              {
-                key: "cutoff",
-                forceRender: true,
-                label: (<span><ScheduleOutlined /> Cut-off Settings</span>),
-                children: (
-                  <>
-                    <Divider orientation="left">Cut-off Scheme</Divider>
-                    <Row gutter={16}>
-                      <Col xs={24} sm={12} md={8}>
-                        <Form.Item
-                          name="cutoffType"
-                          label="Cut-off scheme"
-                          tooltip="Determines how the monthly rate is split per cut-off."
-                          rules={[{ required: true, message: "Required" }]}
-                        >
-                          <Select
-                            options={[
-                              { label: "Semi-monthly (÷ 2)", value: "semi-monthly" },
-                              { label: "Monthly (÷ 1)", value: "monthly" },
-                              { label: "Weekly (÷ 4)", value: "weekly" },
-                            ]}
-                          />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={24} sm={12} md={8}>
-                        <Form.Item
-                          name="cutoffsPerMonth"
-                          label="Cut-offs / month (manual override)"
-                          tooltip="Used only when a custom scheme is required. Normally derived from the cut-off scheme."
-                        >
-                          <InputNumber min={1} max={31} style={{ width: "100%" }} />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-                  </>
-                ),
-              },
-              {
-                key: "training",
-                forceRender: true,
-                label: (<span><ReadOutlined /> Training / Attendance</span>),
-                children: (
-                  <>
-                    <Divider orientation="left">Working-Day Rules (Holidays &amp; Suspensions)</Divider>
-                    <Row gutter={16}>
-                      <Col xs={24} sm={12} md={6}>
-                        <Form.Item
-                          name="holidayHandling"
-                          label="Holidays (national + local)"
-                          tooltip="Paid day = counted as a paid rendered working day (no salary reduction). Deduct = treat as an ordinary working day requiring attendance."
-                        >
-                          <Select
-                            options={[
-                              { label: "Count as paid day (no deduction)", value: "excused" },
-                              { label: "Non-paid / deduct if absent", value: "deducted" },
-                            ]}
-                          />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={24} sm={12} md={6}>
-                        <Form.Item
-                          name="suspensionHandling"
-                          label="Suspension days"
-                          tooltip="Work-suspension days (RSO/MC). Paid day = counted as a paid rendered day with no salary reduction."
-                        >
-                          <Select
-                            options={[
-                              { label: "Count as paid day (no deduction)", value: "excused" },
-                              { label: "Non-paid / deduct if absent", value: "deducted" },
-                            ]}
-                          />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={24} sm={12} md={6}>
-                        <Form.Item name="trainingHandling" label="Training days">
-                          <Select
-                            options={[
-                              { label: "Count as paid day (no deduction)", value: "excused" },
-                              { label: "Non-paid / deduct if absent", value: "deducted" },
-                            ]}
-                          />
-                        </Form.Item>
-                      </Col>
-                      <Col xs={24} sm={12} md={6}>
-                        <Form.Item name="wfhHandling" label="Work-from-home days">
-                          <Select
-                            options={[
-                              { label: "Rendered (counted as paid day)", value: "rendered" },
-                              { label: "Non-paid / deduct if absent", value: "deducted" },
-                            ]}
-                          />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-                    <Alert
-                      type="info"
-                      showIcon
-                      style={{ marginTop: 8 }}
-                      message="Working-day rule for holidays & suspensions"
-                      description="When set to “Count as paid day”, national holidays, local holidays and suspension days are treated as paid rendered working days — they never reduce salary when the employee has no late/absent record. This applies correctly whether the payroll range is one cut-off, one month, or a custom range. Official training days are likewise paid; for multi-day trainings only the exact dates each employee attended are counted."
-                    />
-                  </>
-                ),
-              },
-              {
-                key: "dtrform",
-                forceRender: true,
-                label: (<span><FileProtectOutlined /> DTR Generation</span>),
-                children: (
-                  <>
-                    <Divider orientation="left">DTR Form Signatories</Divider>
-                    <Text type="secondary">
-                      Configure the signature block printed on generated DTR forms. The immediate
-                      section supervisor is resolved automatically. To designate WHO signs for a
-                      specific employee, use DTR Reports &gt; Payroll Signatories.
-                    </Text>
-                    <Row gutter={16} style={{ marginTop: 12 }}>
-                      <Col xs={24} md={12}>
-                        <Form.Item
-                          name="supervisorLabel"
-                          label="Immediate supervisor label"
-                          tooltip="Text printed under the supervisor signature line."
-                        >
-                          <Input placeholder="Section Incharge/Supervisor" allowClear />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-                  </>
-                ),
-              },
+              { key: "schedule", forceRender: true, label: (<span><ClockCircleOutlined /> Work Schedule</span>), children: workScheduleTab },
+              { key: "period", forceRender: true, label: (<span><ScheduleOutlined /> Payroll Period</span>), children: periodTab },
+              { key: "salary", forceRender: true, label: (<span><DollarOutlined /> Salary</span>), children: salaryTab },
+              { key: "attendance", forceRender: true, label: (<span><ReadOutlined /> Attendance</span>), children: attendanceTab },
+              { key: "tax", forceRender: true, label: (<span><PercentageOutlined /> Tax</span>), children: taxTab },
+              { key: "premium", forceRender: true, label: (<span><GiftOutlined /> Premium</span>), children: premiumTab },
+              { key: "overrides", forceRender: true, label: (<span><EditOutlined /> Overrides</span>), children: overrideTab },
+              { key: "reports", forceRender: true, label: (<span><PrinterOutlined /> Reports</span>), children: reportTab },
+              { key: "dtrform", forceRender: true, label: (<span><FileProtectOutlined /> DTR Generation</span>), children: dtrFormTab },
             ]}
           />
 
           <Divider style={{ margin: "12px 0" }} />
           <div>
             <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={onSave}>
-              Save Standards
+              Save Payroll Settings
             </Button>
           </div>
         </Form>

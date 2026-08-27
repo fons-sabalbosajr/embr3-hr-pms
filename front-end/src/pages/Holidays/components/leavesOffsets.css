@@ -1,0 +1,85 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   LEAVES & OFFSETS panel
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.lo-panel .lo-stat .ant-card-body {
+  padding: 8px 12px;
+}
+
+.lo-panel .lo-stat .ant-statistic-title {
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+
+.lo-panel .lo-stat .ant-statistic-content {
+  line-height: 1.2;
+}
+
+/* ── Toolbar: one fluid row ──────────────────────────────────────────────────
+   Same pattern as the payroll and VERA-log toolbars: each control claims a
+   share of the width and only wraps when the viewport genuinely cannot hold
+   it, so the filters plus the primary action stay on one line on a desktop. */
+.lo-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.lo-toolbar__f {
+  flex: 0 1 140px;
+  min-width: 112px;
+}
+
+.lo-toolbar__range {
+  flex: 1 1 220px;
+  min-width: 200px;
+}
+
+.lo-toolbar__search {
+  flex: 2 1 200px;
+  min-width: 160px;
+}
+
+/* Pushes the refresh + primary action to the right on a wide row. */
+.lo-toolbar__spacer {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* A record that does not affect payroll (pending, rejected, inactive) is muted
+   so the rows that DO carry weight stand out. */
+.lo-row--inactive > td {
+  opacity: 0.62;
+}
+
+.lo-panel .ant-table-thead > tr > th,
+.lo-panel .ant-table-tbody > tr > td {
+  padding: 6px 8px !important;
+}
+
+.lo-panel .ant-table-tbody > tr:hover > td {
+  background: #f0f6ff !important;
+}
+
+[data-theme="dark"] .lo-panel .ant-table-tbody > tr:hover > td,
+.dark .lo-panel .ant-table-tbody > tr:hover > td {
+  background: rgba(24, 144, 255, 0.12) !important;
+}
+
+@media (max-width: 767px) {
+  /* On a phone the segmented control and the action take full lines; the
+     remaining filters pair up. */
+  .lo-toolbar__spacer {
+    display: none;
+  }
+  .lo-toolbar__f,
+  .lo-toolbar__range,
+  .lo-toolbar__search {
+    flex: 1 1 100%;
+  }
+  .lo-toolbar > .ant-segmented {
+    width: 100%;
+  }
+}

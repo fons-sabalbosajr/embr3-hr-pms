@@ -37,6 +37,9 @@ import bugReportRoutes from "./routes/bugReportRoutes.js";
 import messageRoutes from "./routes/messageRoutes.js";
 import dtrResolutionRoutes from "./routes/dtrResolutionRoutes.js";
 import payrollRoutes from "./routes/payrollRoutes.js";
+import veraRoutes from "./routes/veraRoutes.js";
+import attendanceSummaryRoutes from "./routes/attendanceSummaryRoutes.js";
+import leaveOffsetRoutes from "./routes/leaveOffsetRoutes.js";
 import demoEnforcement from "./middleware/demoEnforcement.js";
 import { recordAppError, isExpectedStatus } from "./utils/bugReportTracker.js";
 
@@ -78,6 +81,22 @@ let resolvedUploads = configuredUploads
 // Normalize potential trailing slashes
 resolvedUploads = resolvedUploads.replace(/[/\\]+$/, "");
 app.use("/uploads", express.static(resolvedUploads));
+
+// Attachment fallback storage (leave / CTO and WFH forms saved on this server
+// when Google Drive is not configured for a service account — see
+// utils/attachmentStorage.js). It defaults to the same root as above; this
+// second mount exists only so that setting ATTACHMENT_UPLOAD_DIR to a different
+// directory does not silently produce URLs that 404.
+const attachmentDir = process.env.ATTACHMENT_UPLOAD_DIR;
+if (attachmentDir) {
+  const resolvedAttachments = (path.isAbsolute(attachmentDir)
+    ? attachmentDir
+    : path.resolve(process.cwd(), attachmentDir)
+  ).replace(/[/\\]+$/, "");
+  if (resolvedAttachments !== resolvedUploads) {
+    app.use("/uploads", express.static(resolvedAttachments));
+  }
+}
 
 // Server-side demo enforcement middleware (deny-list + optional global read-only).
 // Placed before route mounting so it can intercept write requests early.
@@ -122,6 +141,9 @@ app.use("/api/bug-report", bugReportRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/dtr-resolutions", dtrResolutionRoutes);
 app.use("/api/payroll", payrollRoutes);
+app.use("/api/vera", veraRoutes);
+app.use("/api/leave-offsets", leaveOffsetRoutes);
+app.use("/api/attendance", attendanceSummaryRoutes);
 
 // Basic health endpoint for platform probes
 app.get("/healthz", (req, res) => {

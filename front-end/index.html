@@ -2,12 +2,43 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-  <link rel="icon" type="image/svg+xml" href="%BASE_URL%emblogo.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>EMBR3 DTR Management System</title>
+
+    <!--
+      Browser-tab icon.
+
+      The BASE_URL token below is substituted by Vite with the configured
+      `base`, so the icon resolves whether the app is served from the domain
+      root or from a sub-path (see vite.config.js).
+
+      The logo previously did not render at all: emblogo.svg declared
+      width/height but NO viewBox, and without one an SVG cannot be scaled — the
+      browser was asked to fit a 1500x1500 canvas into a 16px box and had
+      nothing to scale by. The viewBox has been added to the asset; these tags
+      then give the icon to every surface that asks for one.
+    -->
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%emblogo.svg" />
+    <link rel="shortcut icon" type="image/svg+xml" href="%BASE_URL%emblogo.svg" />
+    <link rel="apple-touch-icon" href="%BASE_URL%emblogo.svg" />
+    <link rel="mask-icon" href="%BASE_URL%emblogo.svg" color="#2944A7" />
+
+    <!-- Browser/OS chrome colour, matching the app's navy header. -->
+    <meta name="theme-color" content="#1a3353" />
+    <meta name="color-scheme" content="light dark" />
+
+    <meta
+      name="description"
+      content="Daily Time Record and Payroll Management System — DENR Environmental Management Bureau, Region III."
+    />
+    <meta name="application-name" content="EMB R3 DTRMS" />
+    <meta name="apple-mobile-web-app-title" content="EMB R3 DTRMS" />
+    <!-- Internal HR system: keep it out of search indexes. -->
+    <meta name="robots" content="noindex, nofollow" />
+
+    <title>EMB R3 — DTR &amp; Payroll Management System</title>
   </head>
   <body>
     <div id="root"></div>
-  <script type="module" src="/src/main.jsx"></script>
+    <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -61,3 +61,73 @@ export const getCutoffs = async () => {
   const res = await axiosInstance.get("/dtrdatas");
   return res.data;
 };
+
+// ── Lifecycle ────────────────────────────────────────────────────────────────
+// Every write goes through the server so the payroll computation engine stays
+// the single authoritative source of every figure.
+
+export const reviewPayrollRecords = async (ids, reason) => {
+  const res = await axiosInstance.post("/payroll/review", { ids, reason });
+  return res.data;
+};
+
+export const approvePayrollRecords = async (ids, reason) => {
+  const res = await axiosInstance.post("/payroll/approve", { ids, reason });
+  return res.data;
+};
+
+export const lockPayrollRecords = async (ids, reason) => {
+  const res = await axiosInstance.post("/payroll/lock", { ids, reason });
+  return res.data;
+};
+
+export const reopenPayrollRecords = async (ids, reason) => {
+  const res = await axiosInstance.post("/payroll/reopen", { ids, reason });
+  return res.data;
+};
+
+export const unlockPayrollRecord = async (id, reason) => {
+  const res = await axiosInstance.post(`/payroll/computations/${id}/unlock`, { reason });
+  return res.data;
+};
+
+// ── HR overrides ─────────────────────────────────────────────────────────────
+
+/** Apply one or more overrides. Each entry: { field, value, reason }. */
+export const setPayrollOverride = async (id, overrides) => {
+  const res = await axiosInstance.post(`/payroll/computations/${id}/override`, {
+    overrides: Array.isArray(overrides) ? overrides : [overrides],
+  });
+  return res.data;
+};
+
+/** Remove one override field, or every override when `field` is omitted. */
+export const clearPayrollOverride = async (id, field) => {
+  const url = field
+    ? `/payroll/computations/${id}/override/${encodeURIComponent(field)}`
+    : `/payroll/computations/${id}/override`;
+  const res = await axiosInstance.delete(url);
+  return res.data;
+};
+
+// ── Report data (aggregates over saved computations — never recomputed here) ──
+
+export const getPayrollSummary = async (params) => {
+  const res = await axiosInstance.get("/payroll/summary", { params });
+  return res.data;
+};
+
+export const getPayrollOverrideReport = async (params) => {
+  const res = await axiosInstance.get("/payroll/overrides", { params });
+  return res.data;
+};
+
+export const getPremiumReport = async (params) => {
+  const res = await axiosInstance.get("/payroll/premium", { params });
+  return res.data;
+};
+
+export const getSalaryEquivalenceReport = async (params) => {
+  const res = await axiosInstance.get("/payroll/salary-equivalence", { params });
+  return res.data;
+};

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, lazy, Suspense, useRef } from "react";
+import React, { useEffect, useState, lazy, Suspense, useRef, useMemo } from "react";
 import dayjs from "dayjs";
 import {
   Alert,
@@ -14,7 +14,7 @@ import {
   Space,
   Divider,
   Spin,
-  DatePicker,
+  DatePicker, Tooltip
 } from "antd";
 import axiosInstance from "../../api/axiosInstance";
 import { swalConfirm, swalSuccess, swalError, swalWarning } from "../../utils/swalHelper";
@@ -24,6 +24,9 @@ import {
   EyeOutlined,
   FileTextOutlined,
   FieldTimeOutlined,
+  DashboardOutlined,
+  ReloadOutlined,
+  InfoCircleOutlined,
 } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import { getEmployees } from "../../api/employeeAPI";
@@ -38,9 +41,13 @@ const PieChartComponent = lazy(() =>
   import("../Dashboard/component/PieChart/PieChartComponent")
 );
 
-import EmployeeStatsCards from "./component/EmployeeStatsCards";
-import RecentAttendanceTable from "./component/RecentAttendanceTable";
 import EmployeesPerSectionTable from "./component/EmployeesPerSectionTable";
+import DashboardKpiStrip from "./component/DashboardKpiStrip";
+import AttendanceStatusPanel from "./component/AttendanceStatusPanel";
+import AttendanceTrendPanel from "./component/AttendanceTrendPanel";
+import AttendanceByUnitPanel from "./component/AttendanceByUnitPanel";
+import AttendanceHeatmap from "./component/AttendanceHeatmap";
+import { getAttendanceSummary } from "../../api/attendanceAPI";
 
 const Dashboard = () => {
   const [employees, setEmployees] = useState([]);
@@ -53,14 +60,13 @@ const Dashboard = () => {
 
   const [totalEmployees, setTotalEmployees] = useState(0);
   const [employeeTypeCounts, setEmployeeTypeCounts] = useState({});
-  const [presentCount, setPresentCount] = useState(0);
-  const [lastAttendanceDate, setLastAttendanceDate] = useState(null);
-  const [, setRecentAttendance] = useState([]); // raw merged logs latest day
-  const [attendanceRows, setAttendanceRows] = useState([]); // multi-day normalized rows for table
-  const [lastTwoAttendanceDates, setLastTwoAttendanceDates] = useState(null);
-  // Latest biometrics (DTR data) cut-off end date (anchor for attendance)
-  const [latestCutoffEndDate, setLatestCutoffEndDate] = useState(null);
-  const [latestCutoffRecordName, setLatestCutoffRecordName] = useState(null);
+  /**
+   * The whole displayed cut-off, aggregated server-side: per-day counts, the
+   * per-employee status grid for the heatmap, and which cut-off it describes.
+   * Replaces `attendanceRows`, which only ever held the last two days.
+   */
+  const [summary, setSummary] = useState(null);
+  const [loadingAttendance, setLoadingAttendance] = useState(true);
   const [employeesPerSection, setEmployeesPerSection] = useState([]);
   const [loadingEmployees, setLoadingEmployees] = useState(true);
   const [error, setError] = useState(null);
@@ -199,245 +205,108 @@ const Dashboard = () => {
     };
   }, []);
 
-  // Fetch all DTR data once to determine latest encoded biometrics cut-off end date
+  // The whole-DTR-record fetch that used to sit here — reading every DTRData
+  // document just to find the newest cut-off — is gone. The attendance summary
+  // endpoint resolves the displayed cut-off itself (override first, then the
+  // newest imported record) and returns it, so the header label and the panels
+  // read the same answer instead of deriving it twice and risking disagreement.
+
+  // ── Attendance for the DISPLAYED cut-off ────────────────────────────────────
+  // One request to the server, which decides which cut-off that is: the
+  // developer override in Settings › DTR wins when enabled, otherwise the most
+  // recent imported biometric record's own cut-off. Every panel below therefore
+  // describes the same period the rest of the app previews.
+  //
+  // This replaces a client-side loop that fetched ONE DAY AT A TIME through
+  // /dtrlogs/merged, paging up to 25 times per day and re-reading the whole
+  // employee collection on every page. It covered only two days, so a "trend"
+  // was two points; a full cut-off would have been hundreds of round-trips.
   useEffect(() => {
-    const fetchLatestCutoff = async () => {
+    let cancelled = false;
+    const load = async () => {
+      setLoadingAttendance(true);
       try {
-        const res = await axiosInstance.get("/dtrdatas");
-        const records = res.data?.data || [];
-        if (records.length) {
-          // Sort by cut-off end descending; pick newest
-          const latest = [...records].sort(
-            (a, b) => new Date(b?.DTR_Cut_Off?.end) - new Date(a?.DTR_Cut_Off?.end)
-          )[0];
-          if (latest?.DTR_Cut_Off?.end) {
-            setLatestCutoffEndDate(latest.DTR_Cut_Off.end);
-            setLatestCutoffRecordName(latest.DTR_Record_Name);
-          }
-        }
+        const res = await getAttendanceSummary();
+        if (cancelled) return;
+        setSummary(res?.data || null);
       } catch (e) {
-        console.error("Failed to fetch DTR records for latest cutoff", e);
+        if (cancelled) return;
+        console.error("Failed to load the attendance summary", e);
+        setSummary(null);
+      } finally {
+        if (!cancelled) setLoadingAttendance(false);
       }
     };
-    fetchLatestCutoff();
-  }, [attendanceRefresh]);
-
-  // Fetch and aggregate logs for two days (cutoff end date and previous day) building per-employee rows
-  useEffect(() => {
-    const fetchTwoDayAttendance = async () => {
-      if (!employees.length) return;
-      try {
-        const override = appSettings?.dtr?.overrideCutoff;
-        const overrideEnabled =
-          !!override?.enabled && !!override?.startDate && !!override?.endDate;
-
-        const anchorEnd = overrideEnabled ? override.endDate : latestCutoffEndDate;
-        if (!anchorEnd) return;
-
-        // When using a developer override, honour the exact selected end date;
-        // otherwise fall back to the end of the month derived from the cutoff.
-        const rangeEnd = overrideEnabled
-          ? dayjs(anchorEnd).endOf("day")
-          : dayjs(anchorEnd).endOf("month");
-        const buildParamsForDay = (d) => {
-          // NOTE: Do NOT force recordName here.
-          // Some months/days can be split across different DTRData imports; recordName filtering can cause undercounts.
-          return { startDate: d, endDate: d };
-        };
-
-        const fetchLogsForDay = async (d) => {
-          // /dtrlogs/merged is paginated (default limit=20). For counting/tiling we need ALL logs for the day.
-          const limit = 500;
-          let page = 1;
-          let total = Infinity;
-          const all = [];
-
-          while (all.length < total) {
-            const res = await axiosInstance.get('/dtrlogs/merged', {
-              params: { ...buildParamsForDay(d), page, limit, deduplicate: true },
-            });
-            const batch = res.data?.data || [];
-            total = Number(res.data?.total ?? all.length + batch.length);
-            all.push(...batch);
-
-            if (!batch.length) break;
-            page += 1;
-            // safety cap
-            if (page > 25) break;
-          }
-          return all;
-        };
-
-        const isWeekday = (d) => {
-          const dow = dayjs(d).day();
-          return dow !== 0 && dow !== 6;
-        };
-
-        const maxLookbackDays = 14;
-        const found = []; // newest-first
-        const cache = new Map(); // day -> logs
-        for (let i = 0; i <= maxLookbackDays; i++) {
-          const d = rangeEnd.subtract(i, 'day').format('YYYY-MM-DD');
-          // Prefer working days (Mon-Fri) when we need to look back
-          if (i > 0 && !isWeekday(d)) continue;
-          const logs = await fetchLogsForDay(d);
-          cache.set(d, logs);
-          if (logs.length > 0) {
-            found.push(d);
-            if (found.length === 2) break;
-          }
-        }
-
-        // Fallback: if we didn't find 2 working days with records, include weekend days too.
-        if (found.length < 2) {
-          for (let i = 0; i <= maxLookbackDays; i++) {
-            const d = rangeEnd.subtract(i, 'day').format('YYYY-MM-DD');
-            if (found.includes(d)) continue;
-            const logs = cache.has(d) ? cache.get(d) : await fetchLogsForDay(d);
-            cache.set(d, logs);
-            if (logs.length > 0) {
-              found.push(d);
-              if (found.length === 2) break;
-            }
-          }
-        }
-
-        // Last resort: keep the last 2 calendar days even if empty
-        let days;
-        if (found.length >= 2) {
-          const [newest, older] = found; // found is newest-first
-          days = [older, newest].sort();
-        } else {
-          const day2 = rangeEnd.format('YYYY-MM-DD');
-          const day1 = rangeEnd.subtract(1, 'day').format('YYYY-MM-DD');
-          days = [day1, day2];
-        }
-
-        setLastTwoAttendanceDates(days);
-
-        const allRows = [];
-        const normalizeDigits = (v) =>
-          v ? String(v).replace(/\D/g, "").replace(/^0+/, "") : "";
-
-        // Build a lookup from any known employee digits (empId/empNo/alternateEmpIds) -> primary digits.
-        // If a digit candidate is shared by multiple employees, mark it as ambiguous.
-        const digitsToPrimary = new Map();
-        const ambiguous = new Set();
-        employees.forEach((emp) => {
-          const primary = normalizeDigits(emp.empId || emp.empNo);
-          if (!primary) return;
-          const candidates = [emp.empId, emp.empNo, ...(emp.alternateEmpIds || [])]
-            .filter(Boolean)
-            .map(normalizeDigits)
-            .filter(Boolean);
-          candidates.forEach((c) => {
-            if (!c) return;
-            if (ambiguous.has(c)) return;
-            const existing = digitsToPrimary.get(c);
-            if (existing && existing !== primary) {
-              digitsToPrimary.delete(c);
-              ambiguous.add(c);
-              return;
-            }
-            digitsToPrimary.set(c, primary);
-          });
-        });
-
-        const resolvePrimaryDigitsFromLog = (log) => {
-          const logDigits = normalizeDigits(log?.empId || log?.acNo);
-          if (!logDigits) return null;
-
-          // direct match
-          const direct = digitsToPrimary.get(logDigits);
-          if (direct) return direct;
-
-          // suffix match: try longest suffix first (helps prefixed device IDs)
-          const maxSuffix = Math.min(8, logDigits.length);
-          for (let len = maxSuffix; len >= 4; len--) {
-            const suffix = logDigits.slice(-len);
-            const v = digitsToPrimary.get(suffix);
-            if (v) return v;
-          }
-          return null;
-        };
-        const latestDay = days[1];
-        for (const d of days) {
-          const logs = cache.has(d) ? cache.get(d) : await fetchLogsForDay(d);
-          if (d === latestDay) setRecentAttendance(logs); // keep latest day raw logs for any other cards
-          // Group raw logs per employee key, then resolve using chronological position
-          const rawPerEmp = {};
-          logs.forEach(log => {
-            const empKey = resolvePrimaryDigitsFromLog(log) || normalizeDigits(log.empId) || normalizeDigits(log.acNo) || null;
-            if (!empKey) return;
-            if (!rawPerEmp[empKey]) rawPerEmp[empKey] = { date: d, logs: [] };
-            rawPerEmp[empKey].logs.push(log);
-          });
-
-          // Resolve each employee's punches using chronological position
-          const perEmp = {};
-          Object.entries(rawPerEmp).forEach(([empKey, { date, logs: empLogs }]) => {
-            const resolved = resolveTimePunches(empLogs, { format: "h:mm A" });
-            perEmp[empKey] = {
-              date,
-              timeIn: resolved.timeIn || null,
-              breakOut: resolved.breakOut || null,
-              breakIn: resolved.breakIn || null,
-              timeOut: resolved.timeOut || null,
-            };
-          });
-
-          // Create a row for each employee in master list (blank if none)
-          employees.forEach(emp => {
-            const rawPrimary = emp.empId || emp.empNo || '';
-            const digitCandidates = [
-              emp.empId,
-              emp.empNo,
-              ...(emp.alternateEmpIds || []),
-              rawPrimary,
-            ]
-              .filter(Boolean)
-              .map(normalizeDigits)
-              .filter(Boolean);
-
-            const primaryDigits = normalizeDigits(emp.empId || emp.empNo) || digitCandidates[0];
-
-            const att =
-              (primaryDigits ? perEmp[primaryDigits] : null) ||
-              digitCandidates.map((c) => perEmp[c]).find(Boolean) ||
-              { date: d, timeIn: null, breakOut: null, breakIn: null, timeOut: null };
-            allRows.push({
-              _id: `${emp._id || rawPrimary}-${d}`,
-              empId: emp.empId,
-              empNo: emp.empNo,
-              name: emp.name,
-              empType: emp.empType,
-              attendance: att,
-            });
-          });
-        }
-
-        // Sort rows by date then name
-        allRows.sort((a,b) => a.attendance.date === b.attendance.date ? (a.name||'').localeCompare(b.name||'') : (a.attendance.date < b.attendance.date ? -1 : 1));
-        setAttendanceRows(allRows);
-
-        // Also update employees' single attendance to latest day for tiles that rely on it
-        const latestDayRows = allRows.filter(r => r.attendance.date === latestDay);
-        const perEmpLatest = latestDayRows.reduce((acc,r)=>{acc[r.empId||r.empNo]=r.attendance; return acc;},{});
-  setEmployees(prev => prev.map(emp => ({...emp, attendance: perEmpLatest[emp.empId] || emp.attendance})));
-      } catch (err) {
-        console.error('Failed two-day attendance aggregation', err);
-      }
+    load();
+    return () => {
+      cancelled = true;
     };
-    fetchTwoDayAttendance();
+    // The override values are dependencies so that changing the preview cut-off
+    // in Settings re-reads the dashboard against the new period.
   }, [
-    employees.length,
-    latestCutoffEndDate,
-    latestCutoffRecordName,
     appSettings?.dtr?.overrideCutoff?.enabled,
     appSettings?.dtr?.overrideCutoff?.startDate,
     appSettings?.dtr?.overrideCutoff?.endDate,
     attendanceRefresh,
   ]);
+
+  // ── Derived dashboard figures ──────────────────────────────────────────────
+  // Everything below reads the ONE summary payload, so the KPI tiles, the donut,
+  // the trend and the heatmap cannot disagree about the same day or the same
+  // period. Previously the tiles recomputed present/absent from raw punches in
+  // the browser while other panels used their own derivations.
+
+  /** The latest working day in the cut-off that actually has scans. */
+  const latestDay = summary?.latest || null;
+  const latestDateKey = summary?.latestDate || null;
+
+  const kpiData = useMemo(() => {
+    const counted =
+      (latestDay?.present || 0) + (latestDay?.absent || 0);
+    const lateRule =
+      summary?.rules?.standardStart
+        ? `${summary.rules.standardStart}${
+            summary.rules.gracePeriodMinutes
+              ? ` + ${summary.rules.gracePeriodMinutes}m grace`
+              : ""
+          }`
+        : "";
+    return {
+      totalEmployees,
+      regular: employeeTypeCounts.Regular || 0,
+      cos: employeeTypeCounts.COS || 0,
+      present: latestDay?.present || 0,
+      late: latestDay?.late || 0,
+      absent: latestDay?.absent || 0,
+      // Rated against the employees the day actually covered, not against total
+      // headcount, so a partial import cannot dilute the figure.
+      counted,
+      presentRate: counted
+        ? Number((((latestDay?.present || 0) / counted) * 100).toFixed(1))
+        : 0,
+      hasAttendance: counted > 0,
+      latestDateLabel: latestDateKey
+        ? dayjs(latestDateKey).format("MMM D, YYYY")
+        : "—",
+      lateRule,
+    };
+  }, [latestDay, latestDateKey, summary, totalEmployees, employeeTypeCounts]);
+
+  /** "Jun 1 – Jun 15, 2026", or the record name when there is one. */
+  const cutoffLabel = useMemo(() => {
+    const c = summary?.cutoff;
+    if (!c) return "";
+    const range = `${dayjs(c.start).format("MMM D")} – ${dayjs(c.end).format("MMM D, YYYY")}`;
+    return c.label ? `${c.label} · ${range}` : range;
+  }, [summary]);
+
+  // Biometric data older than a week is worth flagging: HR reads these numbers
+  // as current, and a silent stale dashboard is how a whole cut-off gets missed.
+  const attendanceIsStale = useMemo(() => {
+    if (!latestDateKey) return true;
+    const d = dayjs(latestDateKey);
+    return !d.isValid() || dayjs().diff(d, "day") > 7;
+  }, [latestDateKey]);
 
   const handleViewProfile = (emp) => {
     setEmployeeModalVisible(false);
@@ -593,15 +462,59 @@ const Dashboard = () => {
 
   return (
     <>
-      <div className="dashboard-container">
+      <div className="dashboard-container dashboard-page">
+        {/* ── Identity header ──────────────────────────────────────────────────
+            Follows the reference design: an icon tile, the title and a subtitle
+            naming the period the figures describe, then the tools on the right
+            and a freshness stamp. The period matters — every attendance figure
+            below is "as of" the latest imported biometric day, and a dashboard
+            that does not say which day invites someone to read last week's
+            numbers as today's. */}
+        <div className="dash-head">
+          <span className="dash-head__tile" aria-hidden="true">
+            <DashboardOutlined />
+          </span>
+          <div className="dash-head__titles">
+            <h2 className="dash-head__title">DTR &amp; PAYROLL DASHBOARD</h2>
+            {/* The period every figure below describes. It is the developer
+                override from Settings › DTR when that is on, so the dashboard
+                and the rest of the app are always previewing the same cut-off. */}
+            <div className="dash-head__sub">
+              DENR–EMB Region III
+              {cutoffLabel ? ` · ${cutoffLabel}` : ""}
+              {summary?.cutoff?.isOverride ? " (preview override)" : ""}
+            </div>
+          </div>
+          <div className="dash-head__tools">
+            <span className="dash-head__stamp">
+              <span
+                className={`dash-head__dot${attendanceIsStale ? " dash-head__dot--stale" : ""}`}
+              />
+              {latestDateKey
+                ? `Attendance as of ${dayjs(latestDateKey).format("MMM D, YYYY")}`
+                : "No biometric data imported"}
+            </span>
+            <Tooltip title="Re-read employees and the latest biometric records">
+              <Button
+                size="small"
+                icon={<ReloadOutlined />}
+                onClick={() => setAttendanceRefresh((n) => n + 1)}
+                loading={loadingEmployees || loadingAttendance}
+              >
+                Refresh
+              </Button>
+            </Tooltip>
+          </div>
+        </div>
+
         <div
           style={{
             display: "flex",
             alignItems: "center",
-            justifyContent: "space-between",
+            justifyContent: "flex-end",
+            marginBottom: 12,
           }}
         >
-          <h2 className="dashboard-title">Dashboard</h2>
           <div className="employee-search-bar">
             <AutoComplete
               options={searchOptions}
@@ -649,67 +562,130 @@ const Dashboard = () => {
           </div>
         </div>
 
-        <EmployeeStatsCards
-          loadingEmployees={loadingEmployees}
-          totalEmployees={totalEmployees}
-          employeeTypeCounts={employeeTypeCounts}
-          lastAttendanceDate={lastAttendanceDate}
-          presentCount={presentCount}
-          lastTwoAttendanceDates={lastTwoAttendanceDates}
-        />
+        <DashboardKpiStrip loading={loadingEmployees || loadingAttendance} data={kpiData} />
 
-        <Row gutter={[16, 16]} style={{ marginTop: 14 }}>
-          <Col xs={24} md={18}>
-            {loadingEmployees ? (
-              <Skeleton active paragraph={{ rows: 6 }} />
-            ) : (
-              <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
-                <PieChartComponent
-                  data={employeeTypeCounts}
-                  colors={COLORS}
-                  employees={employees}
+        {/* ── Analysis row ─────────────────────────────────────────────────────
+            Three panels, matching the reference: a status ring for the latest
+            day with records, a day-by-day trend across the WHOLE cut-off, and a
+            ranked comparison of units. All three read the one summary payload,
+            so they cannot disagree with each other or with the KPI strip. */}
+        <Row gutter={[12, 12]}>
+          <Col xs={24} lg={8}>
+            <Card size="small" className="dash-panel" title="Attendance Status Overview">
+              {loadingAttendance ? (
+                <Skeleton active paragraph={{ rows: 5 }} />
+              ) : (
+                <AttendanceStatusPanel
+                  day={latestDay}
+                  dateLabel={
+                    latestDateKey ? dayjs(latestDateKey).format("MMM D, YYYY") : null
+                  }
                 />
-              </Suspense>
-            )}
+              )}
+            </Card>
           </Col>
-
-          {/* 🟢 Sidebar-like Online Users */}
-          <Col
-            xs={24}
-            md={6}
-            style={{ display: "flex", flexDirection: "column" }}
-          >
-            <OnlineUsers
-              onlineUsers={onlineUsers}
-              offlineUsers={offlineUsers}
-            />
+          <Col xs={24} lg={8}>
+            <Card size="small" className="dash-panel" title="Daily Attendance Trend">
+              {loadingAttendance ? (
+                <Skeleton active paragraph={{ rows: 5 }} />
+              ) : (
+                <AttendanceTrendPanel days={summary?.days} cutoffLabel={cutoffLabel} />
+              )}
+            </Card>
           </Col>
-        </Row>
-
-        <Row gutter={[16, 16]} style={{ marginTop: 14 }}>
-          {/** Recent Attendance Table */}
-          <Col xs={24} md={24}>
-            <RecentAttendanceTable
-              employees={employees}
-              loading={loadingEmployees}
-              error={error}
-              setPresentCount={setPresentCount}
-              setLastAttendanceDate={setLastAttendanceDate}
-              attendanceRows={attendanceRows}
-            />
+          <Col xs={24} lg={8}>
+            <Card size="small" className="dash-panel" title="Attendance by Unit">
+              {loadingAttendance ? (
+                <Skeleton active paragraph={{ rows: 5 }} />
+              ) : (
+                <AttendanceByUnitPanel
+                  employees={summary?.employees}
+                  dateKey={latestDateKey}
+                />
+              )}
+            </Card>
           </Col>
         </Row>
 
-        <Row gutter={[16, 16]} style={{ marginTop: 14 }}>
-          {/** Employees per Section Card */}
-          <Col xs={24} md={24}>
+        {/* ── Heatmap ───────────────────────────────────────────────────────────
+            One row per employee across the whole cut-off, as in the reference
+            design. It replaces the Recent Employee Attendance table: that showed
+            two days of punch times, which answered "what time did this person
+            scan" but never "who has a pattern of being late". */}
+        <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
+          <Col xs={24}>
+            <Card
+              size="small"
+              className="dash-panel"
+              title={`Attendance Heatmap${cutoffLabel ? ` — ${cutoffLabel}` : ""}`}
+            >
+              {loadingAttendance ? (
+                <Skeleton active paragraph={{ rows: 8 }} />
+              ) : (
+                <AttendanceHeatmap
+                  days={summary?.days}
+                  employees={summary?.employees}
+                />
+              )}
+            </Card>
+          </Col>
+        </Row>
+
+        {/* ── Composition + presence row ── */}
+        <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
+          <Col xs={24} lg={16}>
+            <Card size="small" className="dash-panel" title="Workforce Composition">
+              {loadingEmployees ? (
+                <Skeleton active paragraph={{ rows: 6 }} />
+              ) : (
+                <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
+                  <PieChartComponent
+                    data={employeeTypeCounts}
+                    employees={employees}
+                  />
+                </Suspense>
+              )}
+            </Card>
+          </Col>
+          <Col xs={24} lg={8} style={{ display: "flex", flexDirection: "column" }}>
+            <OnlineUsers onlineUsers={onlineUsers} offlineUsers={offlineUsers} />
+          </Col>
+        </Row>
+
+        <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
+          <Col xs={24}>
             <EmployeesPerSectionTable
               loadingEmployees={loadingEmployees}
               employeesPerSection={employeesPerSection}
-              employees={employees} // <-- pass full list here
+              employees={employees}
             />
           </Col>
         </Row>
+
+        {/* The reference design closes with a formula note. The equivalent here
+            is what these words actually mean, because a punch is not the same
+            thing as a paid day and reading it that way causes real mistakes. */}
+        <div className="dash-footnote">
+          <InfoCircleOutlined />
+          <span>
+            All attendance figures describe the cut-off named above
+            {summary?.cutoff?.isOverride
+              ? " — currently the preview cut-off set in Settings › DTR"
+              : ""}
+            . <strong>Present</strong> counts an employee with at least one biometric
+            punch on the day shown. <strong>Late</strong> uses the same rule payroll
+            uses — arrival after{" "}
+            {summary?.rules?.standardStart || "the standard start"}
+            {summary?.rules?.gracePeriodMinutes
+              ? ` plus a ${summary.rules.gracePeriodMinutes}-minute grace period`
+              : ""}
+            . <strong>Absent</strong> means no punch was found, which is not by itself
+            an unpaid absence: leave, official travel, training and a scanner failure
+            all look the same here, and holidays, suspensions and Flash Fill are not
+            applied. Payroll decides what is paid; this dashboard reports what was
+            scanned.
+          </span>
+        </div>
       </div>
 
       <Modal
