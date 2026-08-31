@@ -74,7 +74,7 @@ Reviewer prompt for demo changes:
 - Server tests updated/added when touching controllers/routes.
 
 Practical check:
-- If `render.yaml`/deployment vars changed, confirm `DEPLOYMENT-UAT.md` stays aligned.
+- If `render.yaml`/deployment vars changed, confirm `docs/DEPLOYMENT-UAT.md` stays aligned.
 
 ## What to Ask For Before Approval
 - A short manual test note for impacted modules.

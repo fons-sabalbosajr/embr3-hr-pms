@@ -1,0 +1,23 @@
+# ── Repository-wide ignores ────────────────────────────────────────────────
+# Component-level rules live in server/.gitignore and front-end/.gitignore.
+
+node_modules/
+.env
+.env.local
+*.log
+
+# ── feature/ reference material ────────────────────────────────────────────
+# The code is written against three documents in this folder and cites them by
+# path, so those stay tracked:
+#   DTR_Form_48.docx          CS Form 48 geometry (generateDTRpdf.js)
+#   payroll computation.xlsx  payroll rules (payrollSettings.js / payrollEngine.js)
+#   attendance.jpg            dashboard design reference
+#
+# Everything else that lands here is generated output, a sample workbook or a
+# screenshot. Several held real employee names, salaries and time records, which
+# do not belong in version control — the repository is private today, but git
+# history outlives that decision.
+feature/*
+!feature/DTR_Form_48.docx
+!feature/payroll computation.xlsx
+!feature/attendance.jpg

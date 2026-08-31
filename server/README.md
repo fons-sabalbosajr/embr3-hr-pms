@@ -25,8 +25,8 @@ See [`.env.example`](.env.example) for the full list. Key variables:
 
 ## Deployment
 
-- **VPS (Production)**: See [DEPLOYMENT-VPS.md](../DEPLOYMENT-VPS.md)
-- **Render (UAT)**: See [DEPLOYMENT-UAT.md](../DEPLOYMENT-UAT.md)
+- **VPS (Production)**: See [DEPLOYMENT-VPS.md](../docs/DEPLOYMENT-VPS.md)
+- **Render (UAT)**: See [DEPLOYMENT-UAT.md](../docs/DEPLOYMENT-UAT.md)
 - **PM2 Config**: See [ecosystem.config.cjs](../ecosystem.config.cjs)
 
 ---
@@ -268,7 +268,7 @@ When deploying to a VPS (Hostinger KVM 2):
 - PM2 manages the Node process: `pm2 start ecosystem.config.cjs`
 - Nginx proxies `/api/*` and `/socket.io/*` to port 5000
 - Avatars stored locally in `/var/www/embr3-hr-pms/server/uploads/`
-- Full guide: [DEPLOYMENT-VPS.md](../DEPLOYMENT-VPS.md)
+- Full guide: [DEPLOYMENT-VPS.md](../docs/DEPLOYMENT-VPS.md)
 
 ---
 

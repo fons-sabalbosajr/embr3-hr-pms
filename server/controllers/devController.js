@@ -750,6 +750,12 @@ export const getDeploymentNotes = async (_req, res) => {
     const explicit = process.env.DEPLOYMENT_NOTES_PATH;
     const candidates = [
       explicit,
+      // Moved under docs/. The bare filenames are kept as fallbacks so an
+      // older checkout, or a deployment that has not pulled the move yet,
+      // still resolves rather than 404-ing.
+      path.join(process.cwd(), 'docs', 'DEPLOYMENT-UAT.md'),
+      path.join(process.cwd(), '..', 'docs', 'DEPLOYMENT-UAT.md'),
+      path.join(process.cwd(), '..', '..', 'docs', 'DEPLOYMENT-UAT.md'),
       path.join(process.cwd(), 'DEPLOYMENT-UAT.md'),
       path.join(process.cwd(), '..', 'DEPLOYMENT-UAT.md'),
       path.join(process.cwd(), '..', '..', 'DEPLOYMENT-UAT.md'),

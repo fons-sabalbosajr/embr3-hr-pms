@@ -17,7 +17,7 @@
  * Ordinary OAuth does work there: the owner consents once, and the server then
  * acts as them. Files are owned by that account and use its own 15 GB.
  *
- * BEFORE RUNNING — see GOOGLE-DRIVE-SETUP.md for the full walkthrough:
+ * BEFORE RUNNING — see docs/GOOGLE-DRIVE-SETUP.md for the full walkthrough:
  *   1. Google Cloud Console -> APIs & Services -> Library -> enable "Google Drive API".
  *   2. OAuth consent screen -> External -> add the Drive account as a Test user,
  *      then PUBLISH the app (a Testing-mode refresh token dies after 7 days).
@@ -100,7 +100,7 @@ const run = async () => {
 
   if (!clientId || !clientSecret) {
     console.error("\nGOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET must be set in server/.env first.");
-    console.error("See GOOGLE-DRIVE-SETUP.md, or the header of this file.\n");
+    console.error("See docs/GOOGLE-DRIVE-SETUP.md, or the header of this file.\n");
     process.exit(1);
   }
 

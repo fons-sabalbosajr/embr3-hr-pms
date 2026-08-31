@@ -34,9 +34,7 @@ embr3-hr-pms/
 ├── ecosystem.config.cjs ← PM2 process config
 ├── render.yaml          ← Render.com blueprint (UAT)
 ├── CHANGELOG.md         ← Release history
-├── DEPLOYMENT-VPS.md    ← VPS deployment guide (Hostinger)
-├── DEPLOYMENT-UAT.md    ← Render UAT deployment guide
-└── UPDATE-GUIDE.md      ← Day-to-day VPS update workflow
+├── docs/                ← deployment & setup guides (start at docs/README.md)
 ```
 
 ## Key Features
@@ -97,8 +95,8 @@ npm run dev
 
 | Target | Guide |
 |--------|-------|
-| **Hostinger VPS** (Production) | [DEPLOYMENT-VPS.md](DEPLOYMENT-VPS.md) |
-| **Render.com** (UAT) | [DEPLOYMENT-UAT.md](DEPLOYMENT-UAT.md) |
+| **Hostinger VPS** (Production) | [docs/DEPLOYMENT-VPS.md](docs/DEPLOYMENT-VPS.md) |
+| **Render.com** (UAT) | [docs/DEPLOYMENT-UAT.md](docs/DEPLOYMENT-UAT.md) |
 
 ## Environment Variables
 
@@ -113,8 +111,8 @@ See the `.env.example` files in each sub-project:
 - [Server README](server/README.md) — API endpoints, storage, email, avatar flow
 - [Front-End README](front-end/README.md) — Components, secure storage, conventions
 - [Landing README](landing/README.md) — Public landing page
-- [UPDATE-GUIDE.md](UPDATE-GUIDE.md) — Day-to-day VPS update workflow
-- [DEPLOYMENT-PRODUCTION.md](DEPLOYMENT-PRODUCTION.md) — Generic production checklist
+- [docs/UPDATE-GUIDE.md](docs/UPDATE-GUIDE.md) — Day-to-day VPS update workflow
+- [docs/DEPLOYMENT-PRODUCTION.md](docs/DEPLOYMENT-PRODUCTION.md) — Generic production checklist
 
 ## Secrets and Credentials
 

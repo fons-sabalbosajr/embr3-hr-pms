@@ -185,11 +185,11 @@ npm run build          # Outputs to dist/
 
 Nginx serves `dist/` directly with `try_files $uri $uri/ /index.html` for SPA routing.
 
-See [DEPLOYMENT-VPS.md](../DEPLOYMENT-VPS.md) for the full VPS guide.
+See [DEPLOYMENT-VPS.md](../docs/DEPLOYMENT-VPS.md) for the full VPS guide.
 
 ### Render (UAT)
 
-See [DEPLOYMENT-UAT.md](../DEPLOYMENT-UAT.md).
+See [DEPLOYMENT-UAT.md](../docs/DEPLOYMENT-UAT.md).
 
 ---
 

@@ -23,7 +23,7 @@ For VPS deployment, the landing page can be:
 1. **Served as a separate Nginx site** on a subdomain (e.g., `www.embr3-onlinesystems.cloud`)
 2. **Included in the main app** by building and placing `dist/` in a `/landing` path
 
-See [DEPLOYMENT-VPS.md](../DEPLOYMENT-VPS.md) for the full VPS guide.
+See [DEPLOYMENT-VPS.md](../docs/DEPLOYMENT-VPS.md) for the full VPS guide.
 
 ---
 
