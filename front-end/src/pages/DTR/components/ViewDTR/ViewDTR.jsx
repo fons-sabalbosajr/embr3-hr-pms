@@ -40,6 +40,13 @@ import {
 import "./viewdtr.css";
 import axiosInstance from "../../../../api/axiosInstance";
 import { generateDTRPdf } from "../../../../../utils/generateDTRpdf";
+import { fetchLeaveOffsetDays } from "../../../../../utils/leaveOffsetDays";
+import { trainingCoversDay, trainingScheduledForDay } from "../../../../utils/trainingSpan";
+import {
+  suspensionLabel,
+  suspensionStartsOn,
+  formatSuspensionTime,
+} from "../../../../utils/suspensionLabel";
 import { mapTimeRecordsToDtrFields } from "../../../../../utils/mapTimeRecords";
 
 dayjs.extend(customParseFormat);
@@ -87,6 +94,44 @@ const ViewDTR = ({
 
   // Find Time Record state
   const [findTimeModalOpen, setFindTimeModalOpen] = React.useState(false);
+
+  /**
+   * How tall the scrolling table body may be.
+   *
+   * This was a fixed 340px, which showed roughly 18 of the 31 rows a month-long
+   * cut-off produces — the rest sat behind a scrollbar inside a modal that was
+   * itself floating in a mostly empty screen.
+   *
+   * No constant fits a month on every display, and subtracting a hard-coded
+   * "modal chrome" figure only moves the guess somewhere else: the header block
+   * above the table grows and shrinks with the employee (the missing-email
+   * warning, the wrapped cut-off line). So the table measures where it actually
+   * starts and takes the rest of the window. `top: 24` on the modal hands it the
+   * space antd's default 100px offset was leaving empty.
+   */
+  const tableWrapRef = React.useRef(null);
+  const [tableScrollY, setTableScrollY] = React.useState(420);
+
+  const measureTableHeight = React.useCallback(() => {
+    const el = tableWrapRef.current;
+    if (!el) return;
+    // `scroll.y` sizes the BODY only — the grouped column header is sticky and
+    // sits outside it — so its two header rows come off the budget along with
+    // the modal's bottom padding.
+    const HEADER_AND_PADDING_PX = 100;
+    const top = el.getBoundingClientRect().top;
+    setTableScrollY(
+      Math.max(200, Math.round(window.innerHeight - top - HEADER_AND_PADDING_PX)),
+    );
+  }, []);
+
+  React.useLayoutEffect(() => {
+    if (!visible) return undefined;
+    measureTableHeight();
+    window.addEventListener("resize", measureTableHeight);
+    return () => window.removeEventListener("resize", measureTableHeight);
+    // Re-measured when the header block above the table can have changed height.
+  }, [visible, loading, employee?.empId, tableData.length, measureTableHeight]);
   const [manualEntries, setManualEntries] = React.useState({}); // { "YYYY-MM-DD": { timeIn, breakOut, breakIn, timeOut, source } }
   const [findSelectedDate, setFindSelectedDate] = React.useState(null);
   const [findTimeIn, setFindTimeIn] = React.useState(null);
@@ -100,6 +145,51 @@ const ViewDTR = ({
   const [biometricSearchLoading, setBiometricSearchLoading] = React.useState(false);
   const [, setResolutionsLoaded] = React.useState(false);
   const [fillAllLoading, setFillAllLoading] = React.useState(false);
+
+  /**
+   * This employee's trainings, fetched by the modal itself.
+   *
+   * They used to arrive only as a prop, built by the Generate DTR page: it
+   * fetched every training overlapping the cut-off and then matched
+   * participants to employees in the browser. Every step of that chain — the
+   * server's date filter, the client's id matching, and the timing of the fetch
+   * relative to the modal opening — could silently drop a training, and the day
+   * then rendered as an ordinary empty row with no way to tell why.
+   *
+   * The dedicated endpoint answers "which trainings is THIS employee in",
+   * matched server-side against every id that identifies them. The prop is
+   * still honoured and merged, so nothing is lost if this request fails.
+   */
+  const [ownTrainings, setOwnTrainings] = React.useState([]);
+
+  React.useEffect(() => {
+    if (!visible || !employee?.empId) return;
+    let cancelled = false;
+    axiosInstance
+      // The public shape, which is what the generated DTR form already reads —
+      // so the modal and the printed form name the same days. It also needs no
+      // Trainings permission, which a DTR-only user may not have.
+      .get(`/trainings/public/by-employee/${encodeURIComponent(employee.empId)}`)
+      .then((res) => {
+        if (!cancelled) setOwnTrainings(res.data?.data || []);
+      })
+      .catch(() => {
+        if (!cancelled) setOwnTrainings([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, employee?.empId]);
+
+  // De-duplicated by id, so a training present in both sources is counted once.
+  const effectiveTrainings = React.useMemo(() => {
+    const byId = new Map();
+    for (const t of [...(trainings || []), ...ownTrainings]) {
+      const key = String(t?._id || `${t?.name}|${t?.iisTransaction}`);
+      if (!byId.has(key)) byId.set(key, t);
+    }
+    return [...byId.values()];
+  }, [trainings, ownTrainings]);
 
   // Load saved resolutions from backend on open
   React.useEffect(() => {
@@ -118,6 +208,12 @@ const ViewDTR = ({
               breakIn: r.breakIn || "",
               timeOut: r.timeOut || "",
               workStatus: r.workStatus || "",
+              // `blank` was dropped here, so a day HR had deliberately left
+              // blank — including one replaced with a training, which is saved
+              // as a blank day carrying the training name — came back from the
+              // server looking like an ordinary entry. Its times reappeared and
+              // the row lost the treatment that names it.
+              blank: !!r.blank,
               source: r.source || "manual",
               _id: r._id,
             };
@@ -184,46 +280,82 @@ const ViewDTR = ({
     };
 
     const buildRows = async () => {
-    const wfhDays = await fetchWfhDays();
+    // Approved leave / offset (CTO) filings for this period, one marker per day.
+    // These come from Leaves & Offsets, which the DTR screen previously never
+    // read — a filed leave printed as an ordinary blank row.
+    const [wfhDays, leaveDays] = await Promise.all([
+      fetchWfhDays(),
+      fetchLeaveOffsetDays(employee?.empId, startDate, endDate),
+    ]);
     // Build holiday/suspension lookup map; expand ranges
     const holidayMap = {};
+    // Days a suspension only covered from a given hour. Those are NOT full-day
+    // rows: the office worked the morning, so the row keeps its AM cells and
+    // only the PM pair is labelled — the same treatment the printed CS Form 48
+    // gives them, so the screen and the paper cannot disagree.
+    const partialSuspensionMap = {};
     holidaysPH.forEach((h) => {
       const start = parseInLocalTz(h.date);
       const end = h.endDate ? parseInLocalTz(h.endDate) : start;
       let d = start.clone();
-      const label = h.type === 'Suspension' ? `Suspension: ${h.name}` : (h.name || 'Holiday');
       while (d.isSameOrBefore(end, 'day')) {
-        holidayMap[d.format('YYYY-MM-DD')] = label;
+        const dateKey = d.format('YYYY-MM-DD');
+        // Built per day rather than once for the whole range: a suspension that
+        // began at 3 PM names that time on its FIRST day only — the days after
+        // it were suspended in full.
+        holidayMap[dateKey] =
+          h.type === 'Suspension'
+            ? suspensionLabel(h, dateKey)
+            : (h.name || 'Holiday');
+        if (h.type === 'Suspension' && suspensionStartsOn(h, dateKey)) {
+          const from = formatSuspensionTime(h.startTime);
+          if (from) {
+            partialSuspensionMap[dateKey] = `WFH (${from.replace(/\s+/g, '')} onwards)`;
+          }
+        }
         d = d.add(1, 'day');
       }
     });
 
     const rows = [];
     let current = startDate.clone();
+    // Participation may be recorded against any of the employee's biometric
+    // IDs, so alternates count as the same person.
+    const ownIds = new Set(
+      [employee.empId, ...(employee.alternateEmpIds || [])]
+        .filter(Boolean)
+        .map((v) => String(v).trim()),
+    );
+    // Prefer this employee's per-participant attendance dates so a multi-day
+    // training only marks the days they actually attended; fall back to the
+    // training's full span. `trainingCoversDay` reads that span as the min and
+    // max of `trainingDate`, which is what makes a three-day training name
+    // itself on all three days rather than only the first two.
     const getTrainingLabelForDay = (dateKey) => {
       const d = parseInLocalTz(dateKey);
-      const found = (trainings || []).filter((t) => {
-        // Prefer this employee's per-participant attendance dates so that a
-        // multi-day training only marks the exact days they actually attended.
-        // Only when no attendanceDates are recorded (legacy data / full
-        // attendance) do we fall back to the whole training date range.
-        const participant = (t.participants || []).find(
-          (p) => p.empId === employee.empId,
-        );
-        if (participant?.attendanceDates?.length) {
-          return participant.attendanceDates.some((ad) =>
-            parseInLocalTz(ad).isSame(d, 'day'),
-          );
-        }
-        const s = parseInLocalTz(t?.trainingDate?.[0]);
-        // Single-day legacy records store trainingDate as a 1-element array —
-        // treat start === end rather than dropping the training entirely.
-        const e = (t?.trainingDate?.length > 1) ? parseInLocalTz(t.trainingDate[1]) : s;
-        if (!s.isValid() || !e.isValid()) return false;
-        return d.isSameOrAfter(s, 'day') && d.isSameOrBefore(e, 'day');
-      });
+      const found = effectiveTrainings.filter((t) =>
+        trainingCoversDay(t, d, parseInLocalTz, ownIds),
+      );
       if (!found.length) return null;
       // De-duplicate identical training labels on the same day.
+      const labels = found.map(
+        (t) => `${t.name}${t.iisTransaction ? ` (${t.iisTransaction})` : ''}`,
+      );
+      return [...new Set(labels)].join(', ');
+    };
+
+    /**
+     * A training whose dates cover this day but which this employee was never
+     * ticked off as attending. The day is NOT a training day — that would claim
+     * attendance nobody recorded — but saying so beats a blank row that gives
+     * HR no idea the training is even there.
+     */
+    const getScheduledTrainingForDay = (dateKey) => {
+      const d = parseInLocalTz(dateKey);
+      const found = effectiveTrainings.filter((t) =>
+        trainingScheduledForDay(t, d, parseInLocalTz),
+      );
+      if (!found.length) return null;
       const labels = found.map(
         (t) => `${t.name}${t.iisTransaction ? ` (${t.iisTransaction})` : ''}`,
       );
@@ -452,9 +584,16 @@ const ViewDTR = ({
       // Check if this day is a WFH day
       const isWfh = wfhDays.has(dateKey);
 
+      // An approved leave or offset filed for this day. It explains an absence
+      // of punches, so it takes precedence over WFH but yields to an explicit
+      // per-day DTR resolution below — that is the more specific HR action.
+      const leaveMarker = !isWeekend && !isHoliday ? leaveDays[dateKey] : null;
+
       // If no normal punches but there are OT punches on weekend, show OT as the day's punches
       let rowStatus = "";
-      if (isWfh && !isWeekend && !isHoliday) {
+      if (leaveMarker) {
+        rowStatus = leaveMarker.short;
+      } else if (isWfh && !isWeekend && !isHoliday) {
         rowStatus = "WFH (see attch.)";
       } else if (isWeekend && (otIn || otOut)) {
         // treat as worked day (show OT times)
@@ -494,10 +633,33 @@ const ViewDTR = ({
       // A manual "Replace with Training" override renders with the same
       // merged, purple training treatment as a naturally-scheduled training
       // so it reads as clearly distinct from an ordinary time record.
-      const effectiveIsTraining = isTraining || isReplacedTraining;
-      const effectiveTrainingLabel = isReplacedTraining
-        ? manual.workStatus || trainingLabel
-        : trainingLabel;
+      //
+      // The label falls back through every source that could name the day: the
+      // override's own work status, the training found for the date, and any
+      // status already on the row. A row given the training treatment with
+      // nothing to print is the failure this guards against — it drew a purple
+      // band across the day and said nothing at all.
+      const effectiveTrainingLabel = (
+        (isReplacedTraining ? manual.workStatus : "") ||
+        trainingLabel ||
+        (isReplacedTraining ? rowStatus : "") ||
+        ""
+      ).trim();
+      const effectiveIsTraining =
+        (isTraining || isReplacedTraining) && !!effectiveTrainingLabel;
+
+      // An approved CTO / offset / leave with no punches accounts for the whole
+      // day, so it prints across the day row exactly the way a suspension does
+      // ("Suspension: Flexible Work Arrangement"). With punches present the
+      // filing still shows, but as a Work Status tag so the times survive.
+      const isLeaveDay =
+        !!leaveMarker &&
+        !effectiveIsTraining &&
+        !isBlankEntry &&
+        !timeIn &&
+        !breakOut &&
+        !breakIn &&
+        !timeOut;
 
       rows.push({
         key: dateKey,
@@ -511,24 +673,61 @@ const ViewDTR = ({
         weekendLabel: dayOfWeek === 6 ? "Saturday" : "Sunday",
         isHoliday,
         holidayLabel,
+        // `isHoliday` stays true so the row keeps its holiday shading and stays
+        // out of the undertime tally; only the full-width band is suppressed.
+        //
+        // Every other banding condition wins over it. Each of those already
+        // spans the row on its own, and a row that banded AND spanned the PM
+        // pair would emit eight columns' worth of cells into a six-column
+        // table — antd renders that as a torn row.
+        isPartialSuspension:
+          !!partialSuspensionMap[dateKey] &&
+          !isWeekend &&
+          !isLeaveDay &&
+          !effectiveIsTraining,
+        pmSuspensionLabel: partialSuspensionMap[dateKey] || "",
         isTraining: effectiveIsTraining,
         trainingLabel: effectiveTrainingLabel,
         isManualEntry,
         isBlankEntry,
         isReplacedTraining,
+        leaveMarker,
+        isLeaveDay,
+        // The training that covers this day even when biometric punches exist —
+        // the name still has to be visible, it just cannot take over the row.
+        concurrentTrainingLabel: !effectiveIsTraining ? trainingLabel : "",
+        // A training scheduled over this day that this employee is not marked
+        // as having attended. Only worth saying when nothing else names the day.
+        unattendedTrainingLabel:
+          !effectiveIsTraining && !trainingLabel
+            ? getScheduledTrainingForDay(dateKey) || ""
+            : "",
       });
 
       current = current.add(1, "day");
     }
 
-    // Merge consecutive training rows to reduce redundancy
+    // Merge consecutive training rows to reduce redundancy.
+    //
+    // Only rows that ACTUALLY render the training cell may take part. Every
+    // column draws its weekend / holiday / leave banner before it looks at
+    // `isTraining`, so a training day that is also one of those never emits a
+    // training cell at all. Merging on `isTraining` alone therefore lost the
+    // training name outright whenever a span began on such a day: the run
+    // started there and took the rowSpan with it, while the working days behind
+    // it were marked as continuation rows (`trainingRowSpan === 0`) and drew
+    // nothing. A summit running Sunday–Tuesday put its name on the Sunday — the
+    // one row that renders "Sunday" instead — and left Monday and Tuesday blank.
+    const claimsTrainingCell = (r) =>
+      r.isTraining && !r.isWeekend && !r.isHoliday && !r.isLeaveDay;
+
     let i = 0;
     while (i < rows.length) {
-      if (rows[i].isTraining) {
+      if (claimsTrainingCell(rows[i])) {
         let j = i + 1;
         while (
           j < rows.length &&
-          rows[j].isTraining &&
+          claimsTrainingCell(rows[j]) &&
           rows[j].trainingLabel === rows[i].trainingLabel
         ) {
           j++;
@@ -553,23 +752,31 @@ const ViewDTR = ({
     setTableData(rows);
     };
     buildRows();
-  }, [employee, dtrLogs, selectedRecord, holidaysPH, manualEntries]);
+    // `trainings` was missing here. It arrives from a separate fetch in
+    // DTRProcess, so the modal frequently built its rows BEFORE the trainings
+    // landed and then never rebuilt them — the training day rendered as an
+    // ordinary empty row, and whether the name appeared came down to which
+    // request happened to answer first.
+  }, [employee, dtrLogs, selectedRecord, holidaysPH, manualEntries, effectiveTrainings]);
 
   const columns = [
     {
       title: "Date",
       dataIndex: "date",
       key: "date",
-      width: 110,
+      width: 90,
+      align: "center",
       // Keep Date unmerged: always render per-day to match requirement
       render: (text) => text,
     },
     {
       title: "AM",
+      align: "center",
       children: [
         {
           title: "Time In",
           dataIndex: "timeIn",
+          align: "center",
           key: "timeIn",
           width: 70,
           render: (text, record) => {
@@ -583,7 +790,10 @@ const ViewDTR = ({
                 },
               };
             }
-            if (record.isHoliday) {
+            // A partial suspension covered the afternoon only, so it does not
+            // claim the row — the AM cells below render normally and the PM
+            // pair carries the label.
+            if (record.isHoliday && !record.isPartialSuspension) {
               return {
                 children: record.holidayLabel,
                 props: {
@@ -592,6 +802,26 @@ const ViewDTR = ({
                     textAlign: "center",
                   },
                   className: "holiday-cell",
+                },
+              };
+            }
+            // Same treatment as a suspension: one label across the day row.
+            if (record.isLeaveDay) {
+              const m = record.leaveMarker;
+              return {
+                children: (
+                  <span>
+                    {m.short}
+                    {m.halfDay ? " ½" : ""}
+                    {m.label && m.label !== m.short ? `: ${m.label}` : ""}
+                    {!m.withPay ? " (without pay)" : ""}
+                  </span>
+                ),
+                props: {
+                  colSpan: 5,
+                  style: { textAlign: "center" },
+                  className:
+                    m.kind === "offset" ? "leave-cell leave-cell--offset" : "leave-cell",
                 },
               };
             }
@@ -629,9 +859,10 @@ const ViewDTR = ({
           title: "Break Out",
           dataIndex: "breakOut",
           key: "breakOut",
+          align: "center",
           width: 70,
           render: (_, record) => {
-            if (record.isWeekend || record.isHoliday) return { children: null, props: { colSpan: 0 } };
+            if ((record.isWeekend || record.isHoliday || record.isLeaveDay) && !record.isPartialSuspension) return { children: null, props: { colSpan: 0 } };
             if (record.isTraining) return record.trainingRowSpan === 0 ? { children: null, props: { rowSpan: 0 } } : { children: null, props: { colSpan: 0 } };
             if (record.isManualEntry && manualEntries[record.key]?.breakOut) {
               return <span className="manual-entry-value">{record.breakOut}</span>;
@@ -648,9 +879,20 @@ const ViewDTR = ({
           title: "Break In",
           dataIndex: "breakIn",
           key: "breakIn",
+          align: "center",
           width: 70,
           render: (_, record) => {
-            if (record.isWeekend || record.isHoliday) return { children: null, props: { colSpan: 0 } };
+            if (record.isPartialSuspension) {
+              return {
+                children: record.pmSuspensionLabel,
+                props: {
+                  colSpan: 2,
+                  style: { textAlign: "center" },
+                  className: "holiday-cell",
+                },
+              };
+            }
+            if (record.isWeekend || record.isHoliday || record.isLeaveDay) return { children: null, props: { colSpan: 0 } };
             if (record.isTraining) return record.trainingRowSpan === 0 ? { children: null, props: { rowSpan: 0 } } : { children: null, props: { colSpan: 0 } };
             if (record.isManualEntry && manualEntries[record.key]?.breakIn) {
               return <span className="manual-entry-value">{record.breakIn}</span>;
@@ -662,9 +904,11 @@ const ViewDTR = ({
           title: "Time Out",
           dataIndex: "timeOut",
           key: "timeOut",
+          align: "center",
           width: 70,
           render: (_, record) => {
-            if (record.isWeekend || record.isHoliday) return { children: null, props: { colSpan: 0 } };
+            if (record.isPartialSuspension) return { children: null, props: { colSpan: 0 } };
+            if (record.isWeekend || record.isHoliday || record.isLeaveDay) return { children: null, props: { colSpan: 0 } };
             if (record.isTraining) return record.trainingRowSpan === 0 ? { children: null, props: { rowSpan: 0 } } : { children: null, props: { colSpan: 0 } };
             if (record.isManualEntry && manualEntries[record.key]?.timeOut) {
               return <span className="manual-entry-value">{record.timeOut}</span>;
@@ -679,13 +923,64 @@ const ViewDTR = ({
       dataIndex: "status",
       key: "status",
       align: "center",
-      width: 130,
+      width: 120,
       render: (_, record) => {
-        if (record.isWeekend || record.isHoliday || record.isTraining) {
+        // A partial suspension keeps its Work Status cell: the PM label says
+        // "from when", this says WHICH suspension — the same information the
+        // printed form carries down to its Remarks line.
+        if (record.isPartialSuspension) {
+          return (
+            <Tooltip title={record.holidayLabel}>
+              <span className="vdtr-status-clamp">{record.holidayLabel}</span>
+            </Tooltip>
+          );
+        }
+        if (
+          record.isWeekend ||
+          record.isHoliday ||
+          record.isTraining ||
+          record.isLeaveDay
+        ) {
           return { children: null, props: { colSpan: 0 } };
         }
         if (record.status === "WFH (see attch.)") {
           return <Tag color="blue" style={{ fontSize: 10 }}>WFH (see attch.)</Tag>;
+        }
+
+        // An approved leave / offset. The tag carries the short code so the
+        // column stays scannable; the full type and slip number are on hover.
+        if (record.leaveMarker) {
+          const m = record.leaveMarker;
+          return (
+            <Tooltip
+              title={
+                <>
+                  <div>{m.label}</div>
+                  {m.halfDay ? <div>Half day</div> : null}
+                  {!m.withPay ? <div>Without pay</div> : null}
+                </>
+              }
+            >
+              <Tag
+                color={m.kind === "offset" ? "purple" : "cyan"}
+                style={{ fontSize: 10 }}
+              >
+                {m.short}
+                {m.halfDay ? " ½" : ""}
+              </Tag>
+            </Tooltip>
+          );
+        }
+
+        // A free-text marker typed by HR — an RSO authority reads as a whole
+        // sentence ("… (RSO No. 204)"). It used to overflow a 130px column and
+        // effectively disappear, so it is clamped with the full text on hover.
+        if (record.status && record.status.length > 18) {
+          return (
+            <Tooltip title={record.status}>
+              <span className="vdtr-status-clamp">{record.status}</span>
+            </Tooltip>
+          );
         }
         // Confirmed training attendance on a day that still shows biometric
         // times (isTraining is false above precisely because punches exist) —
@@ -696,6 +991,29 @@ const ViewDTR = ({
         return (
           <>
             <div>{record.status}</div>
+            {/* A training that covers a day which still carries punches. The
+                name has to be visible here — it cannot take over the row the
+                way a punch-free training day does. */}
+            {record.concurrentTrainingLabel && (
+              <Tooltip title={record.concurrentTrainingLabel}>
+                <Tag color="purple" style={{ fontSize: 10, whiteSpace: "normal" }}>
+                  {record.concurrentTrainingLabel}
+                </Tag>
+              </Tooltip>
+            )}
+            {/* A training runs over this day but this employee is not recorded
+                as having attended it, so the day cannot be claimed as a
+                training. Naming it is the difference between "there is no
+                training" and "nobody ticked this person off for it". */}
+            {record.unattendedTrainingLabel && (
+              <Tooltip
+                title={`${record.unattendedTrainingLabel} — scheduled over this day, but this employee has no recorded attendance for it. Confirm attendance in Employees › Trainings if they were present.`}
+              >
+                <Tag style={{ fontSize: 10, whiteSpace: "normal" }}>
+                  Training — attendance not recorded
+                </Tag>
+              </Tooltip>
+            )}
             {confirmedTraining && (
               <Tooltip title={`Confirmed training: ${confirmedTraining}`}>
                 <Button
@@ -983,9 +1301,14 @@ const ViewDTR = ({
     if (!dateKey) return null;
     const d = parseInLocalTz(dateKey);
     if (!d.isValid()) return null;
-    const found = (trainings || []).find((t) => {
-      const participant = (t.participants || []).find(
-        (p) => p.empId === employee?.empId
+    const ids = new Set(
+      [employee?.empId, ...(employee?.alternateEmpIds || [])]
+        .filter(Boolean)
+        .map((v) => String(v).trim())
+    );
+    const found = effectiveTrainings.find((t) => {
+      const participant = (t.participants || []).find((p) =>
+        ids.has(String(p?.empId || "").trim())
       );
       if (!participant?.attendanceDates?.length) return false;
       return participant.attendanceDates.some((ad) =>
@@ -1224,7 +1547,24 @@ const ViewDTR = ({
       });
 
       if (saveRes.data?.success) {
-        setManualEntries(saveRes.data.data || {});
+        // The bulk endpoint answers with the punches it wrote and does not echo
+        // `workStatus` or `blank`. Replacing the whole map with that answer
+        // therefore erased those fields for every OTHER day — a day already
+        // replaced with a training lost its name the moment Fill Time Records
+        // was used. Merge instead, so a fill only changes the days it filled.
+        const savedEntries = saveRes.data.data || {};
+        setManualEntries((prev) => {
+          const next = { ...prev };
+          for (const [dateKey, r] of Object.entries(savedEntries)) {
+            next[dateKey] = {
+              ...(prev[dateKey] || {}),
+              ...r,
+              workStatus: r.workStatus ?? prev[dateKey]?.workStatus ?? "",
+              blank: r.blank ?? prev[dateKey]?.blank ?? false,
+            };
+          }
+          return next;
+        });
         const totalMissing = missingRows.length;
         const filled = entriesToSave.length;
         const notFound = totalMissing - filled;
@@ -1255,7 +1595,16 @@ const ViewDTR = ({
       open={visible}
       onCancel={onClose}
       footer={null}
-      width={720}
+      width={850}
+      // Pulled up from antd's default 100px so the extra height goes to the
+      // table rather than to margin above the dialog.
+      style={{ top: 20 }}
+      // The dialog opens with a zoom transform, so a measurement taken while it
+      // is still animating reads a position the table will not end up at. This
+      // re-measures once the animation has settled.
+      afterOpenChange={(isOpen) => {
+        if (isOpen) measureTableHeight();
+      }}
       className="view-dtr-modal"
     >
       <Descriptions
@@ -1418,26 +1767,30 @@ const ViewDTR = ({
       ) : null}
 
       <Spin spinning={loading} size="small" tip="Loading DTR data...">
-        <Table
-          dataSource={tableData}
-          columns={columns}
-          pagination={false}
-          bordered
-          size="small"
-          tableLayout="fixed"
-          scroll={{ x: 560, y: 340 }}
-          rowClassName={(record) =>
-            record.isWeekend
-              ? "weekend-row"
-              : record.isHoliday
-              ? "holiday-row"
-              : record.isTraining
-              ? "training-row"
-              : record.isManualEntry
-              ? "manual-entry-row"
-              : ""
-          }
-        />
+        <div ref={tableWrapRef}>
+          <Table
+            dataSource={tableData}
+            columns={columns}
+            pagination={false}
+            bordered
+            size="small"
+            tableLayout="fixed"
+            scroll={{ x: 560, y: tableScrollY }}
+            rowClassName={(record) =>
+              record.isWeekend
+                ? "weekend-row"
+                : record.isHoliday
+                ? "holiday-row"
+                : record.isTraining
+                ? "training-row"
+                : record.isLeaveDay
+                ? "leave-row"
+                : record.isManualEntry
+                ? "manual-entry-row"
+                : ""
+            }
+          />
+        </div>
       </Spin>
 
       {/* ── Find Time Record Modal ── */}

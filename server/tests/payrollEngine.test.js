@@ -598,7 +598,10 @@ describe("HR overrides", () => {
 
   test("an unknown or out-of-range override field is rejected by the engine", () => {
     const base = runPayroll({ monthlySalary: 24304, workingDaysPerMonth: 18 });
-    const bogus = applyPayrollOverrides(base, [{ field: "netPay", value: 999999 }], {});
+    // `grossPay` is derived, never overridable — it stands in for "a plausible
+    // field name that is nonetheless not on the list". This used to be `netPay`,
+    // which is now a real overridable field in its own right.
+    const bogus = applyPayrollOverrides(base, [{ field: "grossPay", value: 999999 }], {});
     expect(bogus).toBe(base); // untouched
     const negative = runPayroll({
       monthlySalary: 24304,
@@ -606,6 +609,73 @@ describe("HR overrides", () => {
       overrides: [{ field: "lateDeduction", value: -50, reason: "bad" }],
     });
     expect(negative.hasOverrides).toBe(false);
+  });
+
+  // ── The final total ────────────────────────────────────────────────────────
+  // Unlike every other override, this one replaces the RESULT rather than an
+  // input, so the pipeline can no longer be relied on to tie out. These tests
+  // pin down what it does to the surrounding figures.
+  test("overriding the final total sets net pay verbatim", () => {
+    const r = runPayroll({
+      monthlySalary: 24304,
+      workingDaysPerMonth: 18,
+      overrides: [
+        { field: "netPay", value: 10000, reason: "Court-ordered figure" },
+      ],
+    });
+    expect(r.netPay).toBe(10000);
+    expect(r.netCutoffSalary).toBe(10000); // the legacy alias follows it
+    expect(r.finalTotalOverridden).toBe(true);
+  });
+
+  test("the machine's own total and the gap it opened are both kept", () => {
+    const system = runPayroll({ monthlySalary: 24304, workingDaysPerMonth: 18 });
+    const r = runPayroll({
+      monthlySalary: 24304,
+      workingDaysPerMonth: 18,
+      overrides: [{ field: "netPay", value: 10000, reason: "Manual figure" }],
+    });
+    expect(r.computedNetPay).toBe(system.netPay);
+    expect(r.netPayAdjustment).toBe(Math.round((10000 - system.netPay) * 100) / 100);
+    // The earnings and deductions either side of it are untouched — only the
+    // total moved, which is precisely why the gap has to be reported.
+    expect(r.grossPay).toBe(system.grossPay);
+    expect(r.totalDeductions).toBe(system.totalDeductions);
+  });
+
+  test("overriding the final total raises an exception naming the difference", () => {
+    const r = runPayroll({
+      monthlySalary: 24304,
+      workingDaysPerMonth: 18,
+      overrides: [{ field: "netPay", value: 10000, reason: "Manual figure" }],
+    });
+    const ex = (r.exceptions || []).find((e) => e.code === "FINAL_TOTAL_OVERRIDDEN");
+    expect(ex).toBeTruthy();
+    expect(ex.severity).toBe("warning");
+  });
+
+  test("an ordinary row reports no final-total adjustment", () => {
+    const r = runPayroll({ monthlySalary: 24304, workingDaysPerMonth: 18 });
+    expect(r.netPayAdjustment).toBe(0);
+    expect(r.finalTotalOverridden).toBe(false);
+    expect(r.computedNetPay).toBe(r.netPay);
+    expect((r.exceptions || []).some((e) => e.code === "FINAL_TOTAL_OVERRIDDEN")).toBe(false);
+  });
+
+  test("the final total wins over the inputs it disagrees with", () => {
+    // Overriding an input AND the total: the input still re-runs the pipeline
+    // (so gross and deductions reflect it), but the total is whatever was typed.
+    const r = runPayroll({
+      monthlySalary: 24304,
+      workingDaysPerMonth: 18,
+      overrides: [
+        { field: "taxAmount", value: 0, reason: "Exemption" },
+        { field: "netPay", value: 5000, reason: "Manual figure" },
+      ],
+    });
+    expect(r.taxAmount).toBe(0);
+    expect(r.netPay).toBe(5000);
+    expect(r.computedNetPay).toBe(r.grossPay - r.totalDeductions);
   });
 
   test("an override of tax is respected verbatim", () => {

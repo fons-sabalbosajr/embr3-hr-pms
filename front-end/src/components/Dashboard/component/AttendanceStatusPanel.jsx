@@ -29,10 +29,16 @@ const SLICES = [
   { key: "complete", label: "Complete", color: STATUS_META.present.color },
   { key: "late", label: "Late", color: STATUS_META.late.color },
   { key: "incomplete", label: "Incomplete", color: STATUS_META.incomplete.color },
+  { key: "training", label: "On training", color: STATUS_META.training.color },
+  { key: "holiday", label: "Holiday", color: STATUS_META.holiday.color },
+  { key: "suspension", label: "Work suspended", color: STATUS_META.suspension.color },
   { key: "absent", label: "No record", color: STATUS_META.absent.color },
 ];
 
-export default function AttendanceStatusPanel({ day, dateLabel }) {
+/** Slices that only earn a legend row when the day actually had them. */
+const CONDITIONAL_SLICES = new Set(["training", "holiday", "suspension"]);
+
+export default function AttendanceStatusPanel({ day, dateLabel, unenrolled = 0 }) {
   if (!day) {
     return (
       <Empty
@@ -42,13 +48,19 @@ export default function AttendanceStatusPanel({ day, dateLabel }) {
     );
   }
 
-  // `complete` from the server counts every non-incomplete scanned day, late
-  // ones included. The donut must not double-count them, so lateness is carved
-  // out of the on-time slice.
+  // The four scanned outcomes are disjoint by construction:
+  //   `lateComplete` is the late-AND-otherwise-complete count, so subtracting it
+  //   from `complete` leaves the on-time days. Subtracting `late` instead — as
+  //   this did — removed employees who were late AND incomplete, who were never
+  //   in `complete` to begin with, and understated the on-time slice.
+  const lateComplete = day.lateComplete ?? Math.min(day.late || 0, day.complete || 0);
   const stats = {
-    complete: Math.max(0, (day.complete || 0) - (day.late || 0)),
-    late: day.late || 0,
+    complete: Math.max(0, (day.complete || 0) - lateComplete),
+    late: lateComplete,
     incomplete: day.incomplete || 0,
+    training: day.training || 0,
+    holiday: day.holiday || 0,
+    suspension: day.suspension || 0,
     absent: day.absent || 0,
   };
 
@@ -98,7 +110,7 @@ export default function AttendanceStatusPanel({ day, dateLabel }) {
       </div>
 
       <ul className="dash-donut__legend">
-        {SLICES.map((s) => {
+        {SLICES.filter((s) => !CONDITIONAL_SLICES.has(s.key) || stats[s.key] > 0).map((s) => {
           const v = stats[s.key];
           const share = total ? ((v / total) * 100).toFixed(1) : "0.0";
           return (
@@ -114,11 +126,32 @@ export default function AttendanceStatusPanel({ day, dateLabel }) {
         })}
       </ul>
 
-      {dateLabel ? (
-        <Tooltip title="The most recent working day in this cut-off that has imported biometric records.">
-          <Tag className="dash-donut__asof">As of {dateLabel}</Tag>
-        </Tooltip>
-      ) : null}
+      <div className="dash-donut__foot">
+        {day.specialLabel ? (
+          <Tooltip title={day.specialLabel}>
+            <Tag
+              className="dash-donut__asof"
+              color={day.specialType === "suspension" ? "magenta" : "cyan"}
+            >
+              {day.specialType === "suspension" ? "Work suspended" : "Holiday"}
+            </Tag>
+          </Tooltip>
+        ) : null}
+        {dateLabel ? (
+          <Tooltip title="The most recent working day in this cut-off that has imported biometric records.">
+            <Tag className="dash-donut__asof">As of {dateLabel}</Tag>
+          </Tooltip>
+        ) : null}
+        {unenrolled > 0 ? (
+          <Tooltip
+            title={`${unenrolled} active ${
+              unenrolled === 1 ? "employee has" : "employees have"
+            } no ID the biometric scanner has ever recorded, so they cannot produce a punch. Counting them here would report them as "No record" every single day.`}
+          >
+            <Tag className="dash-donut__asof">{unenrolled} not on biometrics</Tag>
+          </Tooltip>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -126,4 +159,5 @@ export default function AttendanceStatusPanel({ day, dateLabel }) {
 AttendanceStatusPanel.propTypes = {
   day: PropTypes.object,
   dateLabel: PropTypes.string,
+  unenrolled: PropTypes.number,
 };

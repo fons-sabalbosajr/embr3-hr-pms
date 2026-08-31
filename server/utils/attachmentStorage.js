@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { uploadToDrive, DriveConfigError } from "./googleDrive.js";
+import { resolveDriveFolder, kindOfMime } from "./driveFolders.js";
 
 /**
  * ATTACHMENT STORAGE
@@ -53,6 +54,10 @@ function uploadsRoot() {
 const driveRequired = () =>
   String(process.env.GOOGLE_DRIVE_REQUIRED || "").toLowerCase() === "true";
 
+// Folder routing lives in driveFolders.js; re-exported here so existing
+// importers of attachmentStorage keep working.
+export { resolveDriveFolder, kindOfMime };
+
 /**
  * A filesystem-safe name that keeps the original readable but cannot escape the
  * target directory or collide with another upload.
@@ -89,7 +94,12 @@ function publicUrl(req, relative) {
  * @param {Buffer}  args.buffer
  * @param {string}  args.mimeType
  * @param {string}  args.filename   The name the user's file had.
- * @param {string} [args.folderId]  Drive folder; omit to skip Drive entirely.
+ * @param {string} [args.folderId]  Explicit Drive folder. Omit and pass `kind`
+ *                                  instead to let the image/document routing
+ *                                  choose; pass `null` to skip Drive entirely.
+ * @param {"image"|"document"} [args.kind]    What is being stored.
+ * @param {string} [args.feature]   Optional per-feature override key, e.g.
+ *                                  "leave" -> GOOGLE_DRIVE_FOLDER_ID_LEAVE.
  * @param {string}  args.subdir     Local subdirectory, e.g. "leave-forms".
  * @param {object} [args.req]       Used only to build an absolute URL.
  * @returns {Promise<{url, name, driveId, provider, notice?}>}
@@ -99,10 +109,22 @@ export async function saveAttachment({
   mimeType,
   filename,
   folderId,
+  kind,
+  feature,
   subdir,
   req,
 }) {
   let driveNotice = null;
+
+  // Routing is OPT-IN, chosen by passing `kind`.
+  //
+  // Resolving a folder whenever `folderId` was merely absent looked tidier, but
+  // it silently changed what an omitted folderId means: callers that left it out
+  // to say "do not use Drive at all" would suddenly start uploading. Omitting
+  // both still means no Drive, exactly as before.
+  if (folderId === undefined) {
+    folderId = kind ? resolveDriveFolder(kind, feature) : null;
+  }
 
   if (folderId) {
     try {
@@ -166,4 +188,4 @@ export async function saveAttachment({
   };
 }
 
-export default { saveAttachment };
+export default { saveAttachment, resolveDriveFolder, kindOfMime };

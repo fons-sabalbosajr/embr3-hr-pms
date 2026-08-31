@@ -29,8 +29,9 @@ const sectionUnitAcronyms = {
   },
   EMED: {
     "Ecological Solid Waste Management Section": "ESWM",
-    "Air, Water and ECC Compliance Monitoring and Enforcement Section":
-      "AWECMES",
+    // Renamed from "Air, Water and ECC Compliance Monitoring and Enforcement
+    // Section" (AWECMES), which is what the employee records already say.
+    "Water and Air Quality Monitoring Section": "WAQMS",
     "Ambient Monitoring and Technical Services Section": "AMTSS",
     "Chemicals and Hazardous Waste Monitoring Section": "CHWMS",
   },
@@ -70,8 +71,7 @@ const sectionColorMap = {
   "Budget Unit": "green",
   "Office of the Regional Director": "cyan",
   "Environmental Education and Information Unit": "blue",
-  "Air, Water and ECC Compliance Monitoring and Enforcement Section":
-    "geekblue",
+  "Water and Air Quality Monitoring Section": "geekblue",
   "Air and Water Permitting Section": "purple",
   "Cashier Unit": "red",
   "Environmental Impact Assessment Section": "orange",

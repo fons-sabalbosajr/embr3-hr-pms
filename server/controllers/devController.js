@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { resolveDriveFolder } from "../utils/driveFolders.js";
 import path from "path";
 import dotenv from "dotenv";
 import nodemailer from 'nodemailer';
@@ -733,11 +734,7 @@ export const testSmtp = async (req, res) => {
 export const testDrive = async (req, res) => {
   try {
     // Attempt to list up to 10 files in the FILES folder first, then fallbacks
-    const folderId =
-      process.env.GOOGLE_DRIVE_FOLDER_ID_FILE ||
-      process.env.GOOGLE_DRIVE_FOLDER_ID ||
-      process.env.GOOGLE_DRIVE_FOLDER_ID_IMAGE ||
-      undefined;
+    const folderId = resolveDriveFolder("document") || undefined;
     const files = await driveList({ parentFolderId: folderId, pageSize: 10 });
     res.json({ success: true, count: files.length, sample: files, folderIdUsed: folderId || null });
   } catch (err) {

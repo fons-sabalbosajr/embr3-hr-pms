@@ -476,20 +476,33 @@
 }
 
 /* The period picker is the most important control, so it takes the largest
-   share of whatever space is left. */
+   share of whatever space is left. The employee picker used to live behind a
+   "More" popover; now that every filter shares this one lane, the two greedy
+   controls are the period and the employee list, and the three short
+   dropdowns (Division / Section / Type) hold a fixed, compact share. */
 .payroll-toolbar__period {
-  flex: 3 1 240px;
-  min-width: 190px;
+  flex: 3 1 230px;
+  min-width: 180px;
 }
 
 .payroll-toolbar__filter {
-  flex: 1 1 118px;
-  min-width: 96px;
+  flex: 1 1 108px;
+  min-width: 92px;
 }
 
 .payroll-toolbar__filter--narrow {
-  flex: 1 1 92px;
-  min-width: 84px;
+  flex: 0 1 92px;
+  min-width: 82px;
+}
+
+/* Multi-select: it holds employee tags, so it needs room to breathe and is the
+   control that should absorb the slack on a wide screen. */
+.payroll-toolbar__filter--wide {
+  flex: 3 1 220px;
+  min-width: 170px;
+}
+.payroll-toolbar__filter--wide .ant-select-selector {
+  overflow: hidden;
 }
 
 .payroll-toolbar__search {
@@ -497,17 +510,27 @@
   min-width: 120px;
 }
 
+@media (max-width: 991px) {
+  /* Two greedy controls cannot share one line at this width without squeezing
+     the short dropdowns below usefulness, so the employee picker takes its own. */
+  .payroll-toolbar__filter--wide {
+    flex: 1 1 100%;
+  }
+}
+
 @media (max-width: 575px) {
-  /* On a phone the segmented control and period each take a full line; the
-     remaining filters pair up two-per-row. */
+  /* On a phone the segmented control, the period and the employee picker each
+     take a full line; the three short filters share a row. */
   .payroll-toolbar__mode,
-  .payroll-toolbar__period {
+  .payroll-toolbar__period,
+  .payroll-toolbar__filter--wide {
     flex: 1 1 100%;
   }
   .payroll-toolbar__filter,
   .payroll-toolbar__filter--narrow,
   .payroll-toolbar__search {
-    flex: 1 1 calc(50% - 3px);
+    flex: 1 1 calc(33.333% - 4px);
+    min-width: 0;
   }
 }
 

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   Tabs,
   Table,
@@ -14,6 +14,8 @@ import {
   Card,
   Statistic,
   Space,
+  Input,
+  Button,
 } from "antd";
 import {
   WarningOutlined,
@@ -219,13 +221,55 @@ function AttendanceCalendar({ days = [] }) {
 /**
  * Compact, tabbed payroll breakdown (no modal wrapper). Reused by the payroll
  * page detail modal and the employee-profile payroll modal.
- * @param {{ row: object, meta?: object }} props
+ *
+ * EDITING THE DAILY BREAKDOWN
+ * ---------------------------
+ * When `onEditDay` is supplied, the four punch columns become editable. A save
+ * writes a DTRResolution for that day — the same record the DTR screen and the
+ * printed Form 48 read — and the caller then recomputes through the payroll
+ * engine. Nothing is written directly to a payroll figure: the punches remain
+ * the input and every total stays engine-derived, so the payroll register and
+ * the DTR can never disagree about what the employee worked.
+ *
+ * @param {{ row: object, meta?: object, onEditDay?: (dateKey, times) => Promise<void> }} props
  */
-export default function PayrollDetailContent({ row, meta }) {
+export default function PayrollDetailContent({ row, meta, onEditDay }) {
   const specialDays = useMemo(
     () => (row?.days || []).filter((d) => SPECIAL_TYPES.has(d.type)),
     [row],
   );
+
+  // Which day is open for editing, and the draft values for its four punches.
+  const [editingKey, setEditingKey] = useState(null);
+  const [draft, setDraft] = useState({});
+  const [savingDay, setSavingDay] = useState(false);
+
+  const beginEdit = (record) => {
+    setEditingKey(record.date);
+    setDraft({
+      timeIn: record.timeIn || "",
+      breakOut: record.breakOut || "",
+      breakIn: record.breakIn || "",
+      timeOut: record.timeOut || "",
+    });
+  };
+
+  const cancelEdit = () => {
+    setEditingKey(null);
+    setDraft({});
+  };
+
+  const commitEdit = async () => {
+    if (!onEditDay || !editingKey) return;
+    setSavingDay(true);
+    try {
+      await onEditDay(editingKey, draft);
+      setEditingKey(null);
+      setDraft({});
+    } finally {
+      setSavingDay(false);
+    }
+  };
 
   if (!row) return null;
 
@@ -614,6 +658,20 @@ export default function PayrollDetailContent({ row, meta }) {
               );
             })()}
           </Descriptions.Item>
+          {/* Only a hand-set final total breaks the gross-less-deductions
+              identity, so it is called out rather than left for someone to spot
+              in a reconciliation. Every other override re-runs the pipeline and
+              still ties out. */}
+          {row.finalTotalOverridden ? (
+            <Descriptions.Item label="Final total set by hand">
+              <Text type="warning">
+                {peso(row.computedNetPay)} computed →{" "}
+                {Number(row.netPayAdjustment) > 0 ? "+" : ""}
+                {peso(row.netPayAdjustment)} adjustment. Gross less deductions
+                does not equal net on this row.
+              </Text>
+            </Descriptions.Item>
+          ) : null}
         </Descriptions>
       ) : null}
     </>
@@ -645,34 +703,30 @@ export default function PayrollDetailContent({ row, meta }) {
       width: 100,
       render: (_, r) => <TypeTag record={r} />,
     },
-    {
-      title: "In",
-      dataIndex: "timeIn",
-      key: "timeIn",
-      width: 84,
-      render: (v) => <span style={cellStyle}>{v || "—"}</span>,
-    },
-    {
-      title: "Break Out",
-      dataIndex: "breakOut",
-      key: "breakOut",
-      width: 90,
-      render: (v) => <span style={cellStyle}>{v || "—"}</span>,
-    },
-    {
-      title: "Break In",
-      dataIndex: "breakIn",
-      key: "breakIn",
-      width: 90,
-      render: (v) => <span style={cellStyle}>{v || "—"}</span>,
-    },
-    {
-      title: "Out",
-      dataIndex: "timeOut",
-      key: "timeOut",
-      width: 84,
-      render: (v) => <span style={cellStyle}>{v || "—"}</span>,
-    },
+    ...[
+      ["In", "timeIn", 84],
+      ["Break Out", "breakOut", 90],
+      ["Break In", "breakIn", 90],
+      ["Out", "timeOut", 84],
+    ].map(([title, key, width]) => ({
+      title,
+      dataIndex: key,
+      key,
+      width: onEditDay ? width + 12 : width,
+      render: (v, r) =>
+        editingKey === r.date ? (
+          <Input
+            size="small"
+            value={draft[key]}
+            placeholder="—"
+            style={{ fontSize: 11, padding: "0 4px" }}
+            onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
+            onPressEnter={commitEdit}
+          />
+        ) : (
+          <span style={cellStyle}>{v || "—"}</span>
+        ),
+    })),
     {
       // Where this day's four times came from. Flash Fill completions and manual
       // corrections are applied by payroll exactly as the printed DTR form
@@ -733,19 +787,69 @@ export default function PayrollDetailContent({ row, meta }) {
         );
       },
     },
+    // Only present when the caller supplies a save handler, so the read-only
+    // payroll views are unchanged.
+    ...(onEditDay
+      ? [
+          {
+            title: "",
+            key: "edit",
+            width: 92,
+            fixed: "right",
+            render: (_, r) =>
+              editingKey === r.date ? (
+                <Space size={4}>
+                  <Button
+                    size="small"
+                    type="primary"
+                    loading={savingDay}
+                    onClick={commitEdit}
+                    style={{ fontSize: 11 }}
+                  >
+                    Save
+                  </Button>
+                  <Button size="small" onClick={cancelEdit} disabled={savingDay} style={{ fontSize: 11 }}>
+                    Cancel
+                  </Button>
+                </Space>
+              ) : (
+                <Button
+                  size="small"
+                  type="link"
+                  disabled={!!editingKey}
+                  onClick={() => beginEdit(r)}
+                  style={{ padding: 0, fontSize: 11 }}
+                >
+                  Edit times
+                </Button>
+              ),
+          },
+        ]
+      : []),
   ];
 
   const dailyTab = (
-    <Table
-      size="small"
-      className="payroll-detail-table"
-      rowKey="date"
-      columns={dayColumns}
-      dataSource={row.days || []}
-      pagination={false}
-      scroll={{ x: "max-content", y: 460 }}
-      locale={{ emptyText: "No daily records in this cut-off." }}
-    />
+    <>
+      {onEditDay ? (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 8 }}
+          message="Editing a day's times saves a DTR correction and recomputes this payroll."
+          description="The same correction appears on View Daily Time Record and on the printed Form 48. Times use the format shown, e.g. 7:15 AM."
+        />
+      ) : null}
+      <Table
+        size="small"
+        className="payroll-detail-table"
+        rowKey="date"
+        columns={dayColumns}
+        dataSource={row.days || []}
+        pagination={false}
+        scroll={{ x: "max-content", y: 460 }}
+        locale={{ emptyText: "No daily records in this cut-off." }}
+      />
+    </>
   );
 
   const deductionsTab = row.deductions?.length ? (
@@ -855,6 +959,7 @@ export default function PayrollDetailContent({ row, meta }) {
         {
           title: "Reference / Title",
           key: "ref",
+          width: 300,
           render: (_, r) => (
             <span className="payroll-reference-cell">
               {r.detail || r.label || "—"}
@@ -864,6 +969,7 @@ export default function PayrollDetailContent({ row, meta }) {
         {
           title: "Treatment",
           dataIndex: "remarks",
+          width: 160,
           key: "remarks",
           // width: 160,
           render: (v) => <span style={cellStyle}>{v || "—"}</span>,

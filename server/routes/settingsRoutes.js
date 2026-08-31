@@ -1,5 +1,11 @@
 import express from "express";
-import { getSettings, updateSettings, updateDtrFormSettings } from "../controllers/settingsController.js";
+import {
+	getSettings,
+	updateSettings,
+	updateDtrFormSettings,
+	getOrgChartSettings,
+	updateOrgChartSettings,
+} from "../controllers/settingsController.js";
 import { getFeatureMaintenanceStatus } from "../middleware/maintenanceMiddleware.js";
 import verifyToken from "../middleware/authMiddleware.js";
 import { requirePermissions, requireAnyPermission } from "../middleware/permissionMiddleware.js";
@@ -21,6 +27,13 @@ router.put(
 	requireAnyPermission(["canEditEmployees", "canAccessSettings"]),
 	updateDtrFormSettings
 );
+
+// Organizational chart config. The Dashboard chart reads it for every user, so
+// the GET is open to any authenticated account; editing needs settings access.
+router
+	.route("/org-chart")
+	.get(getOrgChartSettings)
+	.put(requirePermissions(["canAccessSettings"]), updateOrgChartSettings);
 
 // Feature-maintenance status (any authenticated user can fetch)
 router.get("/feature-maintenance", getFeatureMaintenanceStatus);

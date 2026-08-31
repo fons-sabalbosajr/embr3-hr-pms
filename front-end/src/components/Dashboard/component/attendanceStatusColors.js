@@ -22,6 +22,17 @@ export const STATUS_META = Object.freeze({
   // captured, and a missing scan may be leave, official travel, a training or a
   // scanner failure. Payroll decides which.
   absent: { label: "No record", color: "#cf1322" },
+  // A recorded training explains a missing scan, so it is shown as its own
+  // status rather than being reported as an unexplained gap. Without this the
+  // grid flagged whole training cohorts red and HR had to remember why.
+  training: { label: "On training", color: "#1677ff" },
+  // A holiday or a suspension of work is an office-wide statement that nobody
+  // was required to report. Counting those days as "No record" reported the
+  // whole office absent on Independence Day and on every suspended day.
+  // Deliberately not amber or orange: those already mean "late" and
+  // "incomplete" here, and a colour has to mean one thing across the page.
+  holiday: { label: "Holiday", color: "#13c2c2" },
+  suspension: { label: "Work suspended", color: "#eb2f96" },
   restDayWorked: { label: "Worked on a rest day", color: "#722ed1" },
   restDay: { label: "Rest day", color: "var(--dash-heat-rest, #e3e8ef)" },
   none: { label: "Outside the period", color: "transparent" },
@@ -33,6 +44,9 @@ export const LEGEND_ORDER = Object.freeze([
   "late",
   "incomplete",
   "absent",
+  "training",
+  "holiday",
+  "suspension",
   "restDayWorked",
   "restDay",
 ]);

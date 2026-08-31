@@ -15,12 +15,14 @@ import {
   Upload,
   Slider,
   Tabs,
+  Progress,
 } from "antd";
 import axiosInstance from "../../../api/axiosInstance";
 import { useTheme } from "../../../context/ThemeContext";
 import "./accountsettings.css";
 import useAuth from "../../../hooks/useAuth";
 import useDemoMode from "../../../hooks/useDemoMode";
+import useUploadProgress, { formatBytes } from "../../../hooks/useUploadProgress";
 import {
   UploadOutlined,
   UserOutlined,
@@ -38,6 +40,14 @@ const { Title } = Typography;
 const AccountsSettings = () => {
   const [loading, setLoading] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
+  const {
+    upload: uploadAvatar,
+    reset: resetAvatarUpload,
+    percent: avatarPercent,
+    status: avatarStatus,
+    loadedBytes: avatarLoaded,
+    totalBytes: avatarTotal,
+  } = useUploadProgress();
   const [pwdModalOpen, setPwdModalOpen] = useState(false);
   const [pendingNewPassword, setPendingNewPassword] = useState("");
   const [confirmToken, setConfirmToken] = useState("");
@@ -127,6 +137,7 @@ const AccountsSettings = () => {
     const reader = new FileReader();
     reader.onload = () => {
       setImageSrc(reader.result);
+      resetAvatarUpload();
       setCropModalOpen(true);
     };
     reader.readAsDataURL(file);
@@ -174,7 +185,10 @@ const AccountsSettings = () => {
       const blob = await getCroppedBlob(imageSrc, croppedAreaPixels);
       const formData = new FormData();
       formData.append('avatar', new File([blob], 'avatar.jpg', { type: 'image/jpeg' }));
-      const res = await axiosInstance.post('/users/avatar', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+      // Reports real byte progress instead of an indefinite spinner — see
+      // hooks/useUploadProgress.js.
+      const data = await uploadAvatar('/users/avatar', formData);
+      const res = { data };
       const avatarUrl = res.data?.avatarUrl;
       if (avatarUrl) {
         // Skip cache-busting for data: URLs (base64) – they are unique by content
@@ -429,7 +443,10 @@ const AccountsSettings = () => {
         open={cropModalOpen}
         onOk={uploadCropped}
         okButtonProps={{ loading: avatarUploading }}
-        onCancel={() => setCropModalOpen(false)}
+        onCancel={() => {
+          setCropModalOpen(false);
+          resetAvatarUpload();
+        }}
         width={560}
       >
         <div style={{ position: 'relative', width: '100%', height: 320, background: '#000', borderRadius: 4, overflow: 'hidden' }}>
@@ -452,6 +469,36 @@ const AccountsSettings = () => {
             />
           )}
         </div>
+        {/* Real upload progress. The bar holds at 99% while the server stores
+            the image, and says so — reaching 100% only means the bytes left the
+            browser, and a bar parked at "100%" for several seconds reads as a
+            hang. */}
+        {avatarStatus !== 'idle' && (
+          <div style={{ marginTop: 12 }}>
+            <Progress
+              percent={avatarPercent}
+              status={
+                avatarStatus === 'error'
+                  ? 'exception'
+                  : avatarStatus === 'done'
+                  ? 'success'
+                  : 'active'
+              }
+              size="small"
+            />
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {avatarStatus === 'finalizing'
+                ? 'Saving to Google Drive…'
+                : avatarStatus === 'done'
+                ? 'Upload complete'
+                : avatarStatus === 'error'
+                ? 'Upload failed'
+                : avatarTotal
+                ? `Uploading ${formatBytes(avatarLoaded)} of ${formatBytes(avatarTotal)}`
+                : 'Uploading…'}
+            </Typography.Text>
+          </div>
+        )}
         <div style={{ marginTop: 12 }}>
           <Space align="center" style={{ width: '100%' }}>
             <Button

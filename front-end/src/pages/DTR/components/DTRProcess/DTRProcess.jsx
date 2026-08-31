@@ -19,6 +19,7 @@ import {
   Select,
   Table,
   Checkbox,
+  Skeleton,
 } from "antd";
 import {
   EyeOutlined,
@@ -43,6 +44,8 @@ import {
   generateDTRPdf,
   generateBatchDTRPdf,
 } from "../../../../../utils/generateDTRpdf";
+import { fetchLeaveOffsetDaysBulk } from "../../../../../utils/leaveOffsetDays";
+import { trainingSpan, trainingCoversDay } from "../../../../utils/trainingSpan";
 import { resolveTimePunches } from "../../../../../utils/resolveTimePunches";
 import { mapTimeRecordsToDtrFields } from "../../../../../utils/mapTimeRecords";
 import {
@@ -57,6 +60,7 @@ import isSameOrAfter from "dayjs/plugin/isSameOrAfter";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
 import axiosInstance from "../../../../api/axiosInstance";
+import { fetchAllMergedLogs as fetchMergedDtrLogs } from "../../../../utils/fetchMergedDtrLogs";
 import useLoading from "../../../../hooks/useLoading";
 import {
   swalSuccess,
@@ -225,6 +229,9 @@ const CACHE_KEY_SELECTION = "dtr_process_selection";
 const CACHE_KEY_LOGS = "dtr_process_logs";
 const CACHE_KEY_RESOLUTIONS = "dtr_process_resolutions";
 
+/** One shared empty list, so "this employee has no trainings" is a stable value. */
+const EMPTY_TRAININGS = Object.freeze([]);
+
 const DTRProcess = ({ currentUser }) => {
   const { withLoading } = useLoading();
   const restoredFromCache = useRef(false);
@@ -281,6 +288,9 @@ const DTRProcess = ({ currentUser }) => {
 
   // WFH day tracking: { [empId]: { [dateKey]: true } }
   const [wfhDays, setWfhDays] = useState({});
+  // Approved leave / offset (CTO) filings for the selected cut-off, expanded to
+  // one marker per employee per day. Fetched in ONE request for the whole grid.
+  const [leaveOffsetDays, setLeaveOffsetDays] = useState({});
 
   // Auto-fill state
   const [autoFillPending, setAutoFillPending] = useState(false);
@@ -429,32 +439,13 @@ const DTRProcess = ({ currentUser }) => {
         selectedRecord?.DTR_Cut_Off?.end,
       ).format("YYYY-MM-DD");
 
-      const fetchAllMergedLogs = async (baseParams) => {
-        const limit = 500;
-        let page = 1;
-        let total = 0;
-        let allLogs = [];
-        while (true) {
-          const res = await axiosInstance.get(`/dtrlogs/merged`, {
-            params: {
-              ...baseParams,
-              page,
-              limit,
-            },
-          });
-          const payload = Array.isArray(res.data) ? res.data : res.data?.data;
-          const metaTotal = res.data?.total || 0;
-          total = Math.max(total, metaTotal);
-          const batch = Array.isArray(payload) ? payload : [];
-          allLogs = allLogs.concat(batch);
-          setDtrLogsProgress({ loaded: allLogs.length, total });
-          if (batch.length < limit) break;
-          if (allLogs.length >= total && total > 0) break;
-          page += 1;
-          if (page > 100) break; // safety guard
-        }
-        return { allLogs, total };
-      };
+      // Pages after the first go out together rather than one behind the next,
+      // which is what took a month-long cut-off from ~22 s to ~3 s. See
+      // src/utils/fetchMergedDtrLogs.js for the measurements.
+      const fetchAllMergedLogs = (baseParams) =>
+        fetchMergedDtrLogs(axiosInstance, baseParams, (loaded, total) =>
+          setDtrLogsProgress({ loaded, total }),
+        );
 
       const commonParams = {
         empIds: employeeEmpIds.join(","),
@@ -1054,12 +1045,16 @@ const DTRProcess = ({ currentUser }) => {
   useEffect(() => {
     let data = sortEmployees(employees);
 
-    if (searchText) {
-      data = data.filter(
-        (emp) =>
-          emp.name?.toLowerCase().includes(searchText.toLowerCase()) ||
-          emp.empNo?.toLowerCase().includes(searchText.toLowerCase()) ||
-          emp.empId?.toLowerCase().includes(searchText.toLowerCase()),
+    // Trimmed, because a trailing space pasted along with an employee number
+    // matched nothing and looked like the record was missing. Section and
+    // division are searched too: the filter bar offers a section dropdown, so
+    // typing a section name here and getting no rows was a surprise.
+    const needle = searchText.trim().toLowerCase();
+    if (needle) {
+      data = data.filter((emp) =>
+        [emp.name, emp.empNo, emp.empId, emp.sectionOrUnit, emp.division].some((field) =>
+          String(field || "").toLowerCase().includes(needle),
+        ),
       );
     }
 
@@ -1204,30 +1199,26 @@ const DTRProcess = ({ currentUser }) => {
       );
       const cutEnd = parseInLocalTz(records[0].DTR_Cut_Off.end).endOf("day");
 
-      // Helper to paginate /dtrlogs/merged
+      // Helper to paginate /dtrlogs/merged. Pages after the first are fetched
+      // together — see src/utils/fetchMergedDtrLogs.js. `multiTotalFetched`
+      // accumulates across the selected records, so progress keeps climbing
+      // rather than restarting at each one.
       let multiTotalFetched = 0;
       let multiTotalExpected = 0;
       const fetchAllMergedLogs = async (baseParams) => {
-        const limit = 500;
-        let page = 1;
-        let total = 0;
-        let allLogs = [];
-        while (true) {
-          const res = await axiosInstance.get(`/dtrlogs/merged`, {
-            params: { ...baseParams, page, limit },
-          });
-          const payload = Array.isArray(res.data) ? res.data : res.data?.data;
-          const metaTotal = res.data?.total || 0;
-          total = Math.max(total, metaTotal);
-          const batch = Array.isArray(payload) ? payload : [];
-          allLogs = allLogs.concat(batch);
-          multiTotalFetched += batch.length;
-          setDtrLogsProgress({ loaded: multiTotalFetched, total: multiTotalExpected || total });
-          if (batch.length < limit) break;
-          if (allLogs.length >= total && total > 0) break;
-          page += 1;
-          if (page > 100) break;
-        }
+        let fetchedHere = 0;
+        const { allLogs } = await fetchMergedDtrLogs(
+          axiosInstance,
+          baseParams,
+          (loaded, total) => {
+            fetchedHere = loaded;
+            setDtrLogsProgress({
+              loaded: multiTotalFetched + loaded,
+              total: multiTotalExpected || multiTotalFetched + total,
+            });
+          },
+        );
+        multiTotalFetched += fetchedHere;
         return allLogs;
       };
 
@@ -1762,6 +1753,9 @@ const DTRProcess = ({ currentUser }) => {
                 : null,
               name: s.title,
               type: "Suspension",
+              // Carried through so View DTR can name the time work was actually
+              // suspended, the same way the printed form does.
+              startTime: s.startTime || "",
               scope: s.scope,
               location: s.location,
               referenceType: s.referenceType,
@@ -1779,6 +1773,34 @@ const DTRProcess = ({ currentUser }) => {
       }
     }
     getHolidays();
+  }, [selectedRecord]);
+
+  // The trainings handed to the View DTR modal. Memoised because the modal now
+  // rebuilds its rows when this prop changes: `employeeTrainings[id] || []`
+  // minted a fresh empty array on every render of this page, which would have
+  // rebuilt the table on every keystroke in the search box.
+  const selectedEmployeeTrainings = useMemo(
+    () => (selectedEmployee?.empId && employeeTrainings[selectedEmployee.empId]) || EMPTY_TRAININGS,
+    [employeeTrainings, selectedEmployee]
+  );
+
+  // Approved leave / offset filings for the whole cut-off, in one request.
+  useEffect(() => {
+    let cancelled = false;
+    async function loadLeaveOffsets() {
+      if (!selectedRecord?.DTR_Cut_Off?.start) {
+        setLeaveOffsetDays({});
+        return;
+      }
+      const start = parseInLocalTz(selectedRecord.DTR_Cut_Off.start).format("YYYY-MM-DD");
+      const end = parseInLocalTz(selectedRecord.DTR_Cut_Off.end).format("YYYY-MM-DD");
+      const map = await fetchLeaveOffsetDaysBulk(start, end);
+      if (!cancelled) setLeaveOffsetDays(map);
+    }
+    loadLeaveOffsets();
+    return () => {
+      cancelled = true;
+    };
   }, [selectedRecord]);
 
   useEffect(() => {
@@ -1807,24 +1829,39 @@ const DTRProcess = ({ currentUser }) => {
         const endD = dayjs(selectedRecord.DTR_Cut_Off.end);
 
         const inRange = list.filter((t) => {
-          const s = dayjs(t?.trainingDate?.[0]);
-          const e = dayjs(t?.trainingDate?.[1]);
+          // `trainingDate` may hold one date, two ends, or every attended day,
+          // so the span is its min and max. Reading index 1 as the end dropped
+          // single-day trainings entirely and cut listed multi-day ones short.
+          const span = trainingSpan(t);
+          if (!span) return false;
+          const s = dayjs(span.first);
+          const e = dayjs(span.last);
           if (!s.isValid() || !e.isValid()) return false;
           return (
             s.isSameOrBefore(endD, "day") && e.isSameOrAfter(startD, "day")
           );
         });
 
-        // Map per employee
-        const empSet = new Set(employees.map((e) => e.empId).filter(Boolean));
+        // Map per employee. Participation may be recorded against any of an
+        // employee's biometric IDs, so alternates resolve back to the primary.
+        const primaryByAnyId = new Map();
+        employees.forEach((emp) => {
+          if (!emp?.empId) return;
+          [emp.empId, ...(emp.alternateEmpIds || [])]
+            .filter(Boolean)
+            // Trimmed on both sides: a stray space in an imported participant
+            // row is enough to detach a training from its employee.
+            .forEach((id) => primaryByAnyId.set(String(id).trim(), emp.empId));
+        });
         const map = {};
         inRange.forEach((t) => {
           const parts = Array.isArray(t.participants) ? t.participants : [];
           parts.forEach((p) => {
             if (!p?.empId) return;
-            if (!empSet.has(p.empId)) return;
-            if (!map[p.empId]) map[p.empId] = [];
-            map[p.empId].push(t);
+            const primary = primaryByAnyId.get(String(p.empId).trim());
+            if (!primary) return;
+            if (!map[primary]) map[primary] = [];
+            if (!map[primary].includes(t)) map[primary].push(t);
           });
         });
 
@@ -2241,7 +2278,13 @@ const DTRProcess = ({ currentUser }) => {
     // Opening the manual Flash Fill tool is an explicit "refresh/re-run" action,
     // so clear any cached "already filled" marker for this record/cut-off.
     const ctx = buildFlashFillCtx();
-    if (ctx) clearFlashFillDone(ctx);
+    if (ctx) {
+      clearFlashFillDone(ctx);
+      // The session record has to be cleared alongside the stored marker, or a
+      // deliberate manual re-run would still be suppressed by this session's
+      // earlier dismissal.
+      flashFillAnsweredRef.current.delete(`${ctx.recordId}|${ctx.start}|${ctx.end}`);
+    }
     setFillDivisionFilter(null);
     setFillSectionFilter(null);
     setFillEmpTypeFilter(null);
@@ -2283,6 +2326,44 @@ const DTRProcess = ({ currentUser }) => {
     return { recordId: String(selectedRecord._id), start, end };
   }, [selectedRecord]);
 
+  /**
+   * Cut-offs whose Flash Fill prompt has already been answered in this session.
+   *
+   * The localStorage marker is the durable record, but it is only written when
+   * a run FINISHES. Answering the chooser with Skip, the X or the mask wrote
+   * nothing, so the prompt reappeared on the very next selection of the same
+   * record — which is the nag being reported. A dismissal is an answer, so it
+   * now settles the question too.
+   *
+   * The ref backs the marker up rather than replacing it: localStorage can be
+   * unavailable (private window, storage disabled) and `markFlashFillDone` is a
+   * silent no-op there, which would leave the prompt un-suppressible.
+   */
+  const flashFillAnsweredRef = useRef(new Set());
+
+  const flashFillKeyOf = (ctx) =>
+    ctx ? `${ctx.recordId}|${ctx.start}|${ctx.end}` : null;
+
+  /** Record that the chooser has been answered for this cut-off, however. */
+  const dismissFlashFillPrompt = useCallback(
+    (how) => {
+      const ctx = buildFlashFillCtx();
+      if (!ctx) return;
+      flashFillAnsweredRef.current.add(flashFillKeyOf(ctx));
+      markFlashFillDone(ctx, { dismissed: how, at: Date.now() });
+    },
+    [buildFlashFillCtx],
+  );
+
+  /** True once this cut-off's prompt has been answered, by either record. */
+  const flashFillAlreadyAnswered = useCallback(() => {
+    const ctx = buildFlashFillCtx();
+    if (!ctx) return false;
+    return (
+      flashFillAnsweredRef.current.has(flashFillKeyOf(ctx)) || isFlashFillDone(ctx)
+    );
+  }, [buildFlashFillCtx]);
+
   const runAutoFill = async (empTypeFilter) => {
     if (!selectedRecord || autoFillRunning) return;
     const cutStart = parseInLocalTz(selectedRecord.DTR_Cut_Off.start);
@@ -2300,6 +2381,11 @@ const DTRProcess = ({ currentUser }) => {
     if (!targetEmployees.length) {
       setAutoFillRunning(false);
       setAutoFillPending(false);
+      setAutoFillModalVisible(false);
+      // Nothing to fill still settles the question for this cut-off. Without
+      // this the marker was never written, so re-selecting the record opened
+      // the chooser again to offer a job with no work in it.
+      dismissFlashFillPrompt("nothing-to-fill");
       return;
     }
 
@@ -2402,7 +2488,10 @@ const DTRProcess = ({ currentUser }) => {
     // Remember that this record/cut-off has been Flash-Filled so the automatic
     // chooser does not pop up again on re-selection.
     const ctx = buildFlashFillCtx();
-    if (ctx) markFlashFillDone(ctx, { filled: totalFilled, processed: total });
+    if (ctx) {
+      flashFillAnsweredRef.current.add(`${ctx.recordId}|${ctx.start}|${ctx.end}`);
+      markFlashFillDone(ctx, { filled: totalFilled, processed: total });
+    }
 
     // Batch summary
     swalInfo(
@@ -2415,14 +2504,20 @@ const DTRProcess = ({ currentUser }) => {
   // (cached) — HR can still re-run manually via the toolbar Auto-fill button.
   useEffect(() => {
     if (autoFillPending && !dtrLogsLoading && !autoFillRunning && fillWorkDates.length > 0 && employees.length > 0) {
-      const ctx = buildFlashFillCtx();
-      if (ctx && isFlashFillDone(ctx)) {
+      if (flashFillAlreadyAnswered()) {
         setAutoFillPending(false);
         return;
       }
       setAutoFillModalVisible(true);
     }
-  }, [autoFillPending, dtrLogsLoading, autoFillRunning, fillWorkDates, employees, buildFlashFillCtx]);
+  }, [
+    autoFillPending,
+    dtrLogsLoading,
+    autoFillRunning,
+    fillWorkDates,
+    employees,
+    flashFillAlreadyAnswered,
+  ]);
 
   const startFill = async () => {
     if (!selectedRecord) return;
@@ -2671,6 +2766,7 @@ const DTRProcess = ({ currentUser }) => {
               trainingLoading={trainingLoading}
               fillResolutions={fillResolutions}
               wfhDays={wfhDays}
+              leaveOffsetDays={leaveOffsetDays}
               getEmployeeDayLogs={(emp, dateKey) => {
                 const ids = [emp.empId, ...(emp.alternateEmpIds || [])].filter(
                   Boolean,
@@ -2682,26 +2778,15 @@ const DTRProcess = ({ currentUser }) => {
               }}
               getTrainingDetailsOnDay={(emp, dateKey) => {
                 const trainings = employeeTrainings[emp.empId] || [];
-                return trainings.find((t) => {
-                  const d = parseInLocalTz(dateKey);
-                  // Check per-participant attendanceDates first
-                  const participant = (t.participants || []).find(
-                    (p) => p.empId === emp.empId,
-                  );
-                  if (participant?.attendanceDates?.length) {
-                    return participant.attendanceDates.some((ad) =>
-                      parseInLocalTz(ad).isSame(d, "day"),
-                    );
-                  }
-                  // Fallback to full training date range
-                  const start = parseInLocalTz(t.trainingDate?.[0]);
-                  const end = parseInLocalTz(t.trainingDate?.[1]);
-                  if (!start.isValid() || !end.isValid()) return false;
-                  return (
-                    d.isSameOrAfter(start, "day") &&
-                    d.isSameOrBefore(end, "day")
-                  );
-                });
+                const d = parseInLocalTz(dateKey);
+                const ids = new Set(
+                  [emp.empId, ...(emp.alternateEmpIds || [])]
+                    .filter(Boolean)
+                    .map((v) => String(v).trim()),
+                );
+                return trainings.find((t) =>
+                  trainingCoversDay(t, d, parseInLocalTz, ids),
+                );
               }}
             />
           ) : (
@@ -2719,6 +2804,7 @@ const DTRProcess = ({ currentUser }) => {
       trainingLoading,
       fillResolutions,
       wfhDays,
+      leaveOffsetDays,
     ],
   );
 
@@ -2844,6 +2930,8 @@ const DTRProcess = ({ currentUser }) => {
           dateRangeFilter={dateRangeFilter}
           setDateRangeFilter={setDateRangeFilter}
           selectedRecord={selectedRecord}
+          filteredCount={filteredEmployees.length}
+          totalCount={employees.length}
         />
 
         <Space size={4}>
@@ -2909,35 +2997,50 @@ const DTRProcess = ({ currentUser }) => {
         <Spin size="large" style={{ display: "block", margin: "48px auto" }} />
       ) : (
         <>
-          {dtrLogsLoading && dtrLogsProgress.total > 0 && (
+          {dtrLogsLoading && (
             <div style={{ marginBottom: 12, padding: "8px 0" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
                 <Spin size="small" />
                 <span style={{ fontSize: 13, color: "#555" }}>
-                  Loading time records... {dtrLogsProgress.loaded.toLocaleString()} / {dtrLogsProgress.total.toLocaleString()}
+                  {dtrLogsProgress.total > 0
+                    ? `Loading time records… ${dtrLogsProgress.loaded.toLocaleString()} / ${dtrLogsProgress.total.toLocaleString()}`
+                    : "Preparing time records…"}
                 </span>
               </div>
               <Progress
-                percent={Math.round((dtrLogsProgress.loaded / dtrLogsProgress.total) * 100)}
+                percent={
+                  dtrLogsProgress.total > 0
+                    ? Math.round((dtrLogsProgress.loaded / dtrLogsProgress.total) * 100)
+                    : 0
+                }
                 size="small"
                 status="active"
               />
             </div>
           )}
-          <DTRTable
-          columns={columns}
-          dataSource={filteredEmployees}
-          loading={dtrLogsLoading}
-          dtrDays={dtrDays}
-          dtrLogs={dtrLogs}
-          selectedRecord={selectedRecord}
-          hasAnyDTRLogs={hasAnyDTRLogs}
-          handleViewDTR={handleViewDTR}
-          handlePrintSelected={handlePrintSelected}
-          handleAddToPrinterTray={handleAddToPrinterTray}
-          selectedDtrRecord={selectedDtrRecord}
-          rowSelection={selectedDtrRecord.length > 0 ? rowSelection : null}
-        />
+          {/* The day tiles are only meaningful once the WHOLE cut-off has
+              arrived. Rendering the table against a half-loaded (or previously
+              cached) log set made records appear, change and disappear as pages
+              streamed in, so the grid is held behind a skeleton until the data
+              is complete and consistent. */}
+          {dtrLogsLoading ? (
+            <Skeleton active title={false} paragraph={{ rows: 8 }} />
+          ) : (
+            <DTRTable
+              columns={columns}
+              dataSource={filteredEmployees}
+              loading={false}
+              dtrDays={dtrDays}
+              dtrLogs={dtrLogs}
+              selectedRecord={selectedRecord}
+              hasAnyDTRLogs={hasAnyDTRLogs}
+              handleViewDTR={handleViewDTR}
+              handlePrintSelected={handlePrintSelected}
+              handleAddToPrinterTray={handleAddToPrinterTray}
+              selectedDtrRecord={selectedDtrRecord}
+              rowSelection={selectedDtrRecord.length > 0 ? rowSelection : null}
+            />
+          )}
         </>
       )}
 
@@ -2962,7 +3065,7 @@ const DTRProcess = ({ currentUser }) => {
           dtrLogs={dtrLogs}
           selectedRecord={selectedRecord}
           holidaysPH={allHolidays}
-          trainings={employeeTrainings[selectedEmployee.empId] || []}
+          trainings={selectedEmployeeTrainings}
           trainingLoading={trainingLoading}
           onSaveToTray={handleAddToPrinterTray}
           onPreviewForm48={handlePrintSelected}
@@ -2984,6 +3087,8 @@ const DTRProcess = ({ currentUser }) => {
           } else {
             setAutoFillModalVisible(false);
             setAutoFillPending(false);
+            // Closing IS an answer — don't ask again for this cut-off.
+            dismissFlashFillPrompt("closed");
           }
         }}
         footer={autoFillRunning ? (
@@ -2995,7 +3100,13 @@ const DTRProcess = ({ currentUser }) => {
           </Button>
         ) : (
           <Space>
-            <Button onClick={() => { setAutoFillModalVisible(false); setAutoFillPending(false); }}>
+            <Button
+              onClick={() => {
+                setAutoFillModalVisible(false);
+                setAutoFillPending(false);
+                dismissFlashFillPrompt("skipped");
+              }}
+            >
               Skip
             </Button>
             <Button

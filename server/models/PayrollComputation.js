@@ -183,6 +183,13 @@ const payrollComputationSchema = new mongoose.Schema(
     totalDeductions: { type: Number },
     netPay: { type: Number },
     netCutoffSalary: { type: Number },
+    // When HR sets the final total by hand, `netPay` stops being
+    // `grossPay - totalDeductions`. These persist what the engine had computed
+    // and how far the typed figure moved from it, so a saved record can still be
+    // reconciled long after the run. `netPayAdjustment` is 0 on ordinary rows.
+    computedNetPay: { type: Number },
+    netPayAdjustment: { type: Number, default: 0 },
+    finalTotalOverridden: { type: Boolean, default: false },
     remarks: { type: String },
 
     days: { type: [payrollDaySchema], default: [] },

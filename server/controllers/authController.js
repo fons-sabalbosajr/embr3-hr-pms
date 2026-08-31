@@ -12,6 +12,7 @@ import {
   sendNewSignupNotificationEmail,
 } from "../utils/email.js";
 import { uploadToDrive } from "../utils/googleDrive.js";
+import { resolveDriveFolder } from "../utils/attachmentStorage.js";
 import { validatePassword } from "../utils/validatePassword.js";
 import Settings from "../models/Settings.js";
 import fs from 'fs';
@@ -1032,10 +1033,12 @@ export const uploadAvatar = async (req, res) => {
       } catch (_) {}
       return res.status(200).json({ message: 'Avatar updated', avatarUrl });
     } else {
-      // Google Drive storage (best for Render Free: no persistent disk)
-      const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID_IMAGE || process.env.GOOGLE_DRIVE_FOLDER_ID;
+      // Google Drive storage (best for Render Free: no persistent disk).
+      // Routed through the shared image/document resolver so an avatar lands in
+      // the same "images" folder as every other picture the app stores.
+      const folderId = resolveDriveFolder('image');
       if (!folderId) {
-        return res.status(503).json({ message: 'Drive storage not configured. Set GOOGLE_DRIVE_FOLDER_ID_IMAGE or GOOGLE_DRIVE_FOLDER_ID, and provide Service Account credentials.' });
+        return res.status(503).json({ message: 'Drive storage not configured. Set GOOGLE_DRIVE_FOLDER_ID_IMAGE (or GOOGLE_DRIVE_FOLDER_ID) and provide Google credentials.' });
       }
       const safeName = `${userId}_${Date.now()}_${(file.originalname || 'avatar').replace(/[^a-zA-Z0-9._-]/g, '_')}`;
 
@@ -1083,7 +1086,7 @@ export const uploadAvatar = async (req, res) => {
     if (msg.includes('service accounts do not have storage quota')) {
       return res.status(500).json({
         message:
-          "Upload failed: Service Account has no storage quota. Please set GOOGLE_DRIVE_FOLDER_ID_IMAGE to a Shared Drive folder and share it with the service account, or enable domain-wide delegation.",
+          "Upload failed: the service account has no Drive storage of its own, so it cannot own the file. Either point GOOGLE_DRIVE_FOLDER_ID_IMAGE at a Shared Drive folder (Google Workspace only), or authorise a real Google account with `node scripts/googleOauthSetup.js` — that is the option that works with a personal Drive.",
       });
     }
     if (msg.includes('insufficient') && msg.includes('permission')) {

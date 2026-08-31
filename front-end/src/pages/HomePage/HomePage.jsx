@@ -51,6 +51,7 @@ import useDemoMode from "../../hooks/useDemoMode";
 import useAuth from "../../hooks/useAuth";
 import { secureStore, secureGet } from "../../../utils/secureStorage";
 import emblogo from "../../assets/emblogo.svg";
+import { suspensionLabel } from "../../utils/suspensionLabel";
 import axiosInstance from "../../api/axiosInstance";
 
 import Dashboard from "../../components/Dashboard/Dashboard";
@@ -67,6 +68,7 @@ import DTRProcess from "../DTR/components/DTRProcess/DTRProcess";
 import DTRReports from "../DTR/DTRReports/DTRReports";
 import Holidays from "../Holidays/Holidays";
 import RecordConfigSettings from "../../components/Settings/RecordConfigSettings/RecordConfigSettings";
+import OrgChartSettings from "../../components/Settings/OrgChartSettings/OrgChartSettings";
 import TimekeepingSettings from "../../components/Settings/TimekeepingSettings/TimekeepingSettings";
 import VeraSettings from "../../components/Settings/VeraSettings/VeraSettings";
 import VeraChat from "../../components/Vera/VeraChat";
@@ -148,6 +150,10 @@ const HomePage = () => {
 
   // Per-feature maintenance status
   const [featureMaintenance, setFeatureMaintenance] = useState({});
+  // Whole-system maintenance. Only a developer ever sees the app while this is
+  // on — everyone else is held at a 503 — so without a banner it is easy to
+  // finish a release and leave the system shut to HR without noticing.
+  const [systemMaintenance, setSystemMaintenance] = useState(null);
 
   // Listen for permission revocations and redirect if user loses access to current page
   useEffect(() => {
@@ -198,8 +204,10 @@ const HomePage = () => {
         );
         if (data.isDeveloper) {
           setFeatureMaintenance({}); // Developers see everything
+          setSystemMaintenance(data.maintenance?.active ? data.maintenance : null);
         } else {
           setFeatureMaintenance(data.features || {});
+          setSystemMaintenance(null);
         }
       } catch {}
     };
@@ -716,6 +724,11 @@ const HomePage = () => {
             label: "Deductions",
             permissions: ["canChangeDeductions"],
           },
+          {
+            key: "/settings/organization",
+            label: "Organizational Chart",
+            permissions: ["canAccessSettings"],
+          },
           // {
           //   key: "/settings/record-config",
           //   label: "Record Configuration Settings",
@@ -1008,6 +1021,9 @@ const HomePage = () => {
             endDate: s.endDate ? dayjs(s.endDate).format("YYYY-MM-DD") : null,
             name: s.title || s.name,
             type: "Suspension",
+            // The hour work was actually suspended, so an employee's own view
+            // names the same thing the DTR form does.
+            startTime: s.startTime || "",
           }));
           allHolidays = [
             ...phHolidays.map((h) => ({
@@ -1033,7 +1049,7 @@ const HomePage = () => {
           });
           if (!found) return "";
           return found.type === "Suspension"
-            ? `Suspension: ${found.name}`
+            ? suspensionLabel(found, dateKey)
             : found.name || "Holiday";
         };
 
@@ -2384,6 +2400,36 @@ const HomePage = () => {
             className="main-content"
           >
             <div className="content-wrapper">
+              {systemMaintenance && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  banner
+                  style={{ marginBottom: 12 }}
+                  message="Maintenance mode is ON — HR users cannot reach the system"
+                  description={
+                    <>
+                      {systemMaintenance.message ||
+                        "No message is configured for the people being turned away."}
+                      {systemMaintenance.endDate
+                        ? ` It lifts automatically on ${dayjs(systemMaintenance.endDate).format(
+                            "MMM D, YYYY h:mm A"
+                          )}.`
+                        : " It stays on until it is switched off."}
+                    </>
+                  }
+                  action={
+                    <Button
+                      size="small"
+                      onClick={() =>
+                        navigate("/settings/developer?tab=system-maintenance")
+                      }
+                    >
+                      Open System Maintenance
+                    </Button>
+                  }
+                />
+              )}
               <Routes>
                 <Route
                   path="/"
@@ -2500,6 +2546,14 @@ const HomePage = () => {
                       requiredPermissions={["canChangeDeductions"]}
                     >
                       <DeductionSettings />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/organization"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canAccessSettings"]}>
+                      <OrgChartSettings />
                     </ProtectedRoute>
                   }
                 />

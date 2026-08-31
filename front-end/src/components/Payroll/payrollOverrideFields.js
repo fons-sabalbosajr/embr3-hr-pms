@@ -82,6 +82,16 @@ export const OVERRIDABLE_FIELDS = [
     min: 0,
     hint: "Use for a tax-exemption certificate or a manual adjustment.",
   },
+  {
+    value: "netPay",
+    label: "Final Total (Net Pay)",
+    kind: "money",
+    min: 0,
+    // Flagged so the modal can hide it unless Payroll Settings switches it on,
+    // and so the warning below is shown only for this field.
+    finalTotal: true,
+    hint: "Sets the take-home figure directly. Every other override feeds the computation and lets it re-run; this one replaces the result, so gross less deductions will no longer equal net. The difference is recorded as an adjustment on the record.",
+  },
 ];
 
 export const FIELD_BY_KEY = Object.fromEntries(

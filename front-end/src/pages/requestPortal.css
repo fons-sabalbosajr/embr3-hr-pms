@@ -1,0 +1,479 @@
+/* ═════════════════════════════════════════════════════════════════
+   REQUEST PORTAL — shared shell for the public DTR / Payslip request
+   pages. Mirrors the landing page design language:
+   Palette: #001529 (navy), #003d6b (brand), #1677ff (blue),
+            #52c41a (green), #f0f2f5 (bg), #ffffff, #141414
+   ════════════════════════════════════════════════════════════════ */
+
+.rq-page {
+  --rq-navy: #001529;
+  --rq-brand: #003d6b;
+  --rq-blue: #1677ff;
+  --rq-green: #52c41a;
+  --rq-white: #ffffff;
+  --rq-text: #141414;
+  --rq-muted: #8c8c8c;
+  --rq-border: #e8edf3;
+
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(20px, 4vw, 56px) clamp(14px, 3vw, 32px);
+  background: linear-gradient(135deg, #001529 0%, #003d6b 28%, #00553a 60%, #006644 100%);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+}
+
+/* Photographic ground kept behind the gradient so the page still reads as
+   the EMB portal without washing out the corporate palette. */
+.rq-page__bg {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  opacity: 0.16;
+  pointer-events: none;
+}
+.rq-page__glow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(900px 420px at 12% 6%, rgba(22, 119, 255, 0.28), transparent 62%),
+    radial-gradient(760px 380px at 88% 92%, rgba(82, 196, 26, 0.22), transparent 62%);
+  pointer-events: none;
+}
+
+.rq-shell {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1100px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 56px);
+  align-items: center;
+  animation: rqFadeUp 0.5s ease-out both;
+}
+
+/* ── LEFT / INFO COLUMN ──────────────────────────────────────────── */
+.rq-aside {
+  color: #fff;
+  min-width: 0;
+}
+.rq-aside__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.rq-aside__logo {
+  width: 42px;
+  height: 42px;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.35));
+}
+.rq-aside__logo--bp {
+  width: auto;
+  height: 38px;
+}
+.rq-aside__brand-name {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  line-height: 1.3;
+}
+.rq-aside__brand-sub {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.6);
+  font-weight: 500;
+}
+.rq-tag {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  border-radius: 100px;
+  padding: 4px 14px;
+  margin-bottom: 14px;
+}
+.rq-aside__title {
+  color: #fff !important;
+  font-weight: 800 !important;
+  font-size: clamp(26px, 3.4vw, 38px) !important;
+  line-height: 1.18 !important;
+  margin: 0 0 12px !important;
+}
+.rq-aside__sub {
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 15px;
+  line-height: 1.7;
+  margin: 0;
+}
+.rq-aside__list {
+  list-style: none;
+  padding: 0;
+  margin: 26px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.rq-aside__list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.75);
+  line-height: 1.55;
+}
+.rq-aside__check {
+  color: var(--rq-green);
+  font-size: 15px;
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+/* ── STATUS / CUT-OFF INDICATOR ──────────────────────────────────── */
+.rq-status {
+  margin-top: 26px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.rq-status__icon {
+  height: 40px;
+  width: 40px;
+  min-width: 40px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #1677ff, #52c41a);
+  color: #fff;
+  font-size: 18px;
+  box-shadow: 0 6px 16px rgba(22, 119, 255, 0.3);
+}
+.rq-status__body {
+  flex: 1;
+  min-width: 0;
+}
+.rq-status__label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+  margin-bottom: 4px;
+}
+.rq-status__value {
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+  word-break: break-word;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rq-status__value--muted {
+  font-weight: 500;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* Status pills — one shared shape, three states. */
+.rq-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+}
+.rq-pill--ok {
+  background: rgba(82, 196, 26, 0.16);
+  border: 1px solid rgba(82, 196, 26, 0.45);
+  color: #b7f0a0;
+}
+.rq-pill--warn {
+  background: rgba(250, 173, 20, 0.16);
+  border: 1px solid rgba(250, 173, 20, 0.45);
+  color: #ffd88a;
+}
+.rq-pill--load {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* Loading placeholder for the cut-off strip. */
+.rq-skel {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.1) 25%,
+    rgba(255, 255, 255, 0.22) 37%,
+    rgba(255, 255, 255, 0.1) 63%
+  );
+  background-size: 400% 100%;
+  animation: rqShimmer 1.4s ease infinite;
+}
+.rq-skel--wide { width: 74%; }
+.rq-skel--narrow { width: 46%; margin-top: 8px; }
+
+/* ── RIGHT / FORM CARD ───────────────────────────────────────────── */
+.rq-card.ant-card {
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 18px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 28px 64px rgba(0, 8, 20, 0.42);
+}
+.rq-card.ant-card .ant-card-body {
+  padding: 0;
+}
+.rq-card__head {
+  background: linear-gradient(135deg, #001529 0%, #003d6b 100%);
+  padding: 20px clamp(20px, 3vw, 30px);
+  color: #fff;
+}
+.rq-card__title {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rq-card__title .anticon {
+  color: #69b1ff;
+}
+.rq-card__sub {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.66);
+}
+.rq-card__body {
+  padding: clamp(20px, 3vw, 30px);
+}
+.rq-card__foot {
+  border-top: 1px solid var(--rq-border);
+  background: #fafcff;
+  padding: 12px clamp(20px, 3vw, 30px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rq-card__foot-note {
+  font-size: 12px;
+  color: var(--rq-muted);
+}
+
+/* ── FORM CONTROLS ───────────────────────────────────────────────── */
+.rq-form .ant-form-item {
+  margin-bottom: 18px;
+}
+.rq-form .ant-form-item-label > label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #405060;
+  letter-spacing: 0.2px;
+  text-transform: uppercase;
+}
+.rq-form .ant-input,
+.rq-form .ant-input-affix-wrapper,
+.rq-form .ant-picker,
+.rq-form .ant-select-selector {
+  border-radius: 10px !important;
+  border-color: #d8e2ee !important;
+  min-height: 42px;
+  font-size: 14px;
+}
+.rq-form .ant-select-selector {
+  display: flex;
+  align-items: center;
+}
+.rq-form .ant-input:hover,
+.rq-form .ant-picker:hover,
+.rq-form .ant-select:hover .ant-select-selector {
+  border-color: #8fbcff !important;
+}
+.rq-form .ant-input:focus,
+.rq-form .ant-input-focused,
+.rq-form .ant-picker-focused,
+.rq-form .ant-select-focused .ant-select-selector {
+  border-color: var(--rq-blue) !important;
+  box-shadow: 0 0 0 3px rgba(22, 119, 255, 0.12) !important;
+}
+.rq-form .ant-form-item-extra,
+.rq-form .rq-hint {
+  font-size: 12px;
+  color: var(--rq-muted);
+  margin-top: 4px;
+}
+
+/* Primary action — fixed palette so the public page never inherits the
+   authenticated app's dark theme tokens. */
+.rq-submit.ant-btn-primary {
+  height: 46px;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.2px;
+  background: linear-gradient(135deg, #003d6b 0%, #1677ff 100%) !important;
+  border-color: #0a6dd8 !important;
+  color: #fff !important;
+  box-shadow: 0 10px 22px rgba(0, 61, 107, 0.28);
+  transition: background 0.25s, box-shadow 0.25s, transform 0.15s;
+}
+.rq-submit.ant-btn-primary:hover,
+.rq-submit.ant-btn-primary:focus {
+  background: linear-gradient(135deg, #1677ff 0%, #4098ff 100%) !important;
+  border-color: #1677ff !important;
+  box-shadow: 0 12px 26px rgba(0, 61, 107, 0.36);
+}
+.rq-submit.ant-btn-primary:active {
+  transform: translateY(1px);
+  background: linear-gradient(135deg, #002d50 0%, #0a6dd8 100%) !important;
+}
+.rq-submit.ant-btn-primary[disabled],
+.rq-submit.ant-btn-primary.ant-btn-loading {
+  background: linear-gradient(135deg, #7fa9cd 0%, #9cc4f5 100%) !important;
+  border-color: #9cc4f5 !important;
+  color: #fff !important;
+  box-shadow: none !important;
+}
+
+.rq-back.ant-btn {
+  padding: 0;
+  height: auto;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--rq-brand) !important;
+}
+.rq-back.ant-btn:hover {
+  color: var(--rq-blue) !important;
+}
+
+/* ── RESULT MODAL ────────────────────────────────────────────────── */
+.rq-result-modal .ant-modal-content {
+  border-radius: 16px;
+  overflow: hidden;
+  padding: 0;
+}
+.rq-result-modal .ant-modal-body {
+  padding: 26px 24px 8px;
+}
+.rq-result-modal .ant-modal-footer {
+  padding: 12px 24px 20px;
+  margin-top: 0;
+  border-top: 1px solid var(--rq-border);
+  padding-top: 16px;
+}
+.rq-result-steps {
+  text-align: left;
+  max-width: 400px;
+  margin: 0 auto;
+  background: #f7fafd;
+  border: 1px solid var(--rq-border);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+.rq-result-steps ol {
+  padding-left: 18px;
+  margin: 8px 0 0;
+  line-height: 1.9;
+  font-size: 13.5px;
+  color: #40505f;
+}
+
+@keyframes rqFadeUp {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes rqShimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+/* ── RESPONSIVE ──────────────────────────────────────────────────── */
+@media (max-width: 991.98px) {
+  .rq-shell {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    max-width: 620px;
+  }
+  .rq-page {
+    align-items: flex-start;
+  }
+  .rq-aside__title {
+    font-size: clamp(24px, 6vw, 30px) !important;
+  }
+  /* The benefit list is supporting copy — on a phone the form matters more,
+     so the list collapses and the cut-off status stays. */
+  .rq-aside__list {
+    display: none;
+  }
+  .rq-status {
+    margin-top: 18px;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .rq-page {
+    padding: 18px 12px 32px;
+  }
+  .rq-aside__brand {
+    margin-bottom: 14px;
+  }
+  .rq-aside__sub {
+    font-size: 13.5px;
+  }
+  .rq-card__head {
+    padding: 16px 18px;
+  }
+  .rq-card__title {
+    font-size: 17px;
+  }
+  .rq-card__body {
+    padding: 18px;
+  }
+  .rq-card__foot {
+    padding: 12px 18px;
+  }
+  .rq-form .ant-input,
+  .rq-form .ant-picker,
+  .rq-form .ant-select-selector {
+    min-height: 40px;
+    font-size: 13.5px;
+  }
+  .rq-submit.ant-btn-primary {
+    height: 44px;
+    font-size: 14.5px;
+  }
+  .rq-status {
+    padding: 12px 13px;
+  }
+  .rq-status__value {
+    font-size: 13px;
+  }
+}

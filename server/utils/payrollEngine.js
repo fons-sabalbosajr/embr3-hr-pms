@@ -941,7 +941,26 @@ function finalizePayroll({
   else taxAmount = Math.max(0, taxableIncome) * (taxRatePercent / 100);
 
   const totalDeductions = attendanceDeduction + taxAmount + otherDeductions;
-  const netPay = grossPay - totalDeductions;
+  const computedNetPay = grossPay - totalDeductions;
+
+  // ── The final total ───────────────────────────────────────────────────────
+  // Every override above is an INPUT: the pipeline re-runs and the arithmetic
+  // still reconciles. This one replaces the ANSWER, so once it is used
+  // `grossPay - totalDeductions` no longer equals `netPay`. Rather than leave
+  // that gap for someone to trip over in a reconciliation, the difference is
+  // carried out as `netPayAdjustment` and flagged as an exception, so the
+  // breakdown, the payslip and the export can all say the total was set by hand
+  // and by how much it moved.
+  const netPay = has("netPay") ? safeNum(overrideMap.netPay) : computedNetPay;
+  const netPayAdjustment = netPay - computedNetPay;
+
+  if (has("netPay") && netPayAdjustment !== 0) {
+    exceptions.push({
+      code: "FINAL_TOTAL_OVERRIDDEN",
+      severity: "warning",
+      message: `${base.name || base.empId}: the final total was set by hand to ${money(netPay)}, ${netPayAdjustment > 0 ? "above" : "below"} the computed ${money(computedNetPay)} by ${money(Math.abs(netPayAdjustment))}. Gross less deductions no longer equals net for this row.`,
+    });
+  }
 
   if (netPay < 0) {
     exceptions.push({
@@ -1011,6 +1030,15 @@ function finalizePayroll({
     totalDeductions: money(totalDeductions),
     netPay: money(netPay),
     netCutoffSalary: money(netPay),
+    // What the pipeline arrived at before any final-total override, and the gap
+    // the override opened. `netPayAdjustment` is 0 on every ordinary row, so a
+    // non-zero value is the single thing to look for when gross less deductions
+    // does not tie out to net.
+    computedNetPay: money(computedNetPay),
+    netPayAdjustment: money(netPayAdjustment),
+    // `has()` yields null (not false) when there is no override map at all, and
+    // this one leaves the engine as API output, so it is coerced here.
+    finalTotalOverridden: Boolean(has("netPay")),
 
     overrides: [],
     hasOverrides: false,
@@ -1065,6 +1093,9 @@ export function applyPayrollOverrides(systemResult, overrides, ctx) {
     premium: systemResult.premium,
     otherDeductions: systemResult.otherDeductions,
     taxAmount: systemResult.taxAmount,
+    // The machine's own final total, so the audit trail can show what the
+    // override moved away from.
+    netPay: systemResult.netPay,
   };
 
   const finalResult = finalizePayroll({

@@ -45,6 +45,69 @@ import timezone from "dayjs/plugin/timezone";
 
 const { Option } = Select;
 
+/**
+ * Identity header for the employee modal.
+ *
+ * The modal used to open with only a text title ("Employee Details"), leaving
+ * the reader to work out who they were looking at from whatever the active tab
+ * happened to show. A record about a person should say which person on sight:
+ * avatar, name, ID, position, and where they sit in the organisation, with
+ * employment type and status as the two things that change how everything below
+ * is read.
+ */
+const EmployeeModalHeader = ({ employee, mode }) => {
+  const resigned = !!employee?.isResigned;
+  const initials = String(employee?.name || "?")
+    .replace(/^[^A-Za-z]*/, "")
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join("");
+
+  const place = [employee?.division, employee?.sectionOrUnit]
+    .filter(Boolean)
+    // A unit whose name repeats its division reads as a stutter in one line.
+    .filter((v, i, a) => a.indexOf(v) === i)
+    .join(" · ");
+
+  return (
+    <div className="emp-head">
+      <span className={`emp-head__avatar${resigned ? " is-resigned" : ""}`}>
+        {initials || "?"}
+      </span>
+
+      <div className="emp-head__body">
+        <div className="emp-head__top">
+          <span className="emp-head__name">{employee?.name || "—"}</span>
+          <Tag
+            className="emp-head__tag"
+            color={employee?.empType === "Regular" ? "blue" : "gold"}
+          >
+            {employee?.empType || "—"}
+          </Tag>
+          <Tag className="emp-head__tag" color={resigned ? "red" : "green"}>
+            {resigned ? "Resigned" : "Active"}
+          </Tag>
+        </div>
+
+        <div className="emp-head__role">
+          {employee?.position || employee?.designation || "No position on record"}
+          {employee?.empId ? (
+            <span className="emp-head__id">{employee.empId}</span>
+          ) : null}
+        </div>
+
+        {place ? <div className="emp-head__place">{place}</div> : null}
+      </div>
+
+      <span className="emp-head__mode">
+        {mode === "edit" ? "Details" : "Reports"}
+      </span>
+    </div>
+  );
+};
+
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
@@ -887,15 +950,18 @@ const GenInfo = () => {
             setPurgeSubmitting(false);
           }}
           footer={null}
-          title={(() => {
-            const resigned = !!selectedEmployee?.isResigned;
-            if (modalMode === "edit")
-              return resigned
-                ? "Resigned Employee Details"
-                : "Employee Details";
-            return resigned ? "Resigned Employee Reports" : "Employee Reports";
-          })()}
-          width={900}
+          className="emp-detail-modal"
+          title={
+            selectedEmployee ? (
+              <EmployeeModalHeader
+                employee={selectedEmployee}
+                mode={modalMode}
+              />
+            ) : (
+              "Employee"
+            )
+          }
+          width={960}
         >
           {(selectedEmployee?.restoredAt ||
             selectedEmployee?.restorationReason) && (

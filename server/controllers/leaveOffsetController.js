@@ -1,4 +1,5 @@
 import LeaveOffset, { LEAVE_TYPES, OFFSET_TYPES } from "../models/LeaveOffset.js";
+import { resolveDriveFolder } from "../utils/driveFolders.js";
 import Employee from "../models/Employee.js";
 import { saveAttachment } from "../utils/attachmentStorage.js";
 import { recordAudit } from "../utils/auditHelper.js";
@@ -9,10 +10,7 @@ import { recordAudit } from "../utils/auditHelper.js";
  * general file folder, matching how WFH attachments resolve theirs.
  */
 const LEAVE_DRIVE_FOLDER =
-  process.env.GOOGLE_DRIVE_FOLDER_ID_LEAVE ||
-  process.env.GOOGLE_DRIVE_FOLDER_ID_FILE ||
-  process.env.GOOGLE_DRIVE_FOLDER_ID ||
-  process.env.GOOGLE_DRIVE_FOLDER_ID_IMAGE;
+  resolveDriveFolder("document", "leave");
 
 const STATUSES = ["Pending", "Approved", "Rejected", "Cancelled"];
 

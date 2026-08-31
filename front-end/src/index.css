@@ -175,6 +175,15 @@ body {
 	background: var(--app-content-bg, #f5f5f5);
 }
 
+/* Rows that failed validation in an import preview. Tinted rather than
+   outlined so a long run of bad rows stays scannable. */
+.ant-table-row-error > td {
+	background: #fff2f0 !important;
+}
+.ant-table-row-error:hover > td {
+	background: #ffe7e3 !important;
+}
+
 /* Compact table helpers */
 .compact-table .ant-table-tbody > tr > td {
 	padding: 4px 6px !important;

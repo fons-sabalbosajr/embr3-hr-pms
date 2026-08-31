@@ -2,6 +2,7 @@ import express from "express";
 import DTRData from "../models/DTRData.js";
 import DTRLog from "../models/DTRLog.js";
 import { getRecentAttendance, getLogsByAcNo, logDTRGeneration } from "../controllers/dtrController.js";
+import { invalidateAttendanceSummary } from "../controllers/attendanceSummaryController.js";
 import verifyToken from "../middleware/authMiddleware.js";
 import { requirePermissions } from "../middleware/permissionMiddleware.js";
 
@@ -87,6 +88,10 @@ router.post("/upload", requirePermissions(["canProcessDTR"]), async (req, res) =
         })}\n\n`
       );
     }
+
+    // The dashboard's read cache would otherwise hide the whole import for up
+    // to a minute after the progress bar says it finished.
+    invalidateAttendanceSummary();
 
     // Final completion event
     res.write(

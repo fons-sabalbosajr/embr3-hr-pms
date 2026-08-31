@@ -901,6 +901,11 @@ export const savePayroll = async (req, res) => {
             totalDeductions: row.totalDeductions,
             netPay: row.netPay,
             netCutoffSalary: row.netCutoffSalary,
+            // See recomputeSavedRecord: kept so a hand-set final total stays
+            // reconcilable against what the engine computed.
+            computedNetPay: row.computedNetPay,
+            netPayAdjustment: row.netPayAdjustment || 0,
+            finalTotalOverridden: Boolean(row.finalTotalOverridden),
             status: nextStatus,
             computationStatus: row.computationStatus,
             exceptions: row.exceptions || [],
@@ -1182,6 +1187,11 @@ async function recomputeSavedRecord(doc, overrides, req, historyEntry) {
     totalDeductions: row.totalDeductions,
     netPay: row.netPay,
     netCutoffSalary: row.netCutoffSalary,
+    // Carried through so a saved record can still be reconciled when the final
+    // total was set by hand and `netPay` is no longer gross less deductions.
+    computedNetPay: row.computedNetPay,
+    netPayAdjustment: row.netPayAdjustment || 0,
+    finalTotalOverridden: Boolean(row.finalTotalOverridden),
     exceptions: row.exceptions || [],
     overrides: row.overrides || [],
     systemComputed: {
@@ -1362,6 +1372,15 @@ export const setPayrollOverride = async (req, res) => {
       const spec = OVERRIDABLE_FIELDS[field];
       if (!spec) {
         errors.push(`"${field}" is not an overridable payroll field.`);
+        continue;
+      }
+      // The final total replaces the computed answer instead of feeding the
+      // computation, so it carries its own switch rather than riding on
+      // `allowHrOverride`.
+      if (spec.finalTotal && !pr.allowFinalTotalOverride) {
+        errors.push(
+          `${spec.label}: overriding the final total is switched off in Payroll Settings.`
+        );
         continue;
       }
       const value = Number(o?.value);

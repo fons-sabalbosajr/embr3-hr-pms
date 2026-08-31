@@ -68,6 +68,133 @@ export const createEmployeeDeduction = async (req, res) => {
   }
 };
 
+// @route POST /api/employee-deductions/bulk
+/**
+ * Create many per-employee deductions in one call, for the spreadsheet upload.
+ *
+ * Every row is validated and resolved to an employee before anything is
+ * written, and the response reports each failure with its original row number.
+ * A partial upload is deliberate: rejecting the whole file because one row has
+ * a typo means re-uploading dozens of good rows, and these are appended records
+ * rather than a replacement of existing state.
+ */
+export const bulkCreateEmployeeDeductions = async (req, res) => {
+  try {
+    const { employeeType, rows } = req.body || {};
+    if (!Array.isArray(rows) || !rows.length) {
+      return res.status(400).json({ success: false, message: "No rows to import." });
+    }
+    // A spreadsheet paste can run away; cap it rather than let one request
+    // build an unbounded write.
+    if (rows.length > 2000) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Too many rows in one upload (limit 2000)." });
+    }
+
+    // Resolve every referenced employee in one query instead of one per row.
+    const wantedEmpIds = [
+      ...new Set(rows.map((r) => String(r.empId || "").trim()).filter(Boolean)),
+    ];
+    const empQuery = { isResigned: { $ne: true } };
+    if (employeeType) empQuery.empType = employeeType;
+    const candidates = await Employee.find(empQuery)
+      .select("empId empNo name empType alternateEmpIds")
+      .lean();
+
+    const byEmpId = new Map();
+    for (const e of candidates) {
+      for (const id of [e.empId, e.empNo, ...(e.alternateEmpIds || [])]) {
+        const k = String(id || "").trim().toLowerCase();
+        if (k && !byEmpId.has(k)) byEmpId.set(k, e);
+      }
+    }
+
+    const toInsert = [];
+    const errors = [];
+
+    rows.forEach((row, i) => {
+      // Row 1 is the header in the uploaded file, so data starts at 2.
+      const rowNo = row.__row || i + 2;
+      const key = String(row.empId || "").trim().toLowerCase();
+      const emp = key ? byEmpId.get(key) : null;
+
+      if (!emp) {
+        errors.push({
+          row: rowNo,
+          empId: row.empId || "",
+          message: row.empId
+            ? `No active ${employeeType || "employee"} matches ID "${row.empId}".`
+            : "Employee ID is missing.",
+        });
+        return;
+      }
+
+      const candidate = {
+        employeeId: emp._id,
+        name: row.name,
+        category: row.category || "Other",
+        calculationType: row.calculationType || "fixed",
+        amount: row.amount,
+        percentage: row.percentage,
+        cutoffApplication: row.cutoffApplication || "every",
+        active: row.active === undefined ? true : Boolean(row.active),
+        remarks: row.remarks || "",
+      };
+
+      const err = validate(candidate);
+      if (err) {
+        errors.push({ row: rowNo, empId: row.empId || "", message: err });
+        return;
+      }
+
+      // A percentage row must not also carry a fixed amount, and vice versa —
+      // payroll reads whichever field the calculation type names, so a stray
+      // value in the other one is a silent trap.
+      if (candidate.calculationType === "percentage") {
+        candidate.amount = 0;
+      } else {
+        candidate.percentage = 0;
+      }
+
+      const effective =
+        row.effectiveDate && !Number.isNaN(new Date(row.effectiveDate).getTime())
+          ? new Date(row.effectiveDate)
+          : undefined;
+
+      toInsert.push({
+        ...candidate,
+        amount: Number(candidate.amount) || 0,
+        percentage: Number(candidate.percentage) || 0,
+        effectiveDate: effective,
+        empId: emp.empId,
+        employeeName: emp.name,
+        employeeType: employeeType || emp.empType,
+      });
+    });
+
+    let created = [];
+    if (toInsert.length) {
+      created = await EmployeeDeduction.insertMany(toInsert, { ordered: false });
+      recordAudit("employee-deduction:bulk-created", req, {
+        count: created.length,
+        employeeType: employeeType || null,
+        failed: errors.length,
+      });
+    }
+
+    res.status(errors.length && !created.length ? 400 : 201).json({
+      success: true,
+      created: created.length,
+      failed: errors.length,
+      errors,
+    });
+  } catch (err) {
+    console.error("bulkCreateEmployeeDeductions error:", err);
+    res.status(500).json({ success: false, message: "Failed to import employee deductions" });
+  }
+};
+
 // @route PUT /api/employee-deductions/:id
 export const updateEmployeeDeduction = async (req, res) => {
   try {

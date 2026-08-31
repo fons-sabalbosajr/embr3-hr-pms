@@ -29,7 +29,7 @@ jest.unstable_mockModule("../utils/googleDrive.js", () => ({
   },
 }));
 
-const { saveAttachment } = await import("../utils/attachmentStorage.js");
+const { saveAttachment, resolveDriveFolder } = await import("../utils/attachmentStorage.js");
 const { DriveConfigError } = await import("../utils/googleDrive.js");
 
 let tmpDir;
@@ -190,5 +190,73 @@ describe("local filenames", () => {
     process.env.SERVER_PUBLIC_URL = "https://dtr.emb3.gov.ph/";
     const res = await saveAttachment(file());
     expect(res.url).toMatch(/^https:\/\/dtr\.emb3\.gov\.ph\/uploads\//);
+  });
+});
+
+/**
+ * Pictures and paperwork go to two different Drive folders, chosen by what the
+ * file IS rather than by each controller assembling its own chain of env vars.
+ */
+describe("image / document folder routing", () => {
+  const FOLDERS = {
+    GOOGLE_DRIVE_FOLDER_ID_IMAGE: "img-folder",
+    GOOGLE_DRIVE_FOLDER_ID_DOCS: "doc-folder",
+    GOOGLE_DRIVE_FOLDER_ID_FILE: "legacy-file-folder",
+    GOOGLE_DRIVE_FOLDER_ID: "generic-folder",
+    GOOGLE_DRIVE_FOLDER_ID_LEAVE: "leave-folder",
+  };
+
+  beforeEach(() => {
+    Object.entries(FOLDERS).forEach(([k, v]) => {
+      process.env[k] = v;
+    });
+  });
+
+  afterEach(() => {
+    Object.keys(FOLDERS).forEach((k) => delete process.env[k]);
+  });
+
+  it("sends images to the image folder", () => {
+    expect(resolveDriveFolder("image")).toBe("img-folder");
+  });
+
+  it("sends documents to the docs folder", () => {
+    expect(resolveDriveFolder("document")).toBe("doc-folder");
+  });
+
+  it("lets a per-feature folder override the routing", () => {
+    expect(resolveDriveFolder("document", "leave")).toBe("leave-folder");
+  });
+
+  it("falls back through the legacy variables when the docs folder is unset", () => {
+    delete process.env.GOOGLE_DRIVE_FOLDER_ID_DOCS;
+    expect(resolveDriveFolder("document")).toBe("legacy-file-folder");
+    delete process.env.GOOGLE_DRIVE_FOLDER_ID_FILE;
+    expect(resolveDriveFolder("document")).toBe("generic-folder");
+  });
+
+  it("uploads to the routed folder when a kind is given", async () => {
+    DRIVE_MOCK.uploadToDrive.mockResolvedValue({ id: "d1", webViewLink: "https://drive/d1" });
+    await saveAttachment({ ...file(), kind: "image" });
+    expect(DRIVE_MOCK.uploadToDrive).toHaveBeenCalledWith(
+      expect.objectContaining({ folderId: "img-folder" })
+    );
+  });
+
+  it("still skips Drive entirely when neither a folder nor a kind is given", async () => {
+    // Routing is opt-in: an omitted folderId used to mean "do not use Drive",
+    // and resolving one automatically would have silently started uploading
+    // files that callers deliberately kept local.
+    const res = await saveAttachment(file());
+    expect(DRIVE_MOCK.uploadToDrive).not.toHaveBeenCalled();
+    expect(res.provider).toBe("local");
+  });
+
+  it("honours an explicit folderId over the routing", async () => {
+    DRIVE_MOCK.uploadToDrive.mockResolvedValue({ id: "d2", webViewLink: "https://drive/d2" });
+    await saveAttachment({ ...file(), kind: "image", folderId: "explicit-folder" });
+    expect(DRIVE_MOCK.uploadToDrive).toHaveBeenCalledWith(
+      expect.objectContaining({ folderId: "explicit-folder" })
+    );
   });
 });

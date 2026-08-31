@@ -6,6 +6,9 @@ import Employee from "../models/Employee.js";
 import DTRGenerationLog from "../models/DTRGenerationLog.js";
 import { getSocketInstance } from "../socket.js";
 import { resolveTimePunches } from "../utils/resolveTimePunches.js";
+// An import is exactly the event the dashboard's read cache exists to survive;
+// without this the new biometrics stay invisible until the TTL lapses.
+import { invalidateAttendanceSummary } from "./attendanceSummaryController.js";
 
 
 export const uploadDTR = async (req, res) => {
@@ -35,6 +38,7 @@ export const uploadDTR = async (req, res) => {
     // Bulk insert with ordered:false to skip duplicates (requires unique index on Name+Time)
     await DTRLog.insertMany(logDocs, { ordered: false });
 
+    invalidateAttendanceSummary();
     res.status(200).json({ message: "DTR and logs uploaded successfully" });
   } catch (error) {
     // Handle duplicate errors gracefully if possible

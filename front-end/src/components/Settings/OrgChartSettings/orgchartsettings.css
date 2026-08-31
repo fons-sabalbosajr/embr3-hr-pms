@@ -1,0 +1,108 @@
+/* Organizational Chart settings — table + dialog layout.
+   Matches the calendar panels in Holidays so the two settings areas read as
+   one system rather than two house styles. */
+
+.ocs__section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--app-muted-text-color, #64748b);
+}
+
+.ocs__section-title--spaced {
+  margin-top: 20px;
+}
+
+/* Pushes the counts and the add button to the right of the heading. */
+.ocs__summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.ocs__summary .ant-tag {
+  margin: 0;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+
+.ocs__label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text-color, #334155);
+}
+
+.ocs__hint {
+  color: var(--app-muted-text-color, #94a3b8);
+  cursor: help;
+}
+
+.ocs__code {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 600;
+}
+
+/* Two-line cell: the value, then what qualifies it. */
+.ocs__branch {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+  min-width: 0;
+}
+
+.ocs__branch-name {
+  font-weight: 600;
+  color: var(--app-text-color, #1f2937);
+  overflow-wrap: anywhere;
+}
+
+.ocs__branch-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--app-muted-text-color, #64748b);
+}
+
+.ocs__table .ant-table-thead > tr > th {
+  background: var(--app-surface-alt-bg, #f1f5f9);
+  color: var(--app-muted-text-color, #475569);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ocs__table .ant-table-thead > tr > th::before {
+  display: none !important;
+}
+
+.ocs__table .ant-table-tbody > tr > td {
+  font-size: 12.5px;
+}
+
+/* The Form rows above the table already carry their own bottom margin. */
+.ocs .ant-form-item {
+  margin-bottom: 12px;
+}
+
+@media (max-width: 767px) {
+  .ocs__section-title {
+    flex-wrap: wrap;
+  }
+  .ocs__summary {
+    margin-left: 0;
+    width: 100%;
+  }
+}

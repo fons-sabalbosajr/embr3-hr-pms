@@ -1,7 +1,15 @@
 import React from "react";
 import { Popover, Tag, Spin } from "antd";
-import { CalendarFilled, BookFilled, LoadingOutlined, ThunderboltOutlined, HomeOutlined } from "@ant-design/icons";
+import {
+  CalendarFilled,
+  BookFilled,
+  LoadingOutlined,
+  ThunderboltOutlined,
+  HomeOutlined,
+  FileProtectOutlined,
+} from "@ant-design/icons";
 import dayjs from "dayjs";
+import { trainingSpan } from "../../../../../utils/trainingSpan";
 import isSameOrBefore from "dayjs/plugin/isSameOrBefore";
 import isSameOrAfter from "dayjs/plugin/isSameOrAfter";
 import utc from "dayjs/plugin/utc";
@@ -60,6 +68,7 @@ const DTRDayTiles = ({
   trainingLoading,
   fillResolutions,
   wfhDays,
+  leaveOffsetDays,
 }) => {
   const loadingIndicator = (
     <LoadingOutlined style={{ fontSize: 10, color: "#8c8c8c" }} spin />
@@ -84,6 +93,19 @@ const DTRDayTiles = ({
         const isWfhDay = [emp.empId, ...(emp.alternateEmpIds || [])].some(
           (id) => wfhDays?.[id]?.[dateKey]
         );
+
+        // An approved leave or offset (CTO) filed for this exact date. A filing
+        // is stored as a range; the map arrives already expanded to one marker
+        // per calendar day, so the label always lands on the day it covers.
+        let leaveMarker = null;
+        for (const id of [emp.empId, ...(emp.alternateEmpIds || [])]) {
+          const found = id ? leaveOffsetDays?.[id]?.[dateKey] : null;
+          if (found) {
+            leaveMarker = found;
+            break;
+          }
+        }
+        const isOffset = leaveMarker?.kind === "offset";
 
         const dayOfWeek = dateObj.day();
         const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
@@ -134,6 +156,17 @@ const DTRDayTiles = ({
           backgroundColor: wfhBg,
         };
 
+        // CTO / offset and leave get their own tints so they read as
+        // "accounted for" rather than as an unexplained blank day.
+        const leaveColor = isOffset ? "#722ed1" : "#08979c";
+        const leaveBg = isOffset
+          ? "rgba(114,46,209,0.14)"
+          : "rgba(8,151,156,0.14)";
+        const leaveStyle = {
+          border: `2px solid ${leaveColor}`,
+          backgroundColor: leaveBg,
+        };
+
         const tileStyle = {
           width: 45,
           minHeight: 48,
@@ -143,6 +176,8 @@ const DTRDayTiles = ({
             ? holidayBg
             : isWeekend
             ? weekendBg
+            : leaveMarker && !hasLogs
+            ? leaveBg
             : isWfhDay && hasLogs
             ? wfhBg
             : hasLogs
@@ -163,8 +198,9 @@ const DTRDayTiles = ({
           textAlign: "center",
           whiteSpace: "nowrap",
           fontWeight: (hasLogs || hasFillResolution) ? "600" : "normal",
-          cursor: (hasLogs || hasFillResolution || isWfhDay) ? "pointer" : "default",
+          cursor: (hasLogs || hasFillResolution || isWfhDay || leaveMarker) ? "pointer" : "default",
           ...(isWeekend && hasLogs ? workedWeekendStyle : {}),
+          ...(leaveMarker && !isWeekend && !holiday ? leaveStyle : {}),
           ...(holiday ? holidayStyle : {}),
           ...(isTrainingDay ? trainingStyle : {}),
           ...(isWfhDay && hasLogs && !isWeekend && !holiday && !isTrainingDay ? wfhStyle : {}),
@@ -320,8 +356,16 @@ const DTRDayTiles = ({
                   </div>
                   <div>
                     <strong>Date:</strong>{" "}
-                    {dayjs(training.trainingDate[0]).format("MMM D, YYYY")} -{" "}
-                    {dayjs(training.trainingDate[1]).format("MMM D, YYYY")}
+                    {(() => {
+                      // The span is the min and max of `trainingDate`, whatever
+                      // its shape — index 1 is not the end of a listed
+                      // multi-day training, and does not exist on a one-day one.
+                      const span = trainingSpan(training);
+                      if (!span) return "—";
+                      const from = dayjs(span.first).format("MMM D, YYYY");
+                      const to = dayjs(span.last).format("MMM D, YYYY");
+                      return from === to ? from : `${from} - ${to}`;
+                    })()}
                   </div>
                   <div>
                     <strong>Transaction:</strong> {training.iisTransaction}
@@ -365,6 +409,30 @@ const DTRDayTiles = ({
                           );
                         })}
                     </div>
+                  </div>
+                </div>
+              </div>
+            )}
+            {leaveMarker && (
+              <div style={{ marginBottom: 4 }}>
+                <div
+                  style={{
+                    color: leaveColor,
+                    fontWeight: "bold",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                  }}
+                >
+                  <FileProtectOutlined style={{ color: leaveColor }} />
+                  {leaveMarker.label}
+                </div>
+                <div style={{ color: "var(--app-text-color)" }}>
+                  {leaveMarker.halfDay ? <div>Half day</div> : null}
+                  {!leaveMarker.withPay ? <div>Without pay</div> : null}
+                  <div>
+                    <strong>Filed as:</strong>{" "}
+                    {isOffset ? "Offset / CTO" : "Leave"}
                   </div>
                 </div>
               </div>
@@ -418,7 +486,7 @@ const DTRDayTiles = ({
                     {empFill[dateKey].timeOut && <div><strong>Time Out:</strong> {empFill[dateKey].timeOut}</div>}
                   </div>
                 )
-              : !isTrainingDay && (
+              : !isTrainingDay && !leaveMarker && (
                   <div
                     style={{
                       color: "var(--app-text-muted, #9ca3af)",
@@ -480,6 +548,26 @@ const DTRDayTiles = ({
                   </span>
                 )}
               </div>
+              {/* The short code (CTO / VL / SL …) on the tile itself, so an
+                  accounted-for day is legible without opening the popover. */}
+              {leaveMarker && !holiday && !isTrainingDay && (
+                <div
+                  style={{
+                    fontSize: 8,
+                    fontWeight: 700,
+                    color: leaveColor,
+                    lineHeight: 1.1,
+                    whiteSpace: "normal",
+                    wordBreak: "break-word",
+                    maxWidth: 42,
+                    margin: "0 auto",
+                  }}
+                  title={leaveMarker.label}
+                >
+                  {leaveMarker.short}
+                  {leaveMarker.halfDay ? " ½" : ""}
+                </div>
+              )}
               {hasOT && (
                 <div
                   style={{

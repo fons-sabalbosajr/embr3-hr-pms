@@ -21,28 +21,117 @@ const parseInLocalTz = (value) => {
   return hasZone ? dayjs(s).tz(LOCAL_TZ) : dayjs.tz(s, LOCAL_TZ);
 };
 
+// Identity normalizers, at module scope so the cached index below and the
+// per-request matching share exactly one definition of "the same person".
+const normalizeDigits = (v) => (v ? String(v).replace(/\D/g, "").replace(/^0+/, "") : "");
+const normalizeText = (s) => {
+  if (!s) return "";
+  let t = String(s).toLowerCase().trim();
+  if (t.includes(",")) {
+    const parts = t.split(",");
+    const left = parts.shift().trim();
+    const right = parts.join(" ").trim();
+    t = (right + " " + left).trim();
+  }
+  t = t.replace(/\b(jr|sr|ii|iii|iv|jr\.|sr\.)\b/g, " ");
+  t = t.replace(/[^a-z0-9\s]/g, " ");
+  return t.replace(/\s+/g, " ").trim();
+};
+
+/**
+ * The employee identity list used to match a biometric scan to a person, with
+ * its normalised forms precomputed.
+ *
+ * Held for a short TTL and shared by every merged-logs request. The list is
+ * small, changes rarely, and is only ever used to attach a NAME to a scan — a
+ * newly added employee showing up a few seconds late costs nothing, whereas
+ * re-reading and re-normalising it on every page cost most of the request.
+ *
+ * `invalidateEmployeeIndex()` is exported so an employee write can clear it
+ * rather than waiting the TTL out.
+ */
+const EMPLOYEE_INDEX_TTL_MS = 30_000;
+let employeeIndexCache = null; // { expires, employees, employeeIndex }
+
+export const invalidateEmployeeIndex = () => {
+  employeeIndexCache = null;
+};
+
+async function getEmployeeIndex() {
+  if (employeeIndexCache && employeeIndexCache.expires > Date.now()) {
+    return employeeIndexCache;
+  }
+  const employees = await Employee.find()
+    .select("empId empNo name alternateEmpIds")
+    .lean();
+
+  // Normalising a name or an ID is regex work, and the matching loop further
+  // down used to redo it for every employee on every log — 1,000 logs against
+  // ~300 employees meant ~300,000 normalisations per page. Doing it once here
+  // leaves that loop with plain string comparisons.
+  const employeeIndex = employees.map((emp) => ({
+    emp,
+    nameNorm: normalizeText(emp.name),
+    idDigits: [emp.empId, ...(emp.alternateEmpIds || []), emp.empNo]
+      .filter(Boolean)
+      .map(normalizeDigits)
+      .filter(Boolean),
+  }));
+
+  employeeIndexCache = {
+    expires: Date.now() + EMPLOYEE_INDEX_TTL_MS,
+    employees,
+    employeeIndex,
+  };
+  return employeeIndexCache;
+}
+
+/**
+ * Every distinct AC-No the log collection actually holds, in both its raw and
+ * normalised forms.
+ *
+ * This is what lets the suffix rule above be answered with an indexed `$in`
+ * instead of a regex: the candidate list IS the full set of values present, so
+ * resolving the rule against it matches exactly the documents the regex would
+ * have, without asking the database to read every row.
+ *
+ * The set is tiny — a few hundred values for tens of thousands of logs — and a
+ * `distinct()` over the indexed column returns in tens of milliseconds, so a
+ * short TTL keeps it effectively free.
+ */
+const ACNO_UNIVERSE_TTL_MS = 60_000;
+let acNoUniverseCache = null; // { expires, normalizedValues, rawValues }
+
+export const invalidateAcNoUniverse = () => {
+  acNoUniverseCache = null;
+};
+
+async function getAcNoUniverse() {
+  if (acNoUniverseCache && acNoUniverseCache.expires > Date.now()) {
+    return acNoUniverseCache;
+  }
+  const [normalizedValues, rawValues] = await Promise.all([
+    DTRLog.distinct("normalizedAcNo"),
+    DTRLog.distinct("AC-No"),
+  ]);
+  acNoUniverseCache = {
+    expires: Date.now() + ACNO_UNIVERSE_TTL_MS,
+    // Null/empty entries exist on legacy rows and would match every suffix test.
+    normalizedValues: normalizedValues.map((v) => String(v ?? "")).filter(Boolean),
+    rawValues: rawValues.map((v) => String(v ?? "")).filter(Boolean),
+  };
+  return acNoUniverseCache;
+}
+
 export const getMergedDTRLogs = async (req, res) => {
   try {
     const { recordName, acNo, startDate, endDate, names, empIds, q } = req.query;
     const deduplicate = req.query.deduplicate === 'true';
     const page = Math.max(parseInt(req.query.page || '1', 10), 1);
-    const limit = Math.min(Math.max(parseInt(req.query.limit || '20', 10), 1), 500);
-
-    // Helper normalizers
-    const normalizeDigits = (v) => (v ? String(v).replace(/\D/g, "").replace(/^0+/, "") : "");
-    const normalizeText = (s) => {
-      if (!s) return "";
-      let t = String(s).toLowerCase().trim();
-      if (t.includes(",")) {
-        const parts = t.split(",");
-        const left = parts.shift().trim();
-        const right = parts.join(" ").trim();
-        t = (right + " " + left).trim();
-      }
-      t = t.replace(/\b(jr|sr|ii|iii|iv|jr\.|sr\.)\b/g, " ");
-      t = t.replace(/[^a-z0-9\s]/g, " ");
-      return t.replace(/\s+/g, " ").trim();
-    };
+    // Raised from 500: the Edit DTR Data preview's "Select All" asks for a whole
+    // record in one call, and a silently clamped page meant it selected only the
+    // first 500 of a larger record without saying so.
+    const limit = Math.min(Math.max(parseInt(req.query.limit || '20', 10), 1), 1000);
 
   const filter = {};
 
@@ -70,8 +159,16 @@ export const getMergedDTRLogs = async (req, res) => {
       }
     }
 
-    // Build robust target sets from query
-    const employees = await Employee.find().lean();
+    // Build robust target sets from query. Only the identity fields are needed
+    // here — pulling whole employee documents moved a great deal of unrelated
+    // data over the wire on every page of logs.
+    //
+    // This read, plus the normalisation that follows it, is identical for every
+    // page of every request, and it measured ~780 ms against the remote cluster.
+    // The Biometrics tab pages through a busy employee's whole history, so it
+    // was paying that cost three or four times over for a list that had not
+    // changed. Cached briefly and shared across requests instead.
+    const { employees, employeeIndex } = await getEmployeeIndex();
     const nameList = (names ? String(names).split(",") : [])
       .map((n) => n && n.trim())
       .filter(Boolean);
@@ -140,18 +237,29 @@ export const getMergedDTRLogs = async (req, res) => {
       or.push({ "AC-No": { $in: Array.from(allowedDigits) } });
 
       // Some biometric systems prefix IDs (e.g., device code + employee digits). Allow suffix matches.
-      // Keep this conservative: require >=4 digits and cap the number of regexes.
+      // Keep this conservative: require >=4 digits and cap the work.
       const suffixDigits = Array.from(allowedDigits)
         .filter((d) => typeof d === "string" && d.length >= 4)
         .slice(0, 250);
       if (suffixDigits.length) {
-        const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        suffixDigits.forEach((d) => {
-          const re = new RegExp(`${escapeRegex(d)}$`);
-          or.push({ normalizedAcNo: re });
-          // Extra fallback if normalizedAcNo is missing on some legacy docs
-          or.push({ "AC-No": re });
-        });
+        // These used to be `$regex: /<digits>$/` clauses. An anchored-at-the-end
+        // regex cannot use an index, and one of them inside an $or forced the
+        // WHOLE query to a collection scan: fetching a single employee's logs
+        // examined all 83,846 documents to return 398 (explain: docsExamined
+        // 83846, executionTimeMillis 496).
+        //
+        // The column only holds a few hundred distinct values, so the suffix
+        // rule is resolved against that small cached set here and the query gets
+        // a plain indexed $in. Same documents match — the candidate list IS every
+        // value present in the column — but the scan drops to the rows returned
+        // (docsExamined 398, executionTimeMillis 1).
+        const { normalizedValues, rawValues } = await getAcNoUniverse();
+        const endsWithAny = (v) => suffixDigits.some((d) => v.endsWith(d));
+        const normHits = normalizedValues.filter(endsWithAny);
+        const rawHits = rawValues.filter(endsWithAny);
+        if (normHits.length) or.push({ normalizedAcNo: { $in: normHits } });
+        // Extra fallback if normalizedAcNo is missing on some legacy docs
+        if (rawHits.length) or.push({ "AC-No": { $in: rawHits } });
       }
     }
     if (nameList.length > 0) {
@@ -189,22 +297,33 @@ export const getMergedDTRLogs = async (req, res) => {
       const replaceRootStage = { $replaceRoot: { newRoot: "$doc" } };
       const reSortStage = { $sort: { Time: 1 } };
 
-      // Count deduplicated total
-      const countPipeline = [matchStage, groupStage, { $count: "cnt" }];
-      const countResult = await DTRLog.aggregate(countPipeline);
-      total = countResult[0]?.cnt || 0;
-
-      // Fetch deduplicated logs with pagination
-      const pipeline = [
+      // One pass instead of two. This previously ran the whole pipeline twice —
+      // once to count, once to page — so every request scanned and grouped the
+      // matched set a second time for nothing. $facet shares the indexed $match
+      // between both branches.
+      //
+      // allowDiskUse matters here: $group over a large record can exceed the
+      // 100MB in-memory aggregation limit and fail outright, which is how a big
+      // import turned into a hard error rather than a slow page.
+      const [faceted] = await DTRLog.aggregate([
         matchStage,
-        sortStage,
-        groupStage,
-        replaceRootStage,
-        reSortStage,
-        { $skip: (page - 1) * limit },
-        { $limit: limit },
-      ];
-      logs = await DTRLog.aggregate(pipeline);
+        {
+          $facet: {
+            total: [groupStage, { $count: "cnt" }],
+            rows: [
+              sortStage,
+              groupStage,
+              replaceRootStage,
+              reSortStage,
+              { $skip: (page - 1) * limit },
+              { $limit: limit },
+            ],
+          },
+        },
+      ]).allowDiskUse(true);
+
+      total = faceted?.total?.[0]?.cnt || 0;
+      logs = faceted?.rows || [];
 
       // Populate DTR_ID manually for aggregation results
       if (logs.length) {
@@ -227,43 +346,58 @@ export const getMergedDTRLogs = async (req, res) => {
         .lean();
     }
 
+    // a and b are digit-only strings. Hoisted out of the row loop — it was being
+    // redefined for every log.
+    const digitMatch = (a, b) => {
+      if (!a || !b) return false;
+      if (a === b) return true; // exact
+      // allow suffix match conservatively: shorter length must be >=3 and lengths not too different
+      if (a.endsWith(b) || b.endsWith(a)) {
+        const shorter = Math.min(a.length, b.length);
+        const longer = Math.max(a.length, b.length);
+        if (shorter >= 3 && longer - shorter <= 3) return true;
+      }
+      return false;
+    };
+
+    // A page of logs is mostly the same few dozen people scanning repeatedly, so
+    // the same (name, AC-No) pair resolves over and over. Caching the result
+    // collapses a page of 1,000 logs to one scan per distinct employee.
+    // Scan order and the match predicates are unchanged, so this returns exactly
+    // what the previous per-log search did.
+    const matchCache = new Map();
+    const resolveEmployee = (logNameNorm, acNoDigits) => {
+      const cacheKey = `${logNameNorm}|${acNoDigits}`;
+      if (matchCache.has(cacheKey)) return matchCache.get(cacheKey);
+
+      let hit = null;
+      if (logNameNorm) {
+        hit =
+          employeeIndex.find(
+            ({ nameNorm }) =>
+              nameNorm &&
+              (nameNorm.includes(logNameNorm) || logNameNorm.includes(nameNorm))
+          ) || null;
+      }
+      if (!hit && acNoDigits) {
+        hit =
+          employeeIndex.find(({ idDigits }) =>
+            idDigits.some((d) => digitMatch(d, acNoDigits))
+          ) || null;
+      }
+
+      const matched = hit ? hit.emp : null;
+      matchCache.set(cacheKey, matched);
+      return matched;
+    };
+
     // Map logs → include matched employee via robust rules
     const mergedData = logs.map((log, index) => {
       const acNoRaw = log["AC-No"] || "";
       const acNoDigits = normalizeDigits(acNoRaw);
       const logNameNorm = normalizeText(log.Name);
 
-      let matchedEmployee = null;
-
-      if (logNameNorm) {
-        matchedEmployee = employees.find((emp) => {
-          const en = normalizeText(emp.name);
-          return en && (en.includes(logNameNorm) || logNameNorm.includes(en));
-        });
-      }
-
-      if (!matchedEmployee && acNoDigits) {
-        const digitMatch = (a, b) => {
-          // a and b are digit-only strings
-          if (!a || !b) return false;
-          if (a === b) return true; // exact
-          // allow suffix match conservatively: shorter length must be >=3 and lengths not too different
-          if (a.endsWith(b) || b.endsWith(a)) {
-            const shorter = Math.min(a.length, b.length);
-            const longer = Math.max(a.length, b.length);
-            if (shorter >= 3 && longer - shorter <= 3) return true;
-          }
-          return false;
-        };
-
-        matchedEmployee = employees.find((emp) => {
-          const idDigits = [emp.empId, ...(emp.alternateEmpIds || []), emp.empNo]
-            .filter(Boolean)
-            .map(normalizeDigits)
-            .filter(Boolean);
-          return idDigits.some((d) => digitMatch(d, acNoDigits));
-        });
-      }
+      const matchedEmployee = resolveEmployee(logNameNorm, acNoDigits);
 
       return {
         _id: log._id,

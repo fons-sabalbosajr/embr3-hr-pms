@@ -123,6 +123,16 @@ export const DEFAULT_PAYROLL = Object.freeze({
   allowHrOverride: true,
   requireOverrideReason: true,
   requireOverrideApproval: false,
+  // Whether HR may override the FINAL TOTAL (net pay) outright, rather than
+  // only the inputs that produce it.
+  //
+  // Off by default, and deliberately separate from `allowHrOverride`. Every
+  // other override feeds the pipeline and lets it recompute, so the arithmetic
+  // still holds; this one replaces the answer, which means gross minus
+  // deductions no longer equals net. That is sometimes exactly what a payroll
+  // officer needs (a court-ordered figure, a correction carried from a prior
+  // period), but it is not something to leave switched on by accident.
+  allowFinalTotalOverride: false,
 
   // ── H. Report settings ────────────────────────────────────────────────────
   report: {
@@ -236,6 +246,18 @@ export const OVERRIDABLE_FIELDS = Object.freeze({
   premium: { label: "Premium", kind: "money", min: 0 },
   otherDeductions: { label: "Other Deductions", kind: "money", min: 0 },
   taxAmount: { label: "Withholding Tax", kind: "money", min: 0 },
+  // The final total. Unlike every field above — each of which is an INPUT the
+  // pipeline recomputes from — this replaces the OUTPUT, so `grossPay -
+  // totalDeductions` will no longer equal `netPay`. The gap is reported as
+  // `netPayAdjustment` rather than left for someone to discover in a
+  // reconciliation. `finalTotal` marks it for the extra settings gate in
+  // `setPayrollOverride`; it is not accepted on `allowHrOverride` alone.
+  netPay: {
+    label: "Final Total (Net Pay)",
+    kind: "money",
+    min: 0,
+    finalTotal: true,
+  },
 });
 
 /** Payroll lifecycle. Values are ordered from earliest to final. */
@@ -316,6 +338,7 @@ export function validatePayrollSettings(input) {
   bool("allowHrOverride");
   bool("requireOverrideReason");
   bool("requireOverrideApproval");
+  bool("allowFinalTotalOverride");
 
   if (src.report !== undefined) {
     const rep = {};

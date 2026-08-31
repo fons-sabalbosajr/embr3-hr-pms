@@ -242,5 +242,130 @@
     font-weight: bold;
 }
 
+/* ── Employee modal header ─────────────────────────────────────────────────
+   A record about a person should identify the person on sight. The header sits
+   in the modal's own title slot, so it stays put while the tabs below scroll. */
+.emp-detail-modal .ant-modal-header {
+    margin-bottom: 0;
+    padding-bottom: 14px;
+    border-bottom: 1px solid #eef1f5;
+}
+.emp-detail-modal .ant-modal-title {
+    width: 100%;
+}
+.emp-detail-modal .ant-modal-body {
+    padding-top: 14px;
+}
+
+.emp-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    /* Room for the modal's own close button. */
+    padding-right: 28px;
+}
+
+.emp-head__avatar {
+    flex: 0 0 auto;
+    width: 46px;
+    height: 46px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: #fff;
+    background: linear-gradient(135deg, #1677ff 0%, #003d6b 100%);
+}
+.emp-head__avatar.is-resigned {
+    background: linear-gradient(135deg, #8c8c8c 0%, #595959 100%);
+}
+
+.emp-head__body {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.emp-head__top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+.emp-head__name {
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.25;
+    color: #141414;
+    /* The name is the one thing that must never be clipped by a long title. */
+    overflow-wrap: anywhere;
+}
+.emp-head__tag {
+    margin-inline-end: 0;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 17px;
+}
+
+.emp-head__role {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #595959;
+}
+.emp-head__id {
+    padding: 0 6px;
+    border-radius: 4px;
+    background: #f0f2f5;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: #595959;
+}
+
+.emp-head__place {
+    margin-top: 2px;
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: #8c8c8c;
+}
+
+.emp-head__mode {
+    flex: 0 0 auto;
+    align-self: flex-start;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #f0f7ff;
+    border: 1px solid #d6e8ff;
+    color: #1677ff;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+}
+
+@media (max-width: 575px) {
+    .emp-head__avatar {
+        width: 38px;
+        height: 38px;
+        font-size: 14px;
+    }
+    .emp-head__name {
+        font-size: 14.5px;
+    }
+    /* The mode chip is the first thing to go: the tab strip below already says
+       which view is open. */
+    .emp-head__mode {
+        display: none;
+    }
+}
+
 
 

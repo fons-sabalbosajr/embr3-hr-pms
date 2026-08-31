@@ -475,14 +475,14 @@ const Dashboard = () => {
             <DashboardOutlined />
           </span>
           <div className="dash-head__titles">
-            <h2 className="dash-head__title">DTR &amp; PAYROLL DASHBOARD</h2>
+            <h2 className="dash-head__title">DASHBOARD</h2>
             {/* The period every figure below describes. It is the developer
                 override from Settings › DTR when that is on, so the dashboard
                 and the rest of the app are always previewing the same cut-off. */}
             <div className="dash-head__sub">
               DENR–EMB Region III
               {cutoffLabel ? ` · ${cutoffLabel}` : ""}
-              {summary?.cutoff?.isOverride ? " (preview override)" : ""}
+              {summary?.cutoff?.isOverride ? "" : ""}
             </div>
           </div>
           <div className="dash-head__tools">
@@ -577,6 +577,7 @@ const Dashboard = () => {
               ) : (
                 <AttendanceStatusPanel
                   day={latestDay}
+                  unenrolled={summary?.unenrolledEmployees || 0}
                   dateLabel={
                     latestDateKey ? dayjs(latestDateKey).format("MMM D, YYYY") : null
                   }

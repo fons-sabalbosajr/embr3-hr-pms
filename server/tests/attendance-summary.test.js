@@ -22,6 +22,10 @@ import Employee from "../models/Employee.js";
 import DTRLog from "../models/DTRLog.js";
 import DTRData from "../models/DTRData.js";
 import Settings from "../models/Settings.js";
+import DTRResolution from "../models/DTRResolution.js";
+import LocalHoliday from "../models/LocalHoliday.js";
+import Suspension from "../models/Suspension.js";
+import { invalidateAttendanceSummary } from "../controllers/attendanceSummaryController.js";
 
 let mongoServer;
 let token;
@@ -80,11 +84,35 @@ afterAll(async () => {
   await mongoServer.stop();
 });
 
+/**
+ * A historical scan for every fixture employee, well before the periods these
+ * tests query.
+ *
+ * The summary only counts employees the biometric scanner actually covers — an
+ * id that never appears in the logs cannot produce a punch, and counting it
+ * reported the same person as "No record" every single day. The fixture staff
+ * are therefore enrolled here, so the absent counts below are about the day
+ * under test rather than about enrolment.
+ */
+const ENROLMENT_DAY = "2026-03-02";
+
 beforeEach(async () => {
   await Promise.all([
     DTRLog.deleteMany({}),
     DTRData.deleteMany({}),
+    DTRResolution.deleteMany({}),
+    LocalHoliday.deleteMany({}),
+    Suspension.deleteMany({}),
     Settings.deleteMany({}),
+  ]);
+  // The summary is served from a short-lived read cache keyed by the resolved
+  // cut-off. Most tests below ask for the SAME range, so without clearing it
+  // each one would be handed the first test's answer.
+  invalidateAttendanceSummary();
+  await DTRLog.insertMany([
+    punch("101", ENROLMENT_DAY, "08:00"),
+    punch("102", ENROLMENT_DAY, "08:00"),
+    punch("103", ENROLMENT_DAY, "08:00"),
   ]);
   // Standard start 08:00, no grace, Mon–Fri, 10-hour day.
   await Settings.create({
@@ -324,6 +352,8 @@ describe("unmatched scans", () => {
     for (const acNo of ["2019045", "2019-045", "0002019045"]) {
       await DTRLog.deleteMany({});
       await DTRLog.insertMany(fullDay(acNo, MON, "07:30"));
+      // Same range each pass, so the read cache has to be cleared between them.
+      invalidateAttendanceSummary();
       const res = await get(`?startDate=${MON}&endDate=${MON}`);
       expect(res.body.data.days[0].present).toBe(1);
     }
@@ -350,6 +380,239 @@ describe("unmatched scans", () => {
   });
 });
 
+describe("who the scanner covers", () => {
+  it("leaves an employee the scanner has never seen out of the counts", async () => {
+    // Dave is on the roster but has no biometric id in any log.
+    const dave = await Employee.create({
+      name: "Delta, Dave",
+      empId: "104",
+      empType: "Regular",
+      division: "FAD",
+    });
+    invalidateAttendanceSummary();
+
+    const res = await get(`?startDate=${MON}&endDate=${MON}`);
+    // The three enrolled employees are absent; Dave is not counted at all,
+    // because he could not have produced a punch either way.
+    expect(res.body.data.days[0].absent).toBe(3);
+    expect(res.body.data.totalEmployees).toBe(4);
+    expect(res.body.data.trackedEmployees).toBe(3);
+    expect(res.body.data.unenrolledEmployees).toBe(1);
+    expect(res.body.data.employees.map((e) => e.empId)).not.toContain("104");
+
+    await Employee.deleteOne({ _id: dave._id });
+  });
+});
+
+describe("days completed the way the DTR form completes them", () => {
+  it("treats an in-and-out day with no lunch scan as complete, not incomplete", async () => {
+    // The generated DTR form supplies 12:00 / 1:00 for exactly this case, so
+    // the dashboard must not keep flagging the day as needing a fix.
+    await DTRLog.insertMany([punch("101", MON, "07:30"), punch("101", MON, "17:30")]);
+    invalidateAttendanceSummary();
+
+    const res = await get(`?startDate=${MON}&endDate=${MON}`);
+    const day = res.body.data.days[0];
+    expect(day.complete).toBe(1);
+    expect(day.incomplete).toBe(0);
+
+    const row = res.body.data.employees.find((e) => e.empId === "101");
+    expect(row.statuses[MON]).toBe("present");
+    // The hover card says which punches came from the form rather than a scan.
+    expect(row.details[MON].breakOut).toBe("12:00 PM");
+    expect(row.details[MON].breakOutInferred).toBe(true);
+    expect(row.details[MON].breakInInferred).toBe(true);
+    expect(row.details[MON].scans).toBe(2);
+  });
+
+  it("still calls a day with only one punch incomplete", async () => {
+    await DTRLog.insertMany([punch("101", MON, "07:30")]);
+    invalidateAttendanceSummary();
+
+    const res = await get(`?startDate=${MON}&endDate=${MON}`);
+    expect(res.body.data.days[0].incomplete).toBe(1);
+    expect(res.body.data.days[0].complete).toBe(0);
+  });
+
+  it("applies a saved Flash Fill so a filled day stops reading as no record", async () => {
+    const record = await DTRData.create({
+      DTR_Record_Name: "June 1-15",
+      DTR_Cut_Off: { start: new Date(`${MON}T00:00:00+08:00`), end: new Date(`${TUE}T23:59:59+08:00`) },
+    });
+    await DTRResolution.create({
+      empId: "101",
+      recordId: record._id,
+      dateKey: MON,
+      timeIn: "7:30 AM",
+      breakOut: "12:00 PM",
+      breakIn: "1:00 PM",
+      timeOut: "5:30 PM",
+      source: "biometric",
+    });
+    invalidateAttendanceSummary();
+
+    const res = await get(`?startDate=${MON}&endDate=${MON}`);
+    const day = res.body.data.days[0];
+    expect(day.present).toBe(1);
+    expect(day.complete).toBe(1);
+    expect(day.absent).toBe(2);
+
+    const row = res.body.data.employees.find((e) => e.empId === "101");
+    expect(row.statuses[MON]).toBe("present");
+    expect(row.details[MON].filledSource).toBe("biometric");
+
+    await DTRResolution.deleteMany({});
+  });
+
+  it("keeps a deliberately blank day out of the present tally", async () => {
+    const record = await DTRData.create({
+      DTR_Record_Name: "June 1-15",
+      DTR_Cut_Off: { start: new Date(`${MON}T00:00:00+08:00`), end: new Date(`${TUE}T23:59:59+08:00`) },
+    });
+    await DTRLog.insertMany(fullDay("101", MON, "07:30"));
+    await DTRResolution.create({
+      empId: "101",
+      recordId: record._id,
+      dateKey: MON,
+      blank: true,
+      source: "manual",
+    });
+    invalidateAttendanceSummary();
+
+    const res = await get(`?startDate=${MON}&endDate=${MON}`);
+    const row = res.body.data.employees.find((e) => e.empId === "101");
+    expect(row.statuses[MON]).toBe("absent");
+    expect(row.details[MON].blank).toBe(true);
+    expect(res.body.data.days[0].present).toBe(0);
+
+    await DTRResolution.deleteMany({});
+  });
+});
+
+describe("holidays and suspensions are not absences", () => {
+  it("reports an encoded local holiday as a holiday, not as no record", async () => {
+    await LocalHoliday.create({ name: "Founding Anniversary", date: new Date(`${MON}T00:00:00+08:00`) });
+    invalidateAttendanceSummary();
+
+    const res = await get(`?startDate=${MON}&endDate=${MON}`);
+    const day = res.body.data.days[0];
+    expect(day.holiday).toBe(3);
+    expect(day.absent).toBe(0);
+    expect(day.specialType).toBe("holiday");
+    expect(day.specialLabel).toBe("Founding Anniversary");
+
+    const row = res.body.data.employees.find((e) => e.empId === "101");
+    expect(row.statuses[MON]).toBe("holiday");
+    expect(row.details[MON].specialLabel).toBe("Founding Anniversary");
+  });
+
+  it("reports a suspension of work by its authority", async () => {
+    await Suspension.create({
+      title: "Typhoon Egay",
+      date: new Date(`${MON}T00:00:00+08:00`),
+      referenceType: "Memorandum",
+      referenceNo: "204",
+    });
+    invalidateAttendanceSummary();
+
+    const res = await get(`?startDate=${MON}&endDate=${MON}`);
+    const day = res.body.data.days[0];
+    expect(day.suspension).toBe(3);
+    expect(day.absent).toBe(0);
+    expect(day.specialLabel).toBe("Memorandum No. 204");
+
+    const row = res.body.data.employees.find((e) => e.empId === "101");
+    expect(row.statuses[MON]).toBe("suspension");
+  });
+
+  it("lets a suspension outrank a holiday on the same day", async () => {
+    await LocalHoliday.create({ name: "Local Fiesta", date: new Date(`${MON}T00:00:00+08:00`) });
+    await Suspension.create({ title: "Typhoon", date: new Date(`${MON}T00:00:00+08:00`) });
+    invalidateAttendanceSummary();
+
+    const res = await get(`?startDate=${MON}&endDate=${MON}`);
+    expect(res.body.data.days[0].specialType).toBe("suspension");
+    expect(res.body.data.days[0].suspension).toBe(3);
+    expect(res.body.data.days[0].holiday).toBe(0);
+  });
+
+  it("expands a multi-day suspension across its whole range", async () => {
+    await Suspension.create({
+      title: "Flooding",
+      date: new Date(`${MON}T00:00:00+08:00`),
+      endDate: new Date(`${TUE}T00:00:00+08:00`),
+    });
+    invalidateAttendanceSummary();
+
+    const res = await get(`?startDate=${MON}&endDate=${TUE}`);
+    expect(res.body.data.days.map((d) => d.suspension)).toEqual([3, 3]);
+    expect(res.body.data.specialDays).toHaveLength(2);
+  });
+
+  it("ignores an inactive suspension", async () => {
+    await Suspension.create({
+      title: "Cancelled advisory",
+      date: new Date(`${MON}T00:00:00+08:00`),
+      active: false,
+    });
+    invalidateAttendanceSummary();
+
+    const res = await get(`?startDate=${MON}&endDate=${MON}`);
+    expect(res.body.data.days[0].suspension).toBe(0);
+    expect(res.body.data.days[0].absent).toBe(3);
+  });
+
+  it("still counts somebody who worked through a suspension as present", async () => {
+    await Suspension.create({ title: "Typhoon", date: new Date(`${MON}T00:00:00+08:00`) });
+    await DTRLog.insertMany(fullDay("101", MON, "07:30"));
+    invalidateAttendanceSummary();
+
+    const res = await get(`?startDate=${MON}&endDate=${MON}`);
+    const day = res.body.data.days[0];
+    expect(day.present).toBe(1);
+    expect(day.suspension).toBe(2);
+    expect(day.absent).toBe(0);
+
+    const row = res.body.data.employees.find((e) => e.empId === "101");
+    expect(row.statuses[MON]).toBe("present");
+    // The day is still named, so hovering a scan on a suspended day explains it.
+    expect(row.details[MON].specialType).toBe("suspension");
+  });
+
+  it("leaves a weekend alone — a rest day is not a holiday", async () => {
+    await LocalHoliday.create({ name: "Fiesta", date: new Date(`${SAT}T00:00:00+08:00`) });
+    invalidateAttendanceSummary();
+
+    const res = await get(`?startDate=${SAT}&endDate=${SAT}`);
+    expect(res.body.data.days[0].holiday).toBe(0);
+    const row = res.body.data.employees.find((e) => e.empId === "101");
+    expect(row.statuses[SAT]).toBe("restDay");
+  });
+});
+
+describe("the status donut's slices", () => {
+  it("reports late-and-complete separately so slices cannot double-count", async () => {
+    // 101 is late but complete; 102 is late AND incomplete.
+    await DTRLog.insertMany([
+      ...fullDay("101", MON, "09:00"),
+      punch("102", MON, "10:00"),
+      punch("102", MON, "12:00"),
+    ]);
+    invalidateAttendanceSummary();
+
+    const res = await get(`?startDate=${MON}&endDate=${MON}`);
+    const day = res.body.data.days[0];
+    expect(day.late).toBe(2); // both arrived late
+    expect(day.lateComplete).toBe(1); // only 101 is otherwise complete
+    expect(day.incomplete).toBe(1);
+    expect(day.complete).toBe(1);
+    // complete + incomplete + absent covers every tracked employee exactly once.
+    expect(day.complete + day.incomplete + day.absent).toBe(
+      res.body.data.trackedEmployees
+    );
+  });
+});
+
 describe("the response says what it is not", () => {
   it("states that payroll adjustments are not applied", async () => {
     await DTRData.create({
@@ -361,8 +624,11 @@ describe("the response says what it is not", () => {
     });
     const res = await get();
     // Reading a "no record" day as an unpaid absence is the mistake this guards
-    // against, so the basis is part of the contract.
-    expect(res.body.data.basis).toMatch(/Holidays, suspensions, leave, CTO and Flash Fill are NOT applied/i);
+    // against, so the basis is part of the contract. Holidays, suspensions,
+    // trainings and saved fills ARE now reflected; leave and CTO are still not,
+    // and the basis has to keep saying so.
+    expect(res.body.data.basis).toMatch(/Leave and CTO are NOT applied/i);
     expect(res.body.data.basis).toMatch(/payroll is the authority/i);
+    expect(res.body.data.basis).toMatch(/no record rather than as an unpaid absence/i);
   });
 });

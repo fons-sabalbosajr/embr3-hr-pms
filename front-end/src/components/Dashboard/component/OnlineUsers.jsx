@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { List, Badge } from "antd";
+import { Empty } from "antd";
 import { getUsers } from "../../../api/userAPI";
 import socket from "../../../../utils/socket";
 import useAuth from "../../../hooks/useAuth";
@@ -175,51 +175,69 @@ const OnlineUsers = () => {
     );
   };
 
-  const renderUserItem = (user) => {
-    const isCurrentUser = user._id === currentUser?._id;
-    const itemClasses = `user-list-item ${
-      isCurrentUser ? "current-user-item" : ""
-    }`;
+  /** A user's role, in the words the rest of the app uses. */
+  const roleLabel = (user) => {
+    if (user.userType === "developer") return "Developer";
+    if (user.isAdmin) return "Admin";
+    return "Staff";
+  };
 
+  const renderUserCard = (user) => {
+    const isCurrentUser = user._id === currentUser?._id;
     return (
-      <List.Item className={itemClasses}>
-        <List.Item.Meta
-          avatar={
-            <Badge
-              dot
-              offset={[-4, 24]} // Adjusted for smaller avatar
-              color={user.isOnline ? "limegreen" : "red"}
-            >
-              <UserAvatar
-                className="user-avatar"
-                src={user.avatarUrl}
-                name={user.name}
-                size={28}
-              />
-            </Badge>
-          }
-          title={<span className="user-title">{renderName(user.name, isCurrentUser)}</span>}
-          description={<span className="user-description">{user.lastSeen}</span>}
-        />
-      </List.Item>
+      <div
+        key={user._id}
+        className={[
+          "user-card",
+          user.isOnline ? "user-card--online" : "user-card--offline",
+          isCurrentUser ? "user-card--self" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        title={`${user.name} · ${user.lastSeen}`}
+      >
+        <span className="user-card__avatar">
+          <UserAvatar src={user.avatarUrl} name={user.name} size={34} />
+          {/* The ring is the presence signal. A dot alone reads as decoration at
+              this size, and offline needs to be legible without relying on the
+              red/green pair alone. */}
+          <span className="user-card__presence" aria-hidden="true" />
+        </span>
+
+        <div className="user-card__body">
+          <div className="user-card__name">
+            {renderName(user.name, isCurrentUser)}
+          </div>
+          <div className="user-card__meta">
+            <span className="user-card__role">{roleLabel(user)}</span>
+            <span className="user-card__dot">·</span>
+            <span className="user-card__seen">{user.lastSeen}</span>
+          </div>
+        </div>
+      </div>
     );
   };
 
   return (
     <div className="online-users-container">
-      <h3 className="online-users-header">People</h3>
-
-      <div className="status-counts">
-        <span>🟢 Online: {onlineCount}</span>
-        <span>🔴 Offline: {offlineCount}</span>
+      <div className="online-users-head">
+        <h3 className="online-users-header">Current Users</h3>
+        <div className="status-counts">
+          <span className="status-pill status-pill--online">{onlineCount} online</span>
+          <span className="status-pill status-pill--offline">{offlineCount} offline</span>
+        </div>
       </div>
 
       <div className="user-list-wrapper user-list-scroll">
-        <List
-          itemLayout="horizontal"
-          dataSource={sortedUsers}
-          renderItem={renderUserItem}
-        />
+        {sortedUsers.length ? (
+          <div className="user-card-grid">{sortedUsers.map(renderUserCard)}</div>
+        ) : (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="No users to show."
+            style={{ margin: "16px 0" }}
+          />
+        )}
       </div>
     </div>
   );

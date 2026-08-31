@@ -1,6 +1,9 @@
 import DTRLog from "../models/DTRLog.js";
 import DTRResolution from "../models/DTRResolution.js";
 import Employee from "../models/Employee.js";
+// The dashboard heatmap applies saved fills, so a fill that is not reflected
+// until the read cache expires makes HR fix a day and watch it stay flagged.
+import { invalidateAttendanceSummary } from "./attendanceSummaryController.js";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc.js";
 import timezone from "dayjs/plugin/timezone.js";
@@ -165,6 +168,7 @@ export const saveResolution = async (req, res) => {
       { upsert: true, new: true }
     );
 
+    invalidateAttendanceSummary();
     res.json({ success: true, data: resolution });
   } catch (err) {
     console.error("saveResolution error:", err);
@@ -216,6 +220,7 @@ export const bulkSaveResolutions = async (req, res) => {
       };
     }
 
+    invalidateAttendanceSummary();
     res.json({ success: true, data: map, count: entries.length });
   } catch (err) {
     console.error("bulkSaveResolutions error:", err);
@@ -231,6 +236,7 @@ export const deleteResolution = async (req, res) => {
   try {
     const { id } = req.params;
     await DTRResolution.findByIdAndDelete(id);
+    invalidateAttendanceSummary();
     res.json({ success: true, message: "Resolution removed" });
   } catch (err) {
     console.error("deleteResolution error:", err);

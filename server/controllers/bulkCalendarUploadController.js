@@ -5,6 +5,7 @@ import dayjs from 'dayjs';
 import LocalHoliday from '../models/LocalHoliday.js';
 import Suspension from '../models/Suspension.js';
 import AuditLog from '../models/AuditLog.js';
+import { normalizeSuspensionStartTime } from '../utils/suspensionTime.js';
 
 // Multer setup (memory storage)
 export const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } }).single('file');
@@ -96,10 +97,20 @@ export const bulkUploadSuspensions = async (req, res) => {
       if (!date) { invalidRows.push({ index: idx, row: r, reason: 'Invalid/missing date' }); return; }
       const endDate = parseDate(r.endDate || r.EndDate || r.to || r.To);
       const active = String(r.active ?? r.Active ?? 'true').toLowerCase() !== 'false';
+      // Optional. A blank column keeps the whole-day behaviour; an unreadable
+      // value is rejected with the row rather than silently widened to a full
+      // day, which would overstate the suspension.
+      const rawStartTime = r.startTime ?? r.StartTime ?? r['Start Time'] ?? r.time ?? r.Time;
+      const startTime = normalizeSuspensionStartTime(rawStartTime);
+      if (rawStartTime && String(rawStartTime).trim() && !startTime) {
+        invalidRows.push({ index: idx, row: r, reason: `Invalid start time "${rawStartTime}" (use 12:00 or 3:00 PM)` });
+        return;
+      }
       docs.push({
         title,
         date,
         endDate,
+        startTime,
         scope: r.scope || r.Scope || 'Local',
         location: r.location || r.Location,
         referenceType: r.referenceType || r.ReferenceType || 'Memorandum',

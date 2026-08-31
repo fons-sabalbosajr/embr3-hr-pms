@@ -46,3 +46,85 @@
   .custom-small-table .ant-table-tbody > tr > td { font-size: 11px; padding: 5px 6px; }
   .custom-small-table .ant-table-content { overflow-x: auto !important; }
 }
+
+/* ── Process DTR filter bar ───────────────────────────────────────────────
+   One row, in the order the work happens: pick the biometric records, narrow
+   the dates inside them, then narrow the employee list. A vertical rule marks
+   where "which data" ends and "which employees" begins.
+
+   The row does NOT wrap on a desktop. Wrapping rearranged the controls at every
+   window width, so their positions could not be learned; when the row no longer
+   fits it scrolls sideways instead and each control keeps its place. Below the
+   md breakpoint it stacks, because a horizontal scroll inside a phone-width
+   page competes with the page's own scrolling. */
+.dtrf {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--app-border-color, #e5e9f0);
+  border-radius: 10px;
+  background: var(--app-surface-bg, #fff);
+  overflow-x: auto;
+  /* Stops the flex row from being squeezed below its content by a parent. */
+  min-width: 0;
+}
+
+/* Icon and input share one bordered box, so the icon reads as part of the
+   control rather than as a loose glyph beside it. */
+.dtrf__field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dtrf__icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--app-muted-text-color, #94a3b8);
+  font-size: 14px;
+}
+
+/* The control itself takes whatever the icon leaves. `min-width: 0` is what
+   lets it shrink below its content width instead of pushing the row wider. */
+.dtrf__field > :not(.dtrf__icon) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dtrf__divider {
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 1px;
+  margin: 2px 4px;
+  background: var(--app-border-color, #e5e9f0);
+}
+
+.dtrf__count {
+  flex: 0 0 auto;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A disabled antd Button swallows pointer events, so the tooltip needs a live
+   wrapper to hang off. */
+.dtrf__clear {
+  flex: 0 0 auto;
+  display: inline-flex;
+}
+
+@media (max-width: 767px) {
+  .dtrf {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding: 10px;
+  }
+  .dtrf__field {
+    width: 100%;
+  }
+  .dtrf__divider {
+    display: none;
+  }
+}

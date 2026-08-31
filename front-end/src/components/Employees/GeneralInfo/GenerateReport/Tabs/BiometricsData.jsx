@@ -148,28 +148,32 @@ const BiometricsData = ({ employee }) => {
         return;
       }
 
-      // Fetch ALL pages using combined acNo list and empIds in a single query
-      const PAGE_SIZE = 500;
-      let page = 1;
-      let allLogs = [];
-      let hasMore = true;
+      // Fetch ALL pages using combined acNo list and empIds in a single query.
+      //
+      // The first page tells us the total, and every remaining page is
+      // independent of the others — so they are fetched together rather than one
+      // after the next. A long-serving employee's history measured three
+      // sequential calls at ~2.7s each; the same work overlaps into roughly one
+      // call's time.
+      const PAGE_SIZE = 1000;
       const acNoParam = acNos.join(",");
       const empIdParam = employee.empId || "";
-
-      while (hasMore) {
-        const resp = await axiosInstance.get("/dtrlogs/merged", {
-          params: {
-            acNo: acNoParam,
-            empIds: empIdParam,
-            limit: PAGE_SIZE,
-            page,
-          },
+      const fetchPage = (page) =>
+        axiosInstance.get("/dtrlogs/merged", {
+          params: { acNo: acNoParam, empIds: empIdParam, limit: PAGE_SIZE, page },
         });
-        const logs = resp?.data?.data || [];
-        const total = resp?.data?.total ?? logs.length;
-        allLogs = allLogs.concat(logs);
-        hasMore = allLogs.length < total && logs.length === PAGE_SIZE;
-        page++;
+
+      const first = await fetchPage(1);
+      const firstLogs = first?.data?.data || [];
+      const total = first?.data?.total ?? firstLogs.length;
+
+      let allLogs = firstLogs;
+      const pageCount = Math.ceil(total / PAGE_SIZE);
+      if (pageCount > 1 && firstLogs.length === PAGE_SIZE) {
+        const rest = await Promise.all(
+          Array.from({ length: pageCount - 1 }, (_, i) => fetchPage(i + 2))
+        );
+        allLogs = allLogs.concat(...rest.map((r) => r?.data?.data || []));
       }
 
       // Deduplicate by _id (multiple candidate IDs may fetch overlapping results)

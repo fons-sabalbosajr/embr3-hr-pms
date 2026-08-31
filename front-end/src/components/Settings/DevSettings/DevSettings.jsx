@@ -219,6 +219,34 @@ const DevSettings = () => {
   });
   const [featureMaintSaving, setFeatureMaintSaving] = useState(false);
 
+  /**
+   * Load the saved maintenance settings once they arrive.
+   *
+   * All five values below were seeded from `settings` in `useState`
+   * initialisers, and `settings` starts as null and is fetched afterwards — so
+   * the initialisers always ran against null. The screen therefore showed
+   * maintenance as off with an empty message and every per-feature switch
+   * cleared, no matter what was stored. Saving from that state then wrote the
+   * blank values back, silently wiping the real configuration.
+   */
+  useEffect(() => {
+    if (!settings) return;
+    const m = settings.maintenance || {};
+    setMaintenanceEnabled(!!m.enabled);
+    setMaintenanceMessage(m.message || "");
+    setMaintenanceRange(
+      m.startDate && m.endDate ? [dayjs(m.startDate), dayjs(m.endDate)] : null
+    );
+
+    const fm = settings.featureMaintenance;
+    const obj = {};
+    if (fm && typeof fm === "object") {
+      if (typeof fm.forEach === "function") fm.forEach((v, k) => { obj[k] = v; });
+      else Object.entries(fm).forEach(([k, v]) => { obj[k] = v; });
+    }
+    setFeatureMaintenanceMap(obj);
+  }, [settings]);
+
   // All features that can be toggled
   const FEATURE_LIST = [
     { key: "/", label: "Dashboard / Overview" },
@@ -253,7 +281,10 @@ const DevSettings = () => {
   const saveFeatureMaintenance = async () => {
     try {
       setFeatureMaintSaving(true);
-      const payload = { ...(settings || {}), featureMaintenance: featureMaintenanceMap };
+      // Only this slice. Spreading the whole settings document sent back
+      // `_id`, `__v` and every unrelated section, so saving here could
+      // overwrite a change someone had just made on another settings screen.
+      const payload = { featureMaintenance: featureMaintenanceMap };
       const res = await axiosInstance.put("/settings", payload);
       setSettings(res.data);
       swalSuccess("Feature maintenance settings saved");
@@ -1308,6 +1339,8 @@ const DevSettings = () => {
         case "audit-logs":
         case "notifications":
         case "bug-reports":
+        case "system-maintenance":
+        case "inbox-settings":
           return k;
         // Aliases for Bug Reports
         case "bugs":
@@ -1315,6 +1348,13 @@ const DevSettings = () => {
         case "report-bugs":
         case "report-bug":
           return "bug-reports";
+        // System Maintenance absorbed the old per-feature screen, and the
+        // whole-system switch that used to sit under Database → Backup. Both
+        // former names land on it, so an existing link or bookmark still works.
+        case "maintenance":
+        case "feature-maintenance":
+        case "feature-maint":
+          return "system-maintenance";
         default:
           return null;
       }
@@ -2499,21 +2539,18 @@ const DevSettings = () => {
   const saveMaintenance = async (enable) => {
     try {
       setMaintenanceLoading(true);
-      const payload = {
-        ...(settings || {}),
-        maintenance: { ...(settings?.maintenance || {}) },
-      };
+      // Only the maintenance slice, for the same reason as the per-feature
+      // save: sending the whole settings document back can clobber an
+      // unrelated section somebody edited a moment ago.
+      const payload = { maintenance: {} };
       if (enable) {
+        const hasWindow = maintenanceRange && maintenanceRange.length === 2;
         payload.maintenance = {
           enabled: true,
-          startDate:
-            maintenanceRange && maintenanceRange.length === 2
-              ? maintenanceRange[0].startOf("day").toISOString()
-              : undefined,
-          endDate:
-            maintenanceRange && maintenanceRange.length === 2
-              ? maintenanceRange[1].endOf("day").toISOString()
-              : undefined,
+          // `null`, not `undefined`: undefined is dropped from JSON, which left
+          // a previously-saved window in place when you meant to clear it.
+          startDate: hasWindow ? maintenanceRange[0].startOf("day").toISOString() : null,
+          endDate: hasWindow ? maintenanceRange[1].endOf("day").toISOString() : null,
           message: maintenanceMessage,
         };
       } else {
@@ -2577,114 +2614,6 @@ const DevSettings = () => {
             >
               Load Collections
             </Button>
-          </Card>
-        </Col>
-        <Col xs={24} md={12}>
-          <Card
-            size="small"
-            title="Maintenance Mode"
-            bodyStyle={{ fontSize: 12 }}
-          >
-            <Space direction="vertical" style={{ width: "100%" }}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  fontSize: 12,
-                }}
-              >
-                <Switch
-                  checked={maintenanceEnabled}
-                  onChange={(v) => setMaintenanceEnabled(v)}
-                />
-                <span>Enable Maintenance Mode (developers excluded)</span>
-              </div>
-              <DatePicker.RangePicker
-                size="small"
-                value={maintenanceRange}
-                onChange={(vals) => setMaintenanceRange(vals)}
-              />
-              <Input.TextArea
-                rows={3}
-                value={maintenanceMessage}
-                onChange={(e) => setMaintenanceMessage(e.target.value)}
-                placeholder="Maintenance message shown to users"
-              />
-              <Space>
-                <Button
-                  size="small"
-                  type="primary"
-                  onClick={() => saveMaintenance(true)}
-                  loading={maintenanceLoading}
-                  disabled={!maintenanceRange || maintenanceRange.length !== 2}
-                >
-                  Enable
-                </Button>
-                <Button
-                  size="small"
-                  danger
-                  onClick={() => saveMaintenance(false)}
-                  loading={maintenanceLoading}
-                >
-                  Disable
-                </Button>
-                <Button
-                  size="small"
-                  onClick={() => setIsMaintPreviewOpen(true)}
-                >
-                  Preview (Non-developer view)
-                </Button>
-              </Space>
-              <Modal
-                title="Preview • Non-developer view"
-                open={isMaintPreviewOpen}
-                onCancel={() => setIsMaintPreviewOpen(false)}
-                footer={null}
-                width={720}
-                bodyStyle={{ maxHeight: 520, overflow: "auto" }}
-                destroyOnHidden
-              >
-                <Space direction="vertical" style={{ width: "100%" }} size={12}>
-                  <Alert
-                    type="info"
-                    showIcon
-                    message={
-                      <span style={{ fontSize: 12 }}>
-                        This is how regular users will see the maintenance
-                        notice.
-                      </span>
-                    }
-                  />
-                  <div
-                    style={{
-                      padding: 16,
-                      background: "var(--ant-color-bg-container)",
-                      border: "1px solid var(--ant-color-border)",
-                      borderRadius: 8,
-                    }}
-                  >
-                    <h3 style={{ marginTop: 0, fontSize: 16, marginBottom: 8 }}>
-                      Maintenance
-                    </h3>
-                    <p style={{ marginBottom: 8, fontSize: 13 }}>
-                      {maintenanceMessage || "No message set"}
-                    </p>
-                    {maintenanceRange && maintenanceRange.length === 2 && (
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        {maintenanceRange[0].format("MM/DD/YYYY hh:mm A")} -{" "}
-                        {maintenanceRange[1].format("MM/DD/YYYY hh:mm A")}
-                      </Text>
-                    )}
-                    {!maintenanceRange && (
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        No active window selected
-                      </Text>
-                    )}
-                  </div>
-                </Space>
-              </Modal>
-            </Space>
           </Card>
         </Col>
       </Row>
@@ -3808,7 +3737,7 @@ const DevSettings = () => {
     { key: "attendance-preview", icon: <FieldTimeOutlined />, label: "Attendance" },
     { key: "db-maintenance", icon: <DatabaseOutlined />, label: "Database" },
     { key: "app-settings", icon: <SettingOutlined />, label: "App Settings" },
-    { key: "feature-maintenance", icon: <ToolOutlined />, label: "Feature Maint." },
+    { key: "system-maintenance", icon: <ToolOutlined />, label: "System Maintenance" },
     { key: "demo-mode", icon: <ExperimentOutlined />, label: "Demo Mode" },
     { key: "inbox-settings", icon: <InboxOutlined />, label: "Inbox Settings" },
     { key: "secure-storage", icon: <LockOutlined />, label: "Secure Storage" },
@@ -3816,6 +3745,122 @@ const DevSettings = () => {
     { key: "notifications", icon: <BellOutlined />, label: "Notifications" },
     { key: "bug-reports", icon: <BugOutlined />, label: "Bug Reports" },
   ];
+
+  // ── System-wide Maintenance Mode ─────────────────────────────────────
+  // Lifted out of Database -> Backup, where nobody would look for it, into
+  // the System Maintenance tab beside the per-feature switches.
+  const maintenanceModeCard = (
+          <Card
+            size="small"
+            title="Maintenance Mode"
+            bodyStyle={{ fontSize: 12 }}
+          >
+            <Space direction="vertical" style={{ width: "100%" }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  fontSize: 12,
+                }}
+              >
+                <Switch
+                  checked={maintenanceEnabled}
+                  onChange={(v) => setMaintenanceEnabled(v)}
+                />
+                <span>Enable Maintenance Mode (developers excluded)</span>
+              </div>
+              <DatePicker.RangePicker
+                size="small"
+                style={{ width: "100%" }}
+                value={maintenanceRange}
+                onChange={(vals) => setMaintenanceRange(vals)}
+                placeholder={["Optional start", "Optional end"]}
+              />
+              <Text type="secondary" style={{ fontSize: 11 }}>
+                Leave empty to stay in maintenance until you press Disable.
+              </Text>
+              <Input.TextArea
+                rows={3}
+                value={maintenanceMessage}
+                onChange={(e) => setMaintenanceMessage(e.target.value)}
+                placeholder="Maintenance message shown to users"
+              />
+              <Space>
+                <Button
+                  size="small"
+                  type="primary"
+                  onClick={() => saveMaintenance(true)}
+                  loading={maintenanceLoading}
+                >
+                  Enable
+                </Button>
+                <Button
+                  size="small"
+                  danger
+                  onClick={() => saveMaintenance(false)}
+                  loading={maintenanceLoading}
+                >
+                  Disable
+                </Button>
+                <Button
+                  size="small"
+                  onClick={() => setIsMaintPreviewOpen(true)}
+                >
+                  Preview (Non-developer view)
+                </Button>
+              </Space>
+              <Modal
+                title="Preview • Non-developer view"
+                open={isMaintPreviewOpen}
+                onCancel={() => setIsMaintPreviewOpen(false)}
+                footer={null}
+                width={720}
+                bodyStyle={{ maxHeight: 520, overflow: "auto" }}
+                destroyOnHidden
+              >
+                <Space direction="vertical" style={{ width: "100%" }} size={12}>
+                  <Alert
+                    type="info"
+                    showIcon
+                    message={
+                      <span style={{ fontSize: 12 }}>
+                        This is how regular users will see the maintenance
+                        notice.
+                      </span>
+                    }
+                  />
+                  <div
+                    style={{
+                      padding: 16,
+                      background: "var(--ant-color-bg-container)",
+                      border: "1px solid var(--ant-color-border)",
+                      borderRadius: 8,
+                    }}
+                  >
+                    <h3 style={{ marginTop: 0, fontSize: 16, marginBottom: 8 }}>
+                      Maintenance
+                    </h3>
+                    <p style={{ marginBottom: 8, fontSize: 13 }}>
+                      {maintenanceMessage || "No message set"}
+                    </p>
+                    {maintenanceRange && maintenanceRange.length === 2 && (
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        {maintenanceRange[0].format("MM/DD/YYYY hh:mm A")} -{" "}
+                        {maintenanceRange[1].format("MM/DD/YYYY hh:mm A")}
+                      </Text>
+                    )}
+                    {!maintenanceRange && (
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        No active window selected
+                      </Text>
+                    )}
+                  </div>
+                </Space>
+              </Modal>
+            </Space>
+          </Card>
+  );
 
   // ── Feature Maintenance Tab content ──────────────────────────────────
   const featureMaintenanceTab = (
@@ -3951,6 +3996,37 @@ const DevSettings = () => {
   );
 
   // ── Render active panel content ──────────────────────────────────────
+  // ── System Maintenance ───────────────────────────────────────────────
+  // One place for both scopes, because they answer the same question at
+  // different sizes: "is the whole system down" and "is this one feature down".
+  // They used to live in different menus — the system switch was buried inside
+  // Database -> Backup — so neither was findable when it was actually needed.
+  const systemMaintenanceTab = (
+    <Space direction="vertical" style={{ width: "100%" }} size={16}>
+      <Section
+        title="Whole-System Maintenance"
+        extra={
+          maintenanceEnabled ? (
+            <Tag color="orange">Active</Tag>
+          ) : (
+            <Tag>Off</Tag>
+          )
+        }
+      >
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="This takes the system offline for everyone except developers."
+          description="Signed-in HR users receive a 503 with your message on their next request. Developer accounts keep full access, so you can verify a release before letting people back in. Leave the date range empty to stay in maintenance until you switch it off."
+        />
+        {maintenanceModeCard}
+      </Section>
+
+      {featureMaintenanceTab}
+    </Space>
+  );
+
   const renderActivePanel = () => {
     switch (activeTab) {
       case "runtime": return runtimeTab;
@@ -3958,7 +4034,7 @@ const DevSettings = () => {
       case "attendance-preview": return attendanceTab;
       case "db-maintenance": return dbMaintenanceTab;
       case "app-settings": return appSettingsTab;
-      case "feature-maintenance": return featureMaintenanceTab;
+      case "system-maintenance": return systemMaintenanceTab;
       case "inbox-settings": return inboxSettingsTab;
       case "demo-mode": return (
               <Space direction="vertical" style={{ width: "100%" }} size={16}>

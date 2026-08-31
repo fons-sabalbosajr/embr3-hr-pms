@@ -7,20 +7,22 @@
     <!--
       Browser-tab icon.
 
-      The BASE_URL token below is substituted by Vite with the configured
-      `base`, so the icon resolves whether the app is served from the domain
-      root or from a sub-path (see vite.config.js).
+      Keep these hrefs ROOT-relative (`/emblogo.svg`). Vite rewrites asset URLs
+      in this file, prepending the app's `base` sub-path (see vite.config.js),
+      so the icon resolves in dev and in the production build alike.
 
-      The logo previously did not render at all: emblogo.svg declared
-      width/height but NO viewBox, and without one an SVG cannot be scaled — the
-      browser was asked to fit a 1500x1500 canvas into a 16px box and had
-      nothing to scale by. The viewBox has been added to the asset; these tags
-      then give the icon to every surface that asks for one.
+      Two forms that look right but are not:
+        - `%BASE_URL%emblogo.svg` — the token expands to the base, then the dev
+          server prepends the base a SECOND time, giving
+          `/dtr-management-system/dtr-management-system/emblogo.svg`. The SPA
+          fallback answers that with index.html, so the browser receives HTML
+          where it expects an icon and falls back to its default globe.
+        - `./emblogo.svg` — the build emits it unchanged, so it resolves against
+          the current route, not the base; it breaks on any nested URL.
     -->
-    <link rel="icon" type="image/svg+xml" href="%BASE_URL%emblogo.svg" />
-    <link rel="shortcut icon" type="image/svg+xml" href="%BASE_URL%emblogo.svg" />
-    <link rel="apple-touch-icon" href="%BASE_URL%emblogo.svg" />
-    <link rel="mask-icon" href="%BASE_URL%emblogo.svg" color="#2944A7" />
+    <link rel="icon" type="image/svg+xml" href="/emblogo.svg" />
+    <link rel="apple-touch-icon" href="/emblogo.svg" />
+    <link rel="mask-icon" href="/emblogo.svg" color="#2944A7" />
 
     <!-- Browser/OS chrome colour, matching the app's navy header. -->
     <meta name="theme-color" content="#1a3353" />
@@ -35,7 +37,7 @@
     <!-- Internal HR system: keep it out of search indexes. -->
     <meta name="robots" content="noindex, nofollow" />
 
-    <title>EMB R3 — DTR &amp; Payroll Management System</title>
+    <title>EMBR3 DTR &amp; Payroll Management System</title>
   </head>
   <body>
     <div id="root"></div>

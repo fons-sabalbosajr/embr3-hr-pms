@@ -172,9 +172,67 @@ describe("override validation", () => {
     const res = await request(app)
       .post(overrideUrl(payroll._id))
       .set("Authorization", `Bearer ${devToken}`)
-      .send({ field: "netPay", value: 1, reason: "not overridable" });
+      // `grossPay` is derived and never overridable. This used to be `netPay`,
+      // which is now overridable in its own right behind a settings switch —
+      // see the final-total tests below.
+      .send({ field: "grossPay", value: 1, reason: "not overridable" });
     expect(res.status).toBe(400);
     expect(res.body.message).toMatch(/not an overridable/i);
+  });
+
+  // The final total is the one override that replaces the computed answer
+  // instead of feeding the computation, so it carries its own settings switch
+  // rather than riding on `allowHrOverride`.
+  it("refuses a final-total override while the setting is off", async () => {
+    const res = await request(app)
+      .post(overrideUrl(payroll._id))
+      .set("Authorization", `Bearer ${devToken}`)
+      .send({ field: "netPay", value: 10000, reason: "Manual figure" });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/switched off in payroll settings/i);
+
+    const fresh = await PayrollComputation.findById(payroll._id).lean();
+    expect(fresh.overrides).toHaveLength(0);
+  });
+
+  it("accepts a final-total override once the setting is on, and records the gap", async () => {
+    const setFinalTotalAllowed = async (on) => {
+      const s = await Settings.getSingleton();
+      s.payroll = {
+        ...(s.payroll?.toObject?.() || s.payroll || {}),
+        allowFinalTotalOverride: on,
+      };
+      await s.save();
+    };
+
+    await setFinalTotalAllowed(true);
+    try {
+      const res = await request(app)
+        .post(overrideUrl(payroll._id))
+        .set("Authorization", `Bearer ${devToken}`)
+        .send({ field: "netPay", value: 10000, reason: "Court-ordered figure" });
+      expect(res.status).toBe(200);
+
+      const fresh = await PayrollComputation.findById(payroll._id).lean();
+      expect(fresh.netPay).toBe(10000);
+      expect(fresh.finalTotalOverridden).toBe(true);
+
+      // Asserted as relationships rather than absolute pesos: this record has
+      // accumulated overrides from the tests above, so its computed figure is
+      // not the one the suite started with. What must hold is that the machine's
+      // own total is still there, that it is what the pipeline arrives at, and
+      // that the gap to the typed figure is reported.
+      expect(fresh.computedNetPay).toBeCloseTo(fresh.grossPay - fresh.totalDeductions, 2);
+      expect(fresh.netPayAdjustment).toBeCloseTo(10000 - fresh.computedNetPay, 2);
+      expect(fresh.netPayAdjustment).not.toBe(0);
+    } finally {
+      // Removed through the endpoint so the record is properly recomputed rather
+      // than left with a stripped override array and stale money on it.
+      await request(app)
+        .delete(`${overrideUrl(payroll._id)}/netPay`)
+        .set("Authorization", `Bearer ${devToken}`);
+      await setFinalTotalAllowed(false);
+    }
   });
 
   it("rejects a non-numeric value", async () => {

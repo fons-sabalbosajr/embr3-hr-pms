@@ -90,6 +90,7 @@ const PR_DEFAULTS = {
   allowHrOverride: true,
   requireOverrideReason: true,
   requireOverrideApproval: false,
+  allowFinalTotalOverride: false,
 };
 
 const DAY_STATUS_DEFAULTS = {
@@ -196,6 +197,7 @@ export default function TimekeepingSettings() {
       allowHrOverride: p.allowHrOverride,
       requireOverrideReason: p.requireOverrideReason,
       requireOverrideApproval: p.requireOverrideApproval,
+      allowFinalTotalOverride: p.allowFinalTotalOverride,
       // Day statuses
       ...Object.fromEntries(DAY_STATUS_META.map((d) => [`status_${d.key}`, dsh[d.key]])),
       // Report
@@ -271,6 +273,7 @@ export default function TimekeepingSettings() {
         allowHrOverride: !!values.allowHrOverride,
         requireOverrideReason: !!values.requireOverrideReason,
         requireOverrideApproval: !!values.requireOverrideApproval,
+        allowFinalTotalOverride: !!values.allowFinalTotalOverride,
         dayStatusHandling: Object.fromEntries(
           DAY_STATUS_META.map((d) => [d.key, values[`status_${d.key}`]])
         ),
@@ -742,6 +745,26 @@ export default function TimekeepingSettings() {
           </Form.Item>
         </Col>
       </Row>
+      <Divider orientation="left">Final Total</Divider>
+      <Row gutter={16}>
+        <Col xs={24} md={12}>
+          <Form.Item
+            name="allowFinalTotalOverride"
+            label="Allow the final total to be set by hand"
+            valuePropName="checked"
+            tooltip="Adds “Final Total (Net Pay)” to the override list on Payroll Management."
+          >
+            <Switch checkedChildren="Allowed" unCheckedChildren="Blocked" />
+          </Form.Item>
+        </Col>
+      </Row>
+      <Alert
+        type="warning"
+        showIcon
+        style={{ marginBottom: 12 }}
+        message="The final total behaves differently from every other override"
+        description="Each override above is an INPUT — the engine re-runs and the arithmetic still ties out. The final total replaces the RESULT, so on any row where it is used, gross less deductions will no longer equal net. The gap is recorded on the record as a net-pay adjustment and raised as an exception on the run, so it stays visible in the breakdown, the payslip and the export. Leave this off unless a figure genuinely has to be set by hand."
+      />
       <Alert
         type="info"
         showIcon

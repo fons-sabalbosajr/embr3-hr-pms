@@ -62,8 +62,15 @@ export default function PayrollOverrideModal({
 
   const existing = useMemo(() => row?.overrides || [], [row]);
 
+  // The final total is offered only when Payroll Settings allows it. The server
+  // enforces the same gate, so hiding it here just keeps the operator from
+  // picking something that would be refused.
+  const finalTotalAllowed = rules?.allowFinalTotalOverride === true;
+
   // Fields already overridden are still selectable — picking one replaces it.
-  const fieldOptions = OVERRIDABLE_FIELDS.map((f) => ({
+  const fieldOptions = OVERRIDABLE_FIELDS.filter(
+    (f) => !f.finalTotal || finalTotalAllowed
+  ).map((f) => ({
     value: f.value,
     label: existing.some((o) => o.field === f.value) ? `${f.label} (already overridden)` : f.label,
   }));
@@ -305,7 +312,10 @@ export default function PayrollOverrideModal({
 
         {fieldMeta ? (
           <Alert
-            type="info"
+            // The final total is the one field that breaks the arithmetic rather
+            // than re-running it, so it is coloured as a warning, not as
+            // information.
+            type={fieldMeta.finalTotal ? "warning" : "info"}
             showIcon
             style={{ marginBottom: 12 }}
             message={

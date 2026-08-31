@@ -2,7 +2,15 @@ import Training from "../models/Training.js";
 import Employee from "../models/Employee.js";
 import User from "../models/User.js";
 import { recordAudit } from '../utils/auditHelper.js';
+import dayjs from "dayjs";
+import utc from "dayjs/plugin/utc.js";
+import timezone from "dayjs/plugin/timezone.js";
 import { createRequire } from "module";
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
+
+const LOCAL_TZ = "Asia/Manila";
 
 const require = createRequire(import.meta.url);
 
@@ -79,15 +87,32 @@ export const getAllTrainings = async (req, res) => {
   try {
     const { start, end } = req.query;
 
-    // Optional date overlap filter: trainingDate[0] <= end && trainingDate[1] >= start
+    // Optional date overlap filter.
+    //
+    // This used to read `trainingDate.1` as the end of the training. That field
+    // is "a single date or a range", and some records store EVERY attended day
+    // rather than just the two ends — so index 1 is the second day of a
+    // three-day training, not its last, and a single-day training has no index
+    // 1 at all. Both shapes were silently dropped, which is why a training
+    // never reached the DTR screen.
+    //
+    // The span is therefore the minimum and maximum of the array, whatever its
+    // length. `$expr` cannot use an index, but this collection holds one
+    // document per training, not one per employee-day.
+    //
+    // The window is read as MANILA days. `new Date("2026-08-11")` is UTC
+    // midnight, which is 08:00 in Manila — so a training dated the 11th locally
+    // sat eight hours before the boundary and fell outside a window asking for
+    // the 11th. Every other date comparison in this system is anchored to
+    // Asia/Manila; this one now is too.
     let filter = {};
     if (start || end) {
-      const s = start ? new Date(start) : null;
-      const e = end ? new Date(end) : null;
-      filter = {
-        ...(s ? { "trainingDate.1": { $gte: s } } : {}),
-        ...(e ? { "trainingDate.0": { $lte: e } } : {}),
-      };
+      const s = start ? dayjs.tz(String(start), LOCAL_TZ).startOf("day") : null;
+      const e = end ? dayjs.tz(String(end), LOCAL_TZ).endOf("day") : null;
+      const conditions = [];
+      if (s?.isValid()) conditions.push({ $gte: [{ $max: "$trainingDate" }, s.toDate()] });
+      if (e?.isValid()) conditions.push({ $lte: [{ $min: "$trainingDate" }, e.toDate()] });
+      if (conditions.length) filter = { $expr: { $and: conditions } };
     }
 
     // Most recently ENCODED training first (createdAt), falling back to the
@@ -210,12 +235,43 @@ export const deleteTraining = async (req, res) => {
 
 
 // GET trainings by employeeId
+/**
+ * Every id that identifies one employee: their employee id, their employee
+ * number, and any alternate biometric id. A training's participant row is
+ * written from whichever of these the encoder happened to be holding, so
+ * matching on a single exact string quietly loses trainings.
+ */
+const employeeIdSet = async (empId) => {
+  const ids = new Set([String(empId).trim()]);
+  try {
+    const emp = await Employee.findOne({
+      $or: [
+        { empId: String(empId).trim() },
+        { empNo: String(empId).trim() },
+        { alternateEmpIds: String(empId).trim() },
+      ],
+    })
+      .select("empId empNo alternateEmpIds")
+      .lean();
+    if (emp) {
+      [emp.empId, emp.empNo, ...(emp.alternateEmpIds || [])]
+        .filter(Boolean)
+        .forEach((v) => ids.add(String(v).trim()));
+    }
+  } catch (_) {
+    // Fall back to the id as given — never fail the lookup over this.
+  }
+  return [...ids];
+};
+
 export const getTrainingsByEmployee = async (req, res) => {
   try {
     const { empId } = req.params;
     if (!empId) return res.status(400).json({ message: "empId is required" });
 
-    const trainings = await Training.find({ "participants.empId": empId });
+    const trainings = await Training.find({
+      "participants.empId": { $in: await employeeIdSet(empId) },
+    });
     // Role detection
     let isDev = false;
     try {
@@ -260,12 +316,16 @@ export const getTrainingsByEmployeePublic = async (req, res) => {
     // Return only fields needed by public DTR preview. We also surface the
     // requesting employee's own `attendanceDates` so multi-day trainings only
     // mark the exact days that this employee attended (partial attendance).
-    const trainings = await Training.find({ "participants.empId": empId })
+    const ids = await employeeIdSet(empId);
+    const trainings = await Training.find({ "participants.empId": { $in: ids } })
       .select("name trainingDate iisTransaction participants.empId participants.attendanceDates")
       .lean();
 
+    const idSet = new Set(ids);
     const shaped = (trainings || []).map((t) => {
-      const mine = (t.participants || []).find((p) => p.empId === empId);
+      const mine = (t.participants || []).find((p) =>
+        idSet.has(String(p?.empId || "").trim())
+      );
       return {
         _id: t._id,
         name: t.name,

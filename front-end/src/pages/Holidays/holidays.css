@@ -1,0 +1,203 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   CALENDAR PANELS — National Holidays, Local Holidays, Suspension Days
+   ═══════════════════════════════════════════════════════════════════════════
+   One visual system across all three tabs. Each panel used to be a bare
+   `<Button/><Button/>` row above an unstyled compact table: the three tabs had
+   different column orders for the same ideas, dates were raw "YYYY-MM-DD"
+   strings, "Active"/"Inactive" was plain text, and the actions were a blue
+   "Edit" and a red "Del" that carried more visual weight than the records.
+
+   The shared rules below give them a common header, a scannable table and one
+   set of row actions, so moving between the tabs stops being a re-orientation.
+   Everything is expressed against the app's theme tokens so the panels follow
+   light and dark like the rest of the shell. */
+
+.cal-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ── Header: what this tab is, then what you can do in it ── */
+.cal-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cal-panel__titles {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.cal-panel__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 2px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--app-text-color, #1f2937);
+}
+
+.cal-panel__title .anticon {
+  color: #2944a7;
+}
+
+.cal-panel__subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--app-muted-text-color, #64748b);
+}
+
+.cal-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── Toolbar: search and scope, sitting on the table ── */
+.cal-panel__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--app-border-color, #e5e9f0);
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+  background: var(--app-surface-alt-bg, #f8fafc);
+}
+
+.cal-panel__toolbar-spacer {
+  flex: 1 1 auto;
+}
+
+.cal-panel__count {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Table ── */
+.cal-panel__table-wrap {
+  border: 1px solid var(--app-border-color, #e5e9f0);
+  border-radius: 0 0 10px 10px;
+  overflow: hidden;
+  background: var(--app-surface-bg, #fff);
+}
+
+.cal-table .ant-table {
+  background: transparent;
+}
+
+.cal-table .ant-table-thead > tr > th {
+  background: var(--app-surface-alt-bg, #f1f5f9);
+  color: var(--app-muted-text-color, #475569);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--app-border-color, #e5e9f0);
+  white-space: nowrap;
+}
+
+/* antd draws a divider between header cells; it fights the uppercase labels. */
+.cal-table .ant-table-thead > tr > th::before {
+  display: none !important;
+}
+
+.cal-table .ant-table-tbody > tr > td {
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--app-border-subtle, #f1f5f9);
+}
+
+.cal-table .ant-table-tbody > tr:nth-child(even) > td {
+  background: var(--app-surface-alt-bg, #fafbfd);
+}
+
+.cal-table .ant-table-tbody > tr:hover > td {
+  background: var(--app-surface-hover-bg, #eef4ff) !important;
+}
+
+/* A row switched off still shows, but recedes — it no longer affects a DTR. */
+.cal-table .cal-row--inactive > td {
+  opacity: 0.55;
+}
+
+/* ── The date cell: the value, then what it means ── */
+.cal-date {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.cal-date__main {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-text-color, #1f2937);
+  white-space: nowrap;
+}
+
+.cal-date__meta {
+  font-size: 11px;
+  color: var(--app-muted-text-color, #64748b);
+  white-space: nowrap;
+}
+
+/* ── The name cell ── */
+.cal-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cal-name__main {
+  font-weight: 600;
+  color: var(--app-text-color, #1f2937);
+  overflow-wrap: anywhere;
+}
+
+.cal-name__meta {
+  font-size: 11px;
+  color: var(--app-muted-text-color, #64748b);
+  overflow-wrap: anywhere;
+}
+
+/* ── Row actions: icon buttons, quiet until hovered ── */
+.cal-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.cal-actions .ant-btn {
+  color: var(--app-muted-text-color, #64748b);
+}
+
+.cal-actions .ant-btn:hover:not(:disabled) {
+  color: #2944a7;
+  background: rgba(41, 68, 167, 0.08);
+}
+
+.cal-actions .ant-btn.cal-actions__danger:hover:not(:disabled) {
+  color: #cf1322;
+  background: rgba(207, 19, 34, 0.08);
+}
+
+@media (max-width: 767px) {
+  .cal-panel__toolbar {
+    padding: 8px 10px;
+  }
+  .cal-panel__actions {
+    width: 100%;
+  }
+  .cal-panel__actions .ant-btn {
+    flex: 1 1 auto;
+  }
+}

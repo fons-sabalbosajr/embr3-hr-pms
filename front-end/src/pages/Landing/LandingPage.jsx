@@ -6,9 +6,17 @@ import {
   BarChartOutlined, SafetyCertificateOutlined, CloudSyncOutlined,
   CheckCircleOutlined, UpOutlined, IdcardOutlined,
   DashboardOutlined, SettingOutlined, BellOutlined, MenuOutlined,
+  MessageOutlined, BulbOutlined, LockOutlined, ThunderboltOutlined,
 } from "@ant-design/icons";
 import emblogo from "../../assets/emblogo.svg";
+// Resized from the 2960px source PNG (2.6 MB) — it renders at ~34px, and the
+// original would have been the heaviest asset on the page by a wide margin.
+import bagongPilipinas from "../../assets/bagongpilipinas.webp";
 import heroBg from "../../assets/bgemb.webp";
+import VeraFlameIcon from "../../components/Vera/VeraFlameIcon";
+// The flame mark's own styles live with the component; the landing page is the
+// only VERA surface that doesn't already pull them in via VeraChat.
+import "../../components/Vera/vera.css";
 import "./landing.css";
 
 const { Title } = Typography;
@@ -29,8 +37,17 @@ const FEATURES = [
   { icon: <CloudSyncOutlined />, title: "Secure & Cloud-Ready", desc: "Data encrypted in transit and at rest — accessible from any authorized device.", color: "#13c2c2" },
 ];
 
-const NAV_SECTIONS = ["hero", "features", "request-portal", "about"];
-const NAV_LABELS   = ["Home", "Features", "Request Portal", "About"];
+const VERA_FEATURES = [
+  { icon: <MessageOutlined />, title: "AI Assistance", desc: "Ask in plain language and get grounded, step-by-step guidance for any DTR or payroll workflow." },
+  { icon: <BellOutlined />, title: "Smart Notifications", desc: "Timely alerts for pending approvals, unresolved DTR entries, and upcoming payroll cut-offs." },
+  { icon: <BarChartOutlined />, title: "Attendance Insights", desc: "Surfaces tardiness patterns and missing punches so corrections happen before payroll runs." },
+  { icon: <BulbOutlined />, title: "Guided Workflows", desc: "Page-aware help that walks staff through resolutions, requests, and payslip generation." },
+  { icon: <LockOutlined />, title: "Private by Design", desc: "Answers come from the system's own knowledge — never exposing credentials or employee records." },
+  { icon: <ThunderboltOutlined />, title: "Always Available", desc: "A persistent assistant across the dashboard and settings — ready whenever you are." },
+];
+
+const NAV_SECTIONS = ["hero", "features", "request-portal", "vera", "about"];
+const NAV_LABELS   = ["Home", "Features", "Request Portal", "VERA", "About"];
 
 const PORTAL_PHASES = [
   {
@@ -212,6 +229,11 @@ const LandingPage = () => {
         <div className="land-nav-inner">
           <div className="land-nav-brand">
             <img src={emblogo} alt="EMB" className="land-nav-logo" />
+            <img
+              src={bagongPilipinas}
+              alt="Bagong Pilipinas"
+              className="land-nav-logo land-nav-logo--bp"
+            />
             <span className="land-nav-name">EMBR3 DTRMS</span>
           </div>
           <div className="land-nav-links">
@@ -289,11 +311,11 @@ const LandingPage = () => {
           <div className="land-hero-text">
             <div className="land-hero-badge">
               <span className="land-hero-badge-dot" />
-              Human Resources &amp; Performance Management System
+              Human Resources &amp; Payroll Management System
             </div>
             <h1 className="land-hero-title">
               DTR Management<br />
-              <span className="land-hero-accent">Reimagined</span>
+              <span className="land-hero-accent">System</span>
             </h1>
             <p className="land-hero-desc">
               A secure, modern platform for daily time records, attendance, payroll, and HR compliance — purpose-built for DENR–EMB Central Luzon.
@@ -372,6 +394,57 @@ const LandingPage = () => {
           </div>
           <div className="land-portal-demo-wrap">
             <RequestPortalDemo />
+          </div>
+        </div>
+      </section>
+
+      {/* ── VERA ── dedicated section with its own identity */}
+      <section id="vera" className="land-vera">
+        <div className="land-vera-bg" aria-hidden="true">
+          <div className="land-vera-grid">
+            {Array.from({ length: 24 }).map((_, i) => (
+              <span className="land-vera-grid-cell" key={i} />
+            ))}
+          </div>
+          <div className="land-vera-orb land-vera-orb-1" />
+          <div className="land-vera-orb land-vera-orb-2" />
+        </div>
+
+        <div className="land-section-inner land-vera-inner">
+          <div className="land-vera-intro">
+            <div className="land-vera-avatar-wrap">
+              <span className="land-vera-ring" aria-hidden="true" />
+              <span className="land-vera-ring land-vera-ring-2" aria-hidden="true" />
+              <span className="land-vera-avatar-orb">
+                <VeraFlameIcon size={64} hero title="VERA" />
+              </span>
+            </div>
+            <div className="land-section-tag land-vera-tag">Meet VERA</div>
+            <Title level={2} className="land-section-title land-vera-title">
+              Your <span className="land-vera-gradient">AI Timekeeping Assistant</span>
+            </Title>
+            <p className="land-vera-lead">
+              VERA — the Virtual Employee Records Assistant — is built into the DTR Management
+              System to guide users, surface issues early, and keep attendance and payroll
+              records accurate across EMB Region III.
+            </p>
+            <p className="land-vera-desc">
+              Available inside the dashboard and settings, VERA answers questions grounded in the
+              system&apos;s own knowledge, watches your data for problems, and offers help exactly
+              when you need it — without ever exposing anything private.
+            </p>
+          </div>
+
+          <div className="land-vera-features">
+            {VERA_FEATURES.map((f, i) => (
+              <div className="land-vera-feature" key={i} style={{ animationDelay: `${i * 0.08}s` }}>
+                <span className="land-vera-feature-icon">{f.icon}</span>
+                <div className="land-vera-feature-body">
+                  <h3>{f.title}</h3>
+                  <p>{f.desc}</p>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </section>

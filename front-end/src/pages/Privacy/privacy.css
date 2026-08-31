@@ -1,0 +1,89 @@
+/* Public privacy policy — read by people who are not signed in, including
+   Google's reviewers, so it is deliberately plain, self-contained and light
+   only. It must not depend on the app shell or the user's theme. */
+
+.privacy {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 32px 20px 64px;
+  background: #ffffff;
+  color: #1f2937;
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.privacy__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 18px;
+  margin-bottom: 24px;
+  border-bottom: 2px solid #2944a7;
+}
+
+.privacy__logo {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 auto;
+}
+
+.privacy__title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  color: #1a3353;
+}
+
+.privacy__sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.privacy__body h2 {
+  margin: 28px 0 8px;
+  font-size: 17px;
+  font-weight: 600;
+  color: #1a3353;
+}
+
+.privacy__body p {
+  margin: 0 0 12px;
+}
+
+.privacy__body ul {
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+
+.privacy__body li {
+  margin-bottom: 6px;
+}
+
+.privacy__body code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.privacy__body a {
+  color: #2944a7;
+}
+
+.privacy__foot {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid #e5e9f0;
+  font-size: 13px;
+}
+
+@media (max-width: 560px) {
+  .privacy {
+    padding: 20px 14px 48px;
+  }
+  .privacy__title {
+    font-size: 21px;
+  }
+}

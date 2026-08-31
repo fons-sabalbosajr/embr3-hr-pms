@@ -742,7 +742,37 @@ export async function answer({
   const calculation =
     ctx.realm !== "public" && tk && rules ? buildCalculation(msg, tk, rules) : null;
 
-  if (!calculation && !looksInScope(msg, hits, ctx.scopeTerms) && !GREETING_RE.test(msg)) {
+  // A follow-up inside an ongoing conversation — "and for COS staff?", "what
+  // about the second cut-off?", "why?" — carries none of the scope terms on its
+  // own, because its subject is in the turn before it. Judging every message in
+  // isolation meant VERA could answer a question and then refuse the obvious
+  // next one, which is the difference between a lookup box and an assistant you
+  // can actually converse with.
+  //
+  // The relaxation is deliberately narrow. It does NOT apply to the public
+  // realm, it requires a recent user turn that was itself in scope, and it only
+  // covers a short message — a long off-topic essay still has to stand on its
+  // own terms. The credential, lookup and restricted-topic guards above run
+  // first and are untouched, so this cannot be used to walk VERA into a
+  // restricted subject one turn at a time.
+  const isConversationalFollowUp = () => {
+    if (ctx.realm === "public") return false;
+    if (!hist.length || msg.length > 180) return false;
+    return hist
+      .filter((h) => h.role === "user")
+      .slice(-3)
+      .some((h) => {
+        const prev = String(h.content || "");
+        return prev && looksInScope(prev, retrieve(prev, ctx.kb), ctx.scopeTerms);
+      });
+  };
+
+  if (
+    !calculation &&
+    !looksInScope(msg, hits, ctx.scopeTerms) &&
+    !GREETING_RE.test(msg) &&
+    !isConversationalFollowUp()
+  ) {
     return guard(ctx.outOfScope);
   }
 

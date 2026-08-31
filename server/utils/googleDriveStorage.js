@@ -1,5 +1,6 @@
 import { Readable } from "stream";
 import { buildDriveClient } from "./googleAuth.js";
+import { resolveDriveFolder, kindOfMime } from "./driveFolders.js";
 
 let driveClient;
 function getDriveClient() {
@@ -22,15 +23,11 @@ export async function driveUpload({
     body: readableStream || (buffer ? BufferToStream(buffer) : null),
   };
   if (!media.body) throw new Error("No content provided for upload");
-  const parents = parentFolderId
-    ? [parentFolderId]
-    : process.env.GOOGLE_DRIVE_FOLDER_ID_IMAGE
-    ? [process.env.GOOGLE_DRIVE_FOLDER_ID_IMAGE]
-    : process.env.GOOGLE_DRIVE_FOLDER_ID_FILE
-    ? [process.env.GOOGLE_DRIVE_FOLDER_ID_FILE]
-    : process.env.GOOGLE_DRIVE_FOLDER_ID
-    ? [process.env.GOOGLE_DRIVE_FOLDER_ID]
-    : undefined;
+  // Routed by what the file IS. This used to try the IMAGE folder first for
+  // anything without an explicit parent, so a PDF uploaded through this helper
+  // was filed with the avatars.
+  const routed = parentFolderId || resolveDriveFolder(kindOfMime(mimeType));
+  const parents = routed ? [routed] : undefined;
   try {
     const res = await drive.files.create({
       requestBody: {
@@ -75,9 +72,7 @@ export async function driveList({ parentFolderId, pageSize = 100 } = {}) {
     // For browsing, prefer the file/general folder; avatar folder is separate
     const folderId =
       parentFolderId ||
-      process.env.GOOGLE_DRIVE_FOLDER_ID_FILE ||
-      process.env.GOOGLE_DRIVE_FOLDER_ID ||
-      process.env.GOOGLE_DRIVE_FOLDER_ID_IMAGE;
+      resolveDriveFolder("document");
     const q = folderId
       ? `'${folderId}' in parents and trashed = false`
       : "trashed = false";

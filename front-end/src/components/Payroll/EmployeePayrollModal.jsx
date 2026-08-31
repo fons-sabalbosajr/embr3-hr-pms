@@ -24,6 +24,7 @@ import dayjs from "dayjs";
 
 import useNotify from "../../hooks/useNotify";
 import useAuth from "../../hooks/useAuth";
+import axiosInstance from "../../api/axiosInstance";
 import {
   computePayrollForEmployee,
   savePayroll,
@@ -41,9 +42,19 @@ const { RangePicker } = DatePicker;
 const asArray = (data) => (Array.isArray(data) ? data : data?.data || []);
 
 /**
- * Payroll modal for a single employee, launched from the Employee Profile table.
+ * Payroll for a single employee.
+ *
+ * Rendered two ways from one implementation:
+ *   • as a modal, launched from the Employee Profile table (the Payroll menu);
+ *   • inline with `embedded`, as the Payroll tab of Personnel ▸ Employee Reports.
+ *
+ * Both paths compute through `/payroll/employee/:id`, so the figures shown in
+ * the Personnel modal are the same engine's output as the Payroll menu's — there
+ * is no second implementation to drift.
  */
-export default function EmployeePayrollModal({ open, onClose, employee }) {
+export default function EmployeePayrollModal({ open, onClose, employee, embedded = false }) {
+  // Embedded instances have no open/closed state: the tab is the visibility.
+  const isActive = embedded || open;
   const { message } = useNotify();
   const { hasPermission } = useAuth();
   const canProcess = hasPermission ? hasPermission(["canProcessDTR"]) : false;
@@ -60,7 +71,7 @@ export default function EmployeePayrollModal({ open, onClose, employee }) {
   const [savedId, setSavedId] = useState(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!isActive) return;
     // reset per-open state
     setRow(null);
     setMeta(null);
@@ -77,7 +88,7 @@ export default function EmployeePayrollModal({ open, onClose, employee }) {
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [isActive]);
 
   const cutoffPayload = useMemo(() => {
     if (mode === "record") return selectedCutoffId ? { dtrDataId: selectedCutoffId } : null;
@@ -173,46 +184,65 @@ export default function EmployeePayrollModal({ open, onClose, employee }) {
     }
   };
 
-  return (
-    <Modal
-      open={open}
-      onCancel={onClose}
-      width={1200}
-      style={{ top: 20 }}
-      classNames={{ body: "payroll-modal-body" }}
-      styles={{ body: { maxHeight: "calc(100vh - 180px)", overflowY: "auto", overflowX: "hidden", paddingRight: 4 } }}
-      title={
-        <Space size={8} align="center">
-          <CalculatorOutlined />
-          <span style={{ fontWeight: 600 }}>Payroll — {employee?.name || ""}</span>
-        </Space>
-      }
-      footer={[
-        <Button key="close" onClick={onClose}>
-          Close
-        </Button>,
-        savedId && canProcess ? (
-          <Popconfirm key="del" title="Delete saved computation?" okText="Delete" okButtonProps={{ danger: true }} onConfirm={handleDelete}>
-            <Button danger icon={<DeleteOutlined />}>
-              Delete Saved
-            </Button>
-          </Popconfirm>
-        ) : null,
-        <Button
-          key="export"
-          icon={<FileExcelOutlined />}
-          disabled={!row || row.disabled}
-          onClick={() => row && exportEmployeePayrollToExcel(row, meta)}
-        >
-          Export Rendered Hours
-        </Button>,
-        canProcess ? (
-          <Button key="save" type="primary" icon={<SaveOutlined />} loading={saving} disabled={!row || row.disabled} onClick={handleSave}>
-            Save
-          </Button>
-        ) : null,
-      ].filter(Boolean)}
+  /**
+   * Save an HR correction to one day's punches, then recompute.
+   *
+   * The correction is written as a DTRResolution — the same record the DTR
+   * screen and the printed Form 48 read — rather than as a payroll override.
+   * That keeps the punches as the single input: every figure below stays
+   * engine-derived, and the DTR and the payroll register cannot disagree about
+   * what the employee actually worked.
+   */
+  const handleEditDay = async (dateKey, times) => {
+    if (!employee?._id) return;
+    try {
+      await axiosInstance.post("/dtr-resolutions", {
+        empId: employee.empId,
+        dateKey,
+        recordId: mode === "record" ? selectedCutoffId : undefined,
+        timeIn: times.timeIn || "",
+        breakOut: times.breakOut || "",
+        breakIn: times.breakIn || "",
+        timeOut: times.timeOut || "",
+        source: "manual",
+      });
+      message.success(`Updated ${dayjs(dateKey).format("MMM D")} — recomputing.`);
+      // Recompute so every total on screen reflects the correction immediately.
+      await handleCompute();
+    } catch (err) {
+      message.error(
+        err?.response?.data?.message || "Could not save that correction.",
+      );
+    }
+  };
+
+  // The actions are shared between the modal footer and the embedded toolbar so
+  // the Personnel tab and the Payroll menu offer exactly the same operations.
+  const actions = [
+    savedId && canProcess ? (
+      <Popconfirm key="del" title="Delete saved computation?" okText="Delete" okButtonProps={{ danger: true }} onConfirm={handleDelete}>
+        <Button danger icon={<DeleteOutlined />}>
+          Delete Saved
+        </Button>
+      </Popconfirm>
+    ) : null,
+    <Button
+      key="export"
+      icon={<FileExcelOutlined />}
+      disabled={!row || row.disabled}
+      onClick={() => row && exportEmployeePayrollToExcel(row, meta)}
     >
+      Export Rendered Hours
+    </Button>,
+    canProcess ? (
+      <Button key="save" type="primary" icon={<SaveOutlined />} loading={saving} disabled={!row || row.disabled} onClick={handleSave}>
+        Save
+      </Button>
+    ) : null,
+  ].filter(Boolean);
+
+  const body = (
+    <>
       <Row gutter={[12, 12]} align="bottom" style={{ marginBottom: 16 }}>
         <Col xs={24} sm={8}>
           <Text type="secondary">Cut-off source</Text>
@@ -272,11 +302,57 @@ export default function EmployeePayrollModal({ open, onClose, employee }) {
               description="This employee will appear as absent. Verify that the cut-off matches an uploaded biometric data range."
             />
           ) : null}
-          <PayrollDetailContent row={row} meta={meta} />
+          <PayrollDetailContent
+            row={row}
+            meta={meta}
+            onEditDay={canProcess ? handleEditDay : undefined}
+          />
         </>
       ) : (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Select a cut-off and compute to view rendered hours & deductions." />
       )}
+    </>
+  );
+
+  // Embedded: the same component rendered inline as a tab (Personnel ▸ Employee
+  // Reports). Reusing it rather than rebuilding a second payroll view is the
+  // point — the figures there are computed by the same server engine, so the
+  // two screens cannot drift apart.
+  if (embedded) {
+    return (
+      <div className="employee-payroll-embedded">
+        {actions.length ? (
+          <Space wrap style={{ marginBottom: 12, justifyContent: "flex-end", width: "100%" }}>
+            {actions}
+          </Space>
+        ) : null}
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <Modal
+      open={open}
+      onCancel={onClose}
+      width={1200}
+      style={{ top: 20 }}
+      classNames={{ body: "payroll-modal-body" }}
+      styles={{ body: { maxHeight: "calc(100vh - 180px)", overflowY: "auto", overflowX: "hidden", paddingRight: 4 } }}
+      title={
+        <Space size={8} align="center">
+          <CalculatorOutlined />
+          <span style={{ fontWeight: 600 }}>Payroll — {employee?.name || ""}</span>
+        </Space>
+      }
+      footer={[
+        <Button key="close" onClick={onClose}>
+          Close
+        </Button>,
+        ...actions,
+      ]}
+    >
+      {body}
     </Modal>
   );
 }

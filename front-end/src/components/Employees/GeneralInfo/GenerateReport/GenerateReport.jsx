@@ -4,7 +4,14 @@ import WorkCalendar from "./Tabs/WorkCalendar";
 import Trainings from "./Tabs/Trainings";
 import OtherDetails from "./Tabs/OtherDetails";
 import BiometricsData from "./Tabs/BiometricsData";
+import EmployeePayrollModal from "../../../Payroll/EmployeePayrollModal";
 
+/**
+ * Employee Reports — the tabbed body of the Personnel ▸ Employee Details modal.
+ *
+ * antd only mounts a pane the first time it is opened, so each tab pays for its
+ * own data and an unopened tab costs nothing.
+ */
 const GenerateReport = ({ employee }) => {
   const items = [
     {
@@ -26,6 +33,14 @@ const GenerateReport = ({ employee }) => {
       key: "4",
       label: "Biometrics Data",
       children: <BiometricsData employee={employee} />,
+    },
+    {
+      key: "5",
+      label: "Payroll",
+      // The very component the Payroll menu opens, rendered inline. Both go
+      // through /payroll/employee/:id, so this tab and that menu can never
+      // disagree about a figure.
+      children: <EmployeePayrollModal employee={employee} embedded />,
     },
   ];
 

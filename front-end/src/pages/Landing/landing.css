@@ -67,6 +67,13 @@
   flex-shrink: 0;
 }
 .land-nav-logo { width: 38px; height: 38px; }
+/* Bagong Pilipinas sits beside the EMB seal. It is a taller-than-wide mark, so
+   it is sized by height with width left automatic — forcing it into the 38px
+   square the seal uses would squash it. */
+.land-nav-logo--bp {
+  width: auto;
+  height: 34px;
+}
 .land-nav-name {
   font-size: 15px;
   font-weight: 700;
@@ -920,6 +927,12 @@
     width: 32px;
     height: 32px;
   }
+  /* Re-assert the auto width: the rule above sets both dimensions, which would
+     squash the taller Bagong Pilipinas mark into a square. */
+  .land-nav-logo--bp {
+    width: auto;
+    height: 28px;
+  }
   .land-nav-name {
     font-size: 13px;
   }
@@ -984,4 +997,219 @@
     width: 42px;
     height: 42px;
   }
+}
+
+/* ── VERA ─────────────────────────────────────────────────────────────────
+   VERA gets a dark section of its own so the assistant reads as a distinct
+   product surface rather than another feature card. The palette is the flame
+   mark's own blue → teal → green, so the section and the icon agree.
+   Ported from the ESWMP portal's landing page and reworded for timekeeping. */
+.land-vera {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  padding: clamp(28px, 4.5vw, 52px) clamp(16px, 3vw, 32px);
+  color: #eaf2fb;
+  background:
+    radial-gradient(1200px 600px at 15% -10%, rgba(19, 194, 194, 0.18), transparent 60%),
+    radial-gradient(900px 500px at 100% 110%, rgba(82, 196, 26, 0.14), transparent 55%),
+    linear-gradient(135deg, #001529 0%, #0f2745 55%, #123b52 100%);
+}
+
+/* Decorative backdrop. Sits behind the content and never intercepts taps. */
+.land-vera-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.land-vera-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-auto-rows: 1fr;
+  gap: clamp(26px, 5vw, 64px);
+  padding: clamp(30px, 7vh, 80px) clamp(24px, 8vw, 120px);
+}
+.land-vera-grid-cell {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  justify-self: center;
+  align-self: center;
+  opacity: 0.08;
+  background: linear-gradient(135deg, #4096ff, #2dd6d6);
+  box-shadow: 0 0 8px rgba(45, 214, 214, 0.5);
+}
+.land-vera-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(60px);
+  opacity: 0.5;
+}
+.land-vera-orb-1 {
+  width: 320px;
+  height: 320px;
+  top: -80px;
+  left: -60px;
+  background: rgba(22, 119, 255, 0.5);
+}
+.land-vera-orb-2 {
+  width: 380px;
+  height: 380px;
+  bottom: -120px;
+  right: -80px;
+  background: rgba(82, 196, 26, 0.4);
+}
+
+.land-vera-inner {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.25fr);
+  gap: clamp(28px, 5vw, 64px);
+  align-items: center;
+}
+
+/* Intro column ─ avatar, tag, headline, copy */
+.land-vera-avatar-wrap {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+.land-vera-avatar-orb {
+  position: relative;
+  z-index: 2;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 40%, rgba(19, 194, 194, 0.28), rgba(15, 39, 69, 0.6));
+  box-shadow: 0 0 0 1px rgba(45, 214, 214, 0.35), 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.land-vera-ring {
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(45, 214, 214, 0.5);
+  animation: land-vera-spin 18s linear infinite;
+}
+.land-vera-ring-2 {
+  inset: -8px;
+  border-style: solid;
+  border-color: rgba(82, 196, 26, 0.28);
+  animation-duration: 26s;
+  animation-direction: reverse;
+}
+@keyframes land-vera-spin {
+  to { transform: rotate(360deg); }
+}
+
+.land-vera-tag {
+  background: rgba(45, 214, 214, 0.14);
+  border-color: rgba(45, 214, 214, 0.3);
+  color: #7fe7e7;
+}
+/* The shared section-title rule pins the navy colour with !important, so the
+   dark-section override has to match that specificity. */
+.land-vera-title { color: #fff !important; }
+.land-vera-gradient {
+  background: linear-gradient(90deg, #4096ff, #2dd6d6 55%, #73d13d);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.land-vera-lead {
+  font-size: clamp(15px, 1.6vw, 17px);
+  line-height: 1.6;
+  color: #d7e5f5;
+  margin: 0 0 14px;
+}
+.land-vera-desc {
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: #a9c0da;
+  margin: 0;
+}
+
+/* Feature grid */
+.land-vera-features {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: clamp(12px, 1.6vw, 16px);
+}
+.land-vera-feature {
+  display: flex;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(6px);
+  transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+.land-vera-feature:hover {
+  transform: translateY(-4px);
+  border-color: rgba(45, 214, 214, 0.4);
+  background: rgba(255, 255, 255, 0.08);
+}
+.land-vera-feature-icon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  color: #001529;
+  background: linear-gradient(135deg, #4096ff, #2dd6d6 60%, #73d13d);
+  box-shadow: 0 6px 16px rgba(45, 214, 214, 0.3);
+}
+/* min-width:0 lets long words wrap instead of forcing the card wider than the
+   grid track — the usual cause of a horizontally scrolling section on phones. */
+.land-vera-feature-body { min-width: 0; }
+.land-vera-feature-body h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+.land-vera-feature-body p {
+  margin: 0;
+  font-size: 12.8px;
+  line-height: 1.5;
+  color: #a9c0da;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1024px) {
+  .land-vera-inner {
+    grid-template-columns: 1fr;
+  }
+  .land-vera-intro { text-align: center; }
+  .land-vera-avatar-wrap { margin-inline: auto; }
+}
+@media (max-width: 768px) {
+  .land-vera-grid { grid-template-columns: repeat(6, 1fr); }
+  .land-vera-orb-1,
+  .land-vera-orb-2 { width: 220px; height: 220px; }
+}
+@media (max-width: 480px) {
+  .land-vera-features { grid-template-columns: 1fr; }
+  .land-vera-grid { grid-template-columns: repeat(4, 1fr); }
+  .land-vera-avatar-wrap { width: 104px; height: 104px; }
+  .land-vera-avatar-orb { width: 80px; height: 80px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .land-vera-ring { animation: none; }
+  .land-vera-feature { transition: none; }
+  .land-vera-feature:hover { transform: none; }
 }

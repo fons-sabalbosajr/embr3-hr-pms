@@ -18,6 +18,8 @@ import {
   Tooltip,
   AutoComplete,
   Badge,
+  Popconfirm,
+  Empty,
 } from "antd";
 import {
   UploadOutlined,
@@ -30,6 +32,10 @@ import {
   StopOutlined,
   FileProtectOutlined,
   LaptopOutlined,
+  PlusOutlined,
+  SearchOutlined,
+  CloudUploadOutlined,
+  ClockCircleOutlined,
 } from "@ant-design/icons";
 import * as XLSX from "xlsx";
 import dayjs from "dayjs";
@@ -38,10 +44,170 @@ import { fetchPhilippineHolidays } from "../../api/holidayPH";
 import useDemoMode from "../../hooks/useDemoMode";
 import { swalSuccess, swalError, swalWarning, swalInfo } from "../../utils/swalHelper";
 import useLoading from "../../hooks/useLoading";
+import { formatSuspensionTime } from "../../utils/suspensionLabel";
 import { secureSessionGet, secureSessionStore } from "../../../utils/secureStorage";
 import LeavesOffsets from "./components/LeavesOffsets";
+import "./holidays.css";
 
 const { RangePicker } = DatePicker;
+
+/* ═══════════════════════════════════════════════════════════════════
+   SHARED PRESENTATION — National Holidays / Local Holidays / Suspensions
+
+   The three calendar tabs describe the same shape of record: a named thing
+   that occupies one or more dates and may or may not be in force. They had
+   drifted into three different presentations of it — different column orders,
+   raw ISO dates, "Active"/"Inactive" as bare text, and full-width "Edit"/"Del"
+   buttons that shouted louder than the data. These helpers give all three one
+   corporate treatment, so the columns below stay declarative.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/** Panel header: what the tab is, and the actions that create records in it. */
+const PanelHead = ({ icon, title, subtitle, actions }) => (
+  <div className="cal-panel__head">
+    <div className="cal-panel__titles">
+      <h4 className="cal-panel__title">
+        {icon}
+        {title}
+      </h4>
+      <p className="cal-panel__subtitle">{subtitle}</p>
+    </div>
+    {actions ? <div className="cal-panel__actions">{actions}</div> : null}
+  </div>
+);
+
+/**
+ * The date cell. A bare "2026-08-10" makes the reader work out the weekday, and
+ * a range printed as two ISO dates hides how long it runs — both matter when
+ * checking a holiday against a DTR.
+ */
+const DateCell = ({ date, endDate, extra }) => {
+  const start = dayjs(date);
+  if (!start.isValid()) return <span>—</span>;
+  const end = endDate ? dayjs(endDate) : null;
+  const isRange = end?.isValid() && !end.isSame(start, "day");
+  const days = isRange ? end.diff(start, "day") + 1 : 1;
+
+  return (
+    <div className="cal-date">
+      <span className="cal-date__main">
+        {start.format("MMM D, YYYY")}
+        {isRange ? ` – ${end.format("MMM D, YYYY")}` : ""}
+      </span>
+      <span className="cal-date__meta">
+        {isRange ? `${days} days` : start.format("dddd")}
+        {extra ? ` · ${extra}` : ""}
+      </span>
+    </div>
+  );
+};
+
+/** A name with its secondary detail underneath rather than in its own column. */
+const NameCell = ({ name, meta }) => (
+  <div className="cal-name">
+    <span className="cal-name__main">{name || "—"}</span>
+    {meta ? <span className="cal-name__meta">{meta}</span> : null}
+  </div>
+);
+
+/** In force, or kept for the record but ignored by DTR logic. */
+const StatusTag = ({ active }) =>
+  active === false ? (
+    <Tag color="default">Inactive</Tag>
+  ) : (
+    <Tag color="success">Active</Tag>
+  );
+
+/**
+ * Row actions. Icon buttons with tooltips, and delete always behind a
+ * confirmation — these records feed DTR and payroll, and the old one-click
+ * "Del" removed one with no undo and no warning.
+ */
+const RowActions = ({ onEdit, onDelete, deleteDisabled, deleteTitle, deleteNote }) => (
+  <div className="cal-actions">
+    <Tooltip title="Edit">
+      <Button type="text" size="small" icon={<EditOutlined />} onClick={onEdit} />
+    </Tooltip>
+    {deleteDisabled ? (
+      <Tooltip title="Only records you added this session can be deleted in demo mode">
+        <Button type="text" size="small" danger icon={<DeleteOutlined />} disabled />
+      </Tooltip>
+    ) : (
+      <Popconfirm
+        title={deleteTitle || "Delete this record?"}
+        description={deleteNote}
+        okText="Delete"
+        okButtonProps={{ danger: true }}
+        cancelText="Cancel"
+        onConfirm={onDelete}
+      >
+        <Tooltip title="Delete">
+          <Button
+            type="text"
+            size="small"
+            className="cal-actions__danger"
+            icon={<DeleteOutlined />}
+          />
+        </Tooltip>
+      </Popconfirm>
+    )}
+  </div>
+);
+
+/** Toolbar above a table: search on the left, record count on the right. */
+const PanelToolbar = ({ search, onSearch, placeholder, count, total, extra }) => (
+  <div className="cal-panel__toolbar">
+    <Input
+      allowClear
+      prefix={<SearchOutlined style={{ color: "#94a3b8" }} />}
+      placeholder={placeholder}
+      value={search}
+      onChange={(e) => onSearch(e.target.value)}
+      style={{ width: 260, maxWidth: "100%" }}
+    />
+    {extra}
+    <span className="cal-panel__toolbar-spacer" />
+    <Tag className="cal-panel__count">
+      {search ? `${count} of ${total}` : `${total} record${total === 1 ? "" : "s"}`}
+    </Tag>
+  </div>
+);
+
+/** Shared empty state — says why the table is empty, not just that it is. */
+const emptyFor = (search, subject) => ({
+  emptyText: (
+    <Empty
+      image={Empty.PRESENTED_IMAGE_SIMPLE}
+      description={
+        search
+          ? `No ${subject} match “${search}”.`
+          : `No ${subject} recorded yet.`
+      }
+    />
+  ),
+});
+
+/** Shared table props so the three tabs cannot drift apart again. */
+const calTableProps = {
+  className: "cal-table",
+  size: "small",
+  rowKey: "key",
+  pagination: {
+    pageSize: 10,
+    showSizeChanger: true,
+    pageSizeOptions: [10, 20, 50, 100],
+    size: "small",
+    showTotal: (t, r) => `${r[0]}–${r[1]} of ${t}`,
+  },
+  rowClassName: (r) => (r.active === false ? "cal-row--inactive" : ""),
+};
+
+/** Case-insensitive match of a row across the given fields. */
+const matchesSearch = (row, fields, needle) => {
+  const q = needle.trim().toLowerCase();
+  if (!q) return true;
+  return fields.some((f) => String(row?.[f] ?? "").toLowerCase().includes(q));
+};
 
 const NationalHolidays = ({ onCountChange }) => {
   const screens = Grid.useBreakpoint();
@@ -62,34 +228,65 @@ const NationalHolidays = ({ onCountChange }) => {
     })();
   }, [year]);
   useEffect(() => { onCountChange?.(data.length); }, [data, onCountChange]);
+
+  const [search, setSearch] = useState("");
+  const visible = data.filter((r) => matchesSearch(r, ["name", "type"], search));
+
   return (
-    <div>
-      <Space style={{ marginBottom: 12 }}>
-        <DatePicker
-          picker="year"
-          value={dayjs(String(year))}
-          onChange={(d) => setYear(d?.year() || dayjs().year())}
+    <div className="cal-panel">
+      <PanelHead
+        icon={<CalendarOutlined />}
+        title="National Holidays"
+        subtitle="The official Philippine holiday calendar, read from the national source. It is not editable here — use Local Holidays for office-specific non-working days."
+        actions={
+          <DatePicker
+            picker="year"
+            allowClear={false}
+            value={dayjs(String(year))}
+            onChange={(d) => setYear(d?.year() || dayjs().year())}
+          />
+        }
+      />
+      <div>
+        <PanelToolbar
+          search={search}
+          onSearch={setSearch}
+          placeholder="Search holiday or type"
+          count={visible.length}
+          total={data.length}
         />
-      </Space>
-      <div style={{ overflowX: 'auto' }}>
-        <Table
-          className="compact-table"
-          size="small"
-          pagination={false}
-          dataSource={data}
-          scroll={{ x: isMobile ? 400 : undefined }}
-          columns={[
-            {
-              title: "Date",
-              dataIndex: "date",
-              key: "date",
-              width: isMobile ? 110 : undefined,
-              render: (d) => dayjs(d).format("YYYY-MM-DD"),
-            },
-            { title: "Name", dataIndex: "name", key: "name" },
-            { title: "Type", dataIndex: "type", key: "type", width: isMobile ? 80 : undefined },
-          ]}
-        />
+        <div className="cal-panel__table-wrap">
+          <Table
+            {...calTableProps}
+            dataSource={visible}
+            locale={emptyFor(search, "holidays")}
+            scroll={{ x: isMobile ? 420 : undefined }}
+            columns={[
+              {
+                title: "Date",
+                dataIndex: "date",
+                key: "date",
+                width: isMobile ? 150 : 200,
+                sorter: (a, b) => dayjs(a.date).valueOf() - dayjs(b.date).valueOf(),
+                defaultSortOrder: "ascend",
+                render: (d) => <DateCell date={d} />,
+              },
+              {
+                title: "Holiday",
+                dataIndex: "name",
+                key: "name",
+                render: (v) => <NameCell name={v} />,
+              },
+              {
+                title: "Type",
+                dataIndex: "type",
+                key: "type",
+                width: isMobile ? 110 : 140,
+                render: (t) => (t ? <Tag color="blue">{t}</Tag> : "—"),
+              },
+            ]}
+          />
+        </div>
       </div>
     </div>
   );
@@ -120,6 +317,7 @@ const LocalHolidays = ({ onCountChange }) => {
     });
   };
   const [list, setList] = useState([]);
+  const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -261,66 +459,96 @@ const LocalHolidays = ({ onCountChange }) => {
     }, "Uploading holidays…");
   };
 
+  const visible = list.filter((r) =>
+    matchesSearch(r, ["name", "location", "notes"], search)
+  );
+
   return (
-    <div>
-      <Space style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-        <Button type="primary" size={isMobile ? 'small' : 'middle'} onClick={() => setOpen(true)}>
-          Add Local Holiday
-        </Button>
-        <Button size={isMobile ? 'small' : 'middle'} onClick={() => setBulkOpen(true)}>Bulk Upload CSV/Excel</Button>
-      </Space>
-      <div style={{ overflowX: 'auto' }}>
-        <Table
-          className="compact-table"
-          size="small"
-          dataSource={list}
-          rowKey="key"
-          scroll={{ x: isMobile ? 500 : undefined }}
-          columns={[
-            { title: "Name", dataIndex: "name", width: isMobile ? 120 : undefined },
-            {
-              title: "Date",
-              dataIndex: "date",
-              width: isMobile ? 110 : undefined,
-              render: (d, r) =>
-                r.endDate
-                  ? `${dayjs(d).format("YYYY-MM-DD")} → ${dayjs(r.endDate).format(
-                      "YYYY-MM-DD"
-                    )}`
-                  : dayjs(d).format("YYYY-MM-DD"),
-            },
-            ...(!isMobile ? [{ title: "Location", dataIndex: "location" }] : []),
-            ...(!isMobile ? [{ title: "Notes", dataIndex: "notes" }] : []),
-            {
-              title: "Action",
-              key: "action",
-              width: isMobile ? 120 : undefined,
-              render: (_, r) => {
-                const deleteDisabled =
-                  isDemoActive && isDemoUser && !demoNewIds.includes(r.key);
-                return (
-                  <Space size={isMobile ? 4 : 8}>
-                    <Button
-                      type="primary"
-                      size="small"
-                      onClick={() => startEdit(r)}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      danger
-                      size="small"
-                      disabled={deleteDisabled}
-                      onClick={() => remove(r)}
-                    >
-                      Del
-                    </Button>
-                  </Space>
-                );
-              },
-            },
-          ]}
+    <div className="cal-panel">
+      <PanelHead
+        icon={<FlagOutlined />}
+        title="Local Holidays"
+        subtitle="Non-working days declared for this office, city or province, on top of the national calendar. These are treated as holidays when a DTR is computed."
+        actions={
+          <>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              size={isMobile ? "small" : "middle"}
+              onClick={() => setOpen(true)}
+            >
+              Add Local Holiday
+            </Button>
+            <Button
+              icon={<CloudUploadOutlined />}
+              size={isMobile ? "small" : "middle"}
+              onClick={() => setBulkOpen(true)}
+            >
+              Bulk Upload
+            </Button>
+          </>
+        }
+      />
+      <div>
+        <PanelToolbar
+          search={search}
+          onSearch={setSearch}
+          placeholder="Search name, location or notes"
+          count={visible.length}
+          total={list.length}
         />
+        <div className="cal-panel__table-wrap">
+          <Table
+            {...calTableProps}
+            dataSource={visible}
+            locale={emptyFor(search, "local holidays")}
+            scroll={{ x: isMobile ? 560 : undefined }}
+            columns={[
+              {
+                title: "Date",
+                dataIndex: "date",
+                key: "date",
+                width: isMobile ? 170 : 230,
+                sorter: (a, b) => dayjs(a.date).valueOf() - dayjs(b.date).valueOf(),
+                defaultSortOrder: "descend",
+                render: (d, r) => <DateCell date={d} endDate={r.endDate} />,
+              },
+              {
+                title: "Holiday",
+                dataIndex: "name",
+                key: "name",
+                render: (v, r) => <NameCell name={v} meta={r.notes} />,
+              },
+              ...(!isMobile
+                ? [
+                    {
+                      title: "Location",
+                      dataIndex: "location",
+                      key: "location",
+                      width: 180,
+                      render: (v) => v || <Text type="secondary">—</Text>,
+                    },
+                  ]
+                : []),
+              {
+                title: "Actions",
+                key: "action",
+                width: 90,
+                align: "right",
+                fixed: isMobile ? "right" : undefined,
+                render: (_, r) => (
+                  <RowActions
+                    onEdit={() => startEdit(r)}
+                    onDelete={() => remove(r)}
+                    deleteDisabled={isDemoActive && isDemoUser && !demoNewIds.includes(r.key)}
+                    deleteTitle="Delete this local holiday?"
+                    deleteNote="Any DTR generated afterwards will treat these dates as ordinary working days."
+                  />
+                ),
+              },
+            ]}
+          />
+        </div>
       </div>
 
       <Modal
@@ -430,7 +658,7 @@ const LocalHolidays = ({ onCountChange }) => {
   );
 };
 
-const { Title, Paragraph } = Typography;
+const { Title, Paragraph, Text } = Typography;
 
 const Suspensions = ({ onCountChange }) => {
   const screens = Grid.useBreakpoint();
@@ -457,6 +685,7 @@ const Suspensions = ({ onCountChange }) => {
     });
   };
   const [list, setList] = useState([]);
+  const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -482,6 +711,8 @@ const Suspensions = ({ onCountChange }) => {
       title: values.title,
       date: values.range ? values.range[0] : values.date,
       endDate: values.range ? values.range[1] : undefined,
+      // "" means the whole day was suspended, which is the default.
+      startTime: values.startTime ? dayjs(values.startTime).format("HH:mm") : "",
       scope: values.scope,
       location: values.location,
       referenceType: values.referenceType,
@@ -518,6 +749,7 @@ const Suspensions = ({ onCountChange }) => {
       range: record.endDate
         ? [dayjs(record.date), dayjs(record.endDate)]
         : undefined,
+      startTime: record.startTime ? dayjs(record.startTime, "HH:mm") : null,
       scope: record.scope,
       location: record.location,
       referenceType: record.referenceType,
@@ -534,6 +766,7 @@ const Suspensions = ({ onCountChange }) => {
       title: values.title,
       date: values.range ? values.range[0] : values.date,
       endDate: values.range ? values.range[1] : undefined,
+      startTime: values.startTime ? dayjs(values.startTime).format("HH:mm") : "",
       scope: values.scope,
       location: values.location,
       referenceType: values.referenceType,
@@ -609,82 +842,146 @@ const Suspensions = ({ onCountChange }) => {
     }, "Uploading suspensions…");
   };
 
+  const visible = list.filter((r) =>
+    matchesSearch(r, ["title", "location", "notes", "referenceNo", "scope"], search)
+  );
+
   return (
-    <div>
-      <Title level={4} style={{ marginBottom: 8 }}>
-        Suspension Days
-      </Title>
-      <Paragraph type="secondary" style={{ marginTop: 0, marginBottom: 12, fontSize: isMobile ? 12 : 14 }}>
-        Manage suspension days (temporary office closures or suspensions). Use
-        the Add Suspension button to create a new suspension record; these
-        entries will be used when calculating DTRs and reports.
-      </Paragraph>
-      <Space style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-        <Button type="primary" size={isMobile ? 'small' : 'middle'} onClick={() => setOpen(true)}>
-          Add Suspension
-        </Button>
-        <Button size={isMobile ? 'small' : 'middle'} onClick={() => setBulkOpen(true)}>Bulk Upload CSV/Excel</Button>
-      </Space>
-      <div style={{ overflowX: 'auto' }}>
-        <Table
-          className="compact-table"
-          size="small"
-          dataSource={list}
-          rowKey="key"
-          scroll={{ x: isMobile ? 500 : 800 }}
-          columns={[
-            { title: "Title", dataIndex: "title", width: isMobile ? 120 : undefined },
-            {
-              title: "Date",
-              dataIndex: "date",
-              width: isMobile ? 110 : undefined,
-              render: (d, r) =>
-                r.endDate
-                  ? `${dayjs(d).format("YYYY-MM-DD")} → ${dayjs(r.endDate).format(
-                      "YYYY-MM-DD"
-                    )}`
-                  : dayjs(d).format("YYYY-MM-DD"),
-            },
-            ...(!isMobile ? [{ title: "Scope", dataIndex: "scope" }] : []),
-            ...(!isMobile ? [{
-              title: "Reference",
-              key: "ref",
-              render: (_, r) => `${r.referenceType || ""} ${r.referenceNo || ""}`,
-            }] : []),
-            ...(!isMobile ? [{ title: "Location", dataIndex: "location" }] : []),
-            ...(!isMobile ? [{ title: "Notes", dataIndex: "notes" }] : []),
-            {
-              title: "Active",
-              dataIndex: "active",
-              width: isMobile ? 70 : undefined,
-              render: (v) => (v === false ? "Inactive" : "Active"),
-            },
-            {
-              title: "Action",
-              key: "action",
-              width: isMobile ? 120 : undefined,
-              render: (_, r) => {
-                const deleteDisabled =
-                  isDemoActive && isDemoUser && !demoNewIds.includes(r.key);
-                return (
-                  <Space size={isMobile ? 4 : 8}>
-                    <Button size="small" onClick={() => startEdit(r)}>
-                      Edit
-                    </Button>
-                    <Button
-                      danger
-                      size="small"
-                      disabled={deleteDisabled}
-                      onClick={() => remove(r)}
-                    >
-                      Del
-                    </Button>
-                  </Space>
-                );
-              },
-            },
-          ]}
+    <div className="cal-panel">
+      <PanelHead
+        icon={<StopOutlined />}
+        title="Suspension Days"
+        subtitle="Temporary office closures and work suspensions. A suspension accounts for the day on a DTR; set a start time when work was suspended part-way through rather than for the whole day."
+        actions={
+          <>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              size={isMobile ? "small" : "middle"}
+              onClick={() => setOpen(true)}
+            >
+              Add Suspension
+            </Button>
+            <Button
+              icon={<CloudUploadOutlined />}
+              size={isMobile ? "small" : "middle"}
+              onClick={() => setBulkOpen(true)}
+            >
+              Bulk Upload
+            </Button>
+          </>
+        }
+      />
+      <div>
+        <PanelToolbar
+          search={search}
+          onSearch={setSearch}
+          placeholder="Search title, reference, location"
+          count={visible.length}
+          total={list.length}
         />
+        <div className="cal-panel__table-wrap">
+          <Table
+            {...calTableProps}
+            dataSource={visible}
+            locale={emptyFor(search, "suspensions")}
+            scroll={{ x: isMobile ? 620 : 900 }}
+            columns={[
+              {
+                title: "Date",
+                dataIndex: "date",
+                key: "date",
+                width: isMobile ? 175 : 235,
+                sorter: (a, b) => dayjs(a.date).valueOf() - dayjs(b.date).valueOf(),
+                defaultSortOrder: "descend",
+                render: (d, r) => (
+                  <DateCell
+                    date={d}
+                    endDate={r.endDate}
+                    // A blank start time is a whole-day suspension, so there is
+                    // nothing extra to say about it.
+                    extra={
+                      formatSuspensionTime(r.startTime)
+                        ? `from ${formatSuspensionTime(r.startTime)}`
+                        : ""
+                    }
+                  />
+                ),
+              },
+              {
+                title: "Suspension",
+                dataIndex: "title",
+                key: "title",
+                render: (v, r) => (
+                  <NameCell
+                    name={v}
+                    meta={[r.location, r.notes].filter(Boolean).join(" · ")}
+                  />
+                ),
+              },
+              ...(!isMobile
+                ? [
+                    {
+                      title: "Scope",
+                      dataIndex: "scope",
+                      key: "scope",
+                      width: 110,
+                      render: (v) =>
+                        v ? (
+                          <Tag
+                            color={
+                              v === "National" ? "red" : v === "Regional" ? "orange" : "blue"
+                            }
+                          >
+                            {v}
+                          </Tag>
+                        ) : (
+                          <Text type="secondary">—</Text>
+                        ),
+                    },
+                    {
+                      title: "Reference",
+                      key: "ref",
+                      width: 190,
+                      render: (_, r) => {
+                        const label = [r.referenceType, r.referenceNo]
+                          .filter(Boolean)
+                          .join(" ");
+                        return label ? (
+                          <span style={{ fontSize: 12 }}>{label}</span>
+                        ) : (
+                          <Text type="secondary">—</Text>
+                        );
+                      },
+                    },
+                  ]
+                : []),
+              {
+                title: "Status",
+                dataIndex: "active",
+                key: "active",
+                width: 100,
+                render: (v) => <StatusTag active={v} />,
+              },
+              {
+                title: "Actions",
+                key: "action",
+                width: 90,
+                align: "right",
+                fixed: isMobile ? "right" : undefined,
+                render: (_, r) => (
+                  <RowActions
+                    onEdit={() => startEdit(r)}
+                    onDelete={() => remove(r)}
+                    deleteDisabled={isDemoActive && isDemoUser && !demoNewIds.includes(r.key)}
+                    deleteTitle="Delete this suspension?"
+                    deleteNote="Any DTR generated afterwards will treat these dates as ordinary working days. To keep the record but stop it affecting DTRs, edit it and set it Inactive instead."
+                  />
+                ),
+              },
+            ]}
+          />
+        </div>
       </div>
 
       <Modal
@@ -702,6 +999,20 @@ const Suspensions = ({ onCountChange }) => {
           </Form.Item>
           <Form.Item label="Or Single Date" name="date">
             <DatePicker />
+          </Form.Item>
+          <Form.Item
+            label="Suspension started at"
+            name="startTime"
+            tooltip="Leave blank when the office was closed for the whole day. Set it when work was suspended part-way through — e.g. 12:00 PM or 3:00 PM. On a date range this applies to the FIRST day; the days after it are suspended in full."
+            extra="Optional. Blank = whole day suspended."
+          >
+            <TimePicker
+              use12Hours
+              format="h:mm A"
+              minuteStep={5}
+              style={{ width: "100%" }}
+              placeholder="Whole day"
+            />
           </Form.Item>
           <Form.Item label="Scope" name="scope" initialValue="Local">
             <Select
@@ -756,6 +1067,20 @@ const Suspensions = ({ onCountChange }) => {
           </Form.Item>
           <Form.Item label="Or Single Date" name="date">
             <DatePicker />
+          </Form.Item>
+          <Form.Item
+            label="Suspension started at"
+            name="startTime"
+            tooltip="Leave blank when the office was closed for the whole day. Set it when work was suspended part-way through — e.g. 12:00 PM or 3:00 PM. On a date range this applies to the FIRST day; the days after it are suspended in full."
+            extra="Optional. Blank = whole day suspended."
+          >
+            <TimePicker
+              use12Hours
+              format="h:mm A"
+              minuteStep={5}
+              style={{ width: "100%" }}
+              placeholder="Whole day"
+            />
           </Form.Item>
           <Form.Item label="Scope" name="scope">
             <Select
@@ -870,6 +1195,7 @@ const WorkFromHome = ({ onCountChange }) => {
   };
 
   const [list, setList] = useState([]);
+  const [search, setSearch] = useState("");
   useEffect(() => { onCountChange?.(list.length); }, [list, onCountChange]);
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -1092,6 +1418,33 @@ const WorkFromHome = ({ onCountChange }) => {
   const [groupEmpSearching, setGroupEmpSearching] = useState(false);
   const groupEmpSearchRef = useRef();
 
+  /**
+   * Every employee this dialog has ever seen, by empId.
+   *
+   * `groupEmpOptions` holds only the CURRENT search results — each search
+   * replaces it. Members were resolved to names out of that list on save, so
+   * searching for a second person discarded the first one's name and the group
+   * was stored with `employeeName` set to the raw empId. Editing an existing
+   * group was worse: one search wiped the names of every member already on it.
+   *
+   * This map only ever grows, so a name stays resolvable no matter how many
+   * searches happen between picking someone and saving.
+   */
+  const groupEmpNamesRef = useRef(new Map());
+
+  const rememberGroupEmployees = (rows) => {
+    rows.forEach(({ value, empName }) => {
+      if (value) groupEmpNamesRef.current.set(String(value), empName || "");
+    });
+  };
+
+  /** The stored member rows for a list of selected empIds. */
+  const buildGroupMembers = (ids) =>
+    (ids || []).map((empId) => ({
+      empId,
+      employeeName: groupEmpNamesRef.current.get(String(empId)) || "",
+    }));
+
   const handleGroupEmpSearch = (value) => {
     if (groupEmpSearchRef.current) clearTimeout(groupEmpSearchRef.current);
     if (!value || value.length < 2) {
@@ -1105,13 +1458,13 @@ const WorkFromHome = ({ onCountChange }) => {
           params: { q: value },
         });
         const rows = data?.data || [];
-        setGroupEmpOptions(
-          rows.map((r) => ({
-            value: r.empId,
-            label: `${r.empId} — ${r.name}`,
-            empName: r.name,
-          }))
-        );
+        const mapped = rows.map((r) => ({
+          value: r.empId,
+          label: `${r.empId} — ${r.name}`,
+          empName: r.name,
+        }));
+        rememberGroupEmployees(mapped);
+        setGroupEmpOptions(mapped);
       } catch (_) {
         setGroupEmpOptions([]);
       } finally {
@@ -1140,10 +1493,7 @@ const WorkFromHome = ({ onCountChange }) => {
         swalWarning("Please select a date range or a single date.");
         return;
       }
-      const members = (values.members || []).map((m) => {
-        const opt = groupEmpOptions.find((o) => o.value === m);
-        return { empId: m, employeeName: opt?.empName || m };
-      });
+      const members = buildGroupMembers(values.members);
       const payload = {
         name: values.name || "",
         startDate: values.range ? values.range[0] : values.singleDate,
@@ -1176,14 +1526,15 @@ const WorkFromHome = ({ onCountChange }) => {
       notes: record.notes || "",
       active: record.active !== false,
     });
-    // Pre-populate employee options so tags show labels
-    setGroupEmpOptions(
-      (record.members || []).map((m) => ({
-        value: m.empId,
-        label: `${m.empId} — ${m.employeeName}`,
-        empName: m.employeeName,
-      }))
-    );
+    // Seed both the visible options and the durable name map, so the members
+    // already on the group keep their names through any number of searches.
+    const seeded = (record.members || []).map((m) => ({
+      value: m.empId,
+      label: m.employeeName ? `${m.empId} — ${m.employeeName}` : m.empId,
+      empName: m.employeeName,
+    }));
+    rememberGroupEmployees(seeded);
+    setGroupEmpOptions(seeded);
     setGroupEditOpen(true);
   };
 
@@ -1194,10 +1545,7 @@ const WorkFromHome = ({ onCountChange }) => {
         swalWarning("Please select a date range or a single date.");
         return;
       }
-      const members = (values.members || []).map((m) => {
-        const opt = groupEmpOptions.find((o) => o.value === m);
-        return { empId: m, employeeName: opt?.empName || m };
-      });
+      const members = buildGroupMembers(values.members);
       const payload = {
         name: values.name || "",
         startDate: values.range ? values.range[0] : values.singleDate,
@@ -1256,6 +1604,22 @@ const WorkFromHome = ({ onCountChange }) => {
           notFoundContent={groupEmpSearching ? "Searching…" : "Type to search"}
           options={groupEmpOptions}
           optionFilterProp="label"
+          // A tag whose option has scrolled out of the current search results
+          // would otherwise render as a bare employee ID. The name map keeps
+          // every employee this dialog has seen, so already-picked members stay
+          // readable while the user searches for the next one.
+          tagRender={({ value, closable, onClose }) => {
+            const name = groupEmpNamesRef.current.get(String(value));
+            return (
+              <Tag
+                closable={closable}
+                onClose={onClose}
+                style={{ marginInlineEnd: 4 }}
+              >
+                {name ? `${value} — ${name}` : value}
+              </Tag>
+            );
+          }}
         />
       </Form.Item>
       <Form.Item label="Notes" name="notes">
@@ -1271,62 +1635,80 @@ const WorkFromHome = ({ onCountChange }) => {
 
   const groupColumns = [
     {
-      title: "Group",
-      dataIndex: "name",
-      width: isMobile ? 100 : 160,
-      render: (v) => v || "(unnamed)",
+      title: "Dates",
+      key: "dates",
+      width: isMobile ? 165 : 215,
+      sorter: (a, b) => dayjs(a.startDate).valueOf() - dayjs(b.startDate).valueOf(),
+      defaultSortOrder: "descend",
+      render: (_, r) => <DateCell date={r.startDate} endDate={r.endDate} />,
     },
     {
-      title: "Date",
-      key: "dates",
-      width: isMobile ? 130 : 180,
-      render: (_, r) => {
-        const s = dayjs(r.startDate).format("YYYY-MM-DD");
-        const e = dayjs(r.endDate).format("YYYY-MM-DD");
-        return s === e ? s : `${s} → ${e}`;
-      },
+      title: "Group",
+      dataIndex: "name",
+      render: (v, r) => (
+        <NameCell name={v || "(unnamed group)"} meta={r.notes} />
+      ),
     },
     {
       title: "Members",
       key: "members",
-      width: isMobile ? 80 : 250,
+      width: isMobile ? 90 : 260,
       render: (_, r) => {
         const m = r.members || [];
-        if (isMobile) return m.length;
-        return m
-          .slice(0, 3)
-          .map((x) => `${x.empId} — ${x.employeeName || ""}`)
-          .join("; ") + (m.length > 3 ? ` (+${m.length - 3} more)` : "");
+        if (!m.length) return <Text type="secondary">None</Text>;
+        if (isMobile) return <Tag>{m.length}</Tag>;
+        // The names, then the overflow count — reading three names tells you
+        // which group this is far faster than a bare number does.
+        return (
+          <Tooltip
+            // One member per line. A newline inside a plain string would not
+            // break in a tooltip, so the list is rendered as elements.
+            title={
+              <div>
+                {m.map((x) => (
+                  <div key={x.empId}>
+                    {x.empId} — {x.employeeName || "?"}
+                  </div>
+                ))}
+              </div>
+            }
+          >
+            <div className="cal-name">
+              <span className="cal-name__main" style={{ fontWeight: 500 }}>
+                {m.slice(0, 2).map((x) => x.employeeName || x.empId).join(", ")}
+              </span>
+              {m.length > 2 && (
+                <span className="cal-name__meta">+{m.length - 2} more</span>
+              )}
+            </div>
+          </Tooltip>
+        );
       },
     },
     ...(!isMobile
       ? [
           {
-            title: "Active",
+            title: "Status",
             dataIndex: "active",
-            width: 70,
-            render: (v) => (v === false ? "No" : "Yes"),
+            width: 100,
+            render: (v) => <StatusTag active={v} />,
           },
         ]
       : []),
     {
-      title: "Action",
+      title: "Actions",
       key: "action",
-      width: isMobile ? 90 : 120,
+      width: 90,
+      align: "right",
       render: (_, r) => (
-        <Space size={4}>
-          <Button
-            size="small"
-            icon={<EditOutlined />}
-            onClick={() => startGroupEdit(r)}
-          />
-          <Button
-            danger
-            size="small"
-            icon={<DeleteOutlined />}
-            onClick={() => removeGroup(r)}
-          />
-        </Space>
+        // Deleting a group removes WFH credit for everyone on it, so the
+        // confirmation names how many people that is.
+        <RowActions
+          onEdit={() => startGroupEdit(r)}
+          onDelete={() => removeGroup(r)}
+          deleteTitle="Delete this WFH group?"
+          deleteNote={`${(r.members || []).length} member(s) will lose their WFH credit for these dates.`}
+        />
       ),
     },
   ];
@@ -1412,113 +1794,135 @@ const WorkFromHome = ({ onCountChange }) => {
     </>
   );
 
+  const visible = list.filter((r) =>
+    matchesSearch(r, ["employeeName", "empId", "notes"], search)
+  );
+
   return (
-    <div>
-      <Title level={4} style={{ marginBottom: 8 }}>
-        Work From Home
-      </Title>
-      <Paragraph type="secondary" style={{ marginTop: 0, marginBottom: 12, fontSize: isMobile ? 12 : 14 }}>
-        Manage Work From Home entries. Each WFH record prescribes the office-hour
-        times for the day(s) and can include a supporting attachment uploaded to
-        Google Drive. These entries are reflected in the DTR Work Calendar.
-      </Paragraph>
+    <div className="cal-panel">
+      <PanelHead
+        icon={<LaptopOutlined />}
+        title="Work From Home"
+        subtitle="Days an employee works off-site. Each record prescribes the office-hour times for those days and may carry a supporting attachment; the DTR Work Calendar reflects them. Use a WFH Group to file the same dates for several people at once."
+        actions={
+          <>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              size={isMobile ? "small" : "middle"}
+              onClick={() => setOpen(true)}
+            >
+              Add WFH Record
+            </Button>
+            <Button
+              icon={<TeamOutlined />}
+              size={isMobile ? "small" : "middle"}
+              onClick={() => setGroupModalOpen(true)}
+            >
+              WFH Groups
+            </Button>
+          </>
+        }
+      />
 
-      <Space style={{ marginBottom: 12, flexWrap: "wrap" }}>
-        <Button type="primary" size={isMobile ? "small" : "middle"} onClick={() => setOpen(true)}>
-          Add WFH Record
-        </Button>
-        <Button
-          size={isMobile ? "small" : "middle"}
-          icon={<TeamOutlined />}
-          onClick={() => setGroupModalOpen(true)}
-        >
-          WFH Group
-        </Button>
-      </Space>
-
-      <div style={{ overflowX: "auto" }}>
-        <Table
-          className="compact-table"
-          size="small"
-          dataSource={list}
-          rowKey="key"
-          scroll={{ x: isMobile ? 600 : 900 }}
-          columns={[
-            {
-              title: "Employee",
-              key: "emp",
-              width: isMobile ? 100 : 140,
-              render: (_, r) => r.employeeName || r.empId || "All",
-            },
-            {
-              title: "Date",
-              dataIndex: "date",
-              width: isMobile ? 120 : 160,
-              render: (d, r) =>
-                r.endDate
-                  ? `${dayjs(d).format("YYYY-MM-DD")} → ${dayjs(r.endDate).format("YYYY-MM-DD")}`
-                  : dayjs(d).format("YYYY-MM-DD"),
-            },
-            ...(!isMobile
-              ? [
-                  { title: "Time In", dataIndex: "timeIn", width: 90 },
-                  { title: "Break Out", dataIndex: "breakOut", width: 90 },
-                  { title: "Break In", dataIndex: "breakIn", width: 90 },
-                  { title: "Time Out", dataIndex: "timeOut", width: 90 },
-                ]
-              : []),
-            ...(!isMobile
-              ? [
-                  {
-                    title: "Attachment",
-                    key: "attachment",
-                    width: 120,
-                    render: (_, r) =>
-                      r.attachmentUrl ? (
-                        <Tooltip title={r.attachmentName}>
-                          <a href={r.attachmentUrl} target="_blank" rel="noopener noreferrer">
-                            <LinkOutlined /> View
-                          </a>
-                        </Tooltip>
-                      ) : (
-                        "—"
-                      ),
-                  },
-                ]
-              : []),
-            ...(!isMobile ? [{ title: "Notes", dataIndex: "notes", ellipsis: true }] : []),
-            {
-              title: "Active",
-              dataIndex: "active",
-              width: 70,
-              render: (v) => (v === false ? "No" : "Yes"),
-            },
-            {
-              title: "Action",
-              key: "action",
-              width: isMobile ? 120 : 140,
-              render: (_, r) => {
-                const deleteDisabled =
-                  isDemoActive && isDemoUser && !demoNewIds.includes(r.key);
-                return (
-                  <Space size={isMobile ? 4 : 8}>
-                    <Button size="small" onClick={() => startEdit(r)}>
-                      Edit
-                    </Button>
-                    <Button
-                      danger
-                      size="small"
-                      disabled={deleteDisabled}
-                      onClick={() => removeRecord(r)}
-                    >
-                      Del
-                    </Button>
-                  </Space>
-                );
-              },
-            },
-          ]}
+      <div>
+        <PanelToolbar
+          search={search}
+          onSearch={setSearch}
+          placeholder="Search employee, ID or notes"
+          count={visible.length}
+          total={list.length}
         />
+        <div className="cal-panel__table-wrap">
+          <Table
+            {...calTableProps}
+            dataSource={visible}
+            locale={emptyFor(search, "WFH records")}
+            scroll={{ x: isMobile ? 620 : 980 }}
+            columns={[
+              {
+                title: "Date",
+                dataIndex: "date",
+                key: "date",
+                width: isMobile ? 170 : 220,
+                sorter: (a, b) => dayjs(a.date).valueOf() - dayjs(b.date).valueOf(),
+                defaultSortOrder: "descend",
+                render: (d, r) => <DateCell date={d} endDate={r.endDate} />,
+              },
+              {
+                title: "Employee",
+                key: "emp",
+                render: (_, r) => (
+                  <NameCell
+                    name={r.employeeName || r.empId || "All employees"}
+                    meta={[r.employeeName ? r.empId : "", r.notes].filter(Boolean).join(" · ")}
+                  />
+                ),
+              },
+              ...(!isMobile
+                ? [
+                    {
+                      // The four punches read as one schedule, not four
+                      // unrelated columns — which is how they were printed
+                      // before, each with its own header and its own width.
+                      title: "Prescribed hours",
+                      key: "hours",
+                      width: 210,
+                      render: (_, r) => {
+                        const am = [r.timeIn, r.breakOut].filter(Boolean).join(" – ");
+                        const pm = [r.breakIn, r.timeOut].filter(Boolean).join(" – ");
+                        if (!am && !pm) return <Text type="secondary">Not set</Text>;
+                        return (
+                          <div className="cal-date">
+                            <span className="cal-date__main">{am || "—"}</span>
+                            <span className="cal-date__meta">{pm || "—"}</span>
+                          </div>
+                        );
+                      },
+                    },
+                    {
+                      title: "Attachment",
+                      key: "attachment",
+                      width: 120,
+                      render: (_, r) =>
+                        r.attachmentUrl ? (
+                          <Tooltip title={r.attachmentName}>
+                            <a href={r.attachmentUrl} target="_blank" rel="noopener noreferrer">
+                              <LinkOutlined /> View
+                            </a>
+                          </Tooltip>
+                        ) : (
+                          <Text type="secondary">—</Text>
+                        ),
+                    },
+                  ]
+                : []),
+              {
+                title: "Status",
+                dataIndex: "active",
+                key: "active",
+                width: 100,
+                render: (v) => <StatusTag active={v} />,
+              },
+              {
+                title: "Actions",
+                key: "action",
+                width: 90,
+                align: "right",
+                fixed: isMobile ? "right" : undefined,
+                render: (_, r) => (
+                  <RowActions
+                    onEdit={() => startEdit(r)}
+                    onDelete={() => removeRecord(r)}
+                    deleteDisabled={isDemoActive && isDemoUser && !demoNewIds.includes(r.key)}
+                    deleteTitle="Delete this WFH record?"
+                    deleteNote="These days will stop counting as work-from-home on the employee's DTR."
+                  />
+                ),
+              },
+            ]}
+          />
+        </div>
       </div>
 
       {/* Add Modal */}
@@ -1586,11 +1990,12 @@ const WorkFromHome = ({ onCountChange }) => {
           Add Group
         </Button>
         <Table
-          className="compact-table"
+          className="cal-table"
           size="small"
           dataSource={wfhGroups}
           rowKey="key"
-          scroll={{ x: isMobile ? 400 : 700 }}
+          rowClassName={(r) => (r.active === false ? "cal-row--inactive" : "")}
+          scroll={{ x: isMobile ? 460 : 780 }}
           columns={groupColumns}
           expandable={{
             expandedRowRender: (record) => (

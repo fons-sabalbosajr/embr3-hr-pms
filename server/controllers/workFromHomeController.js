@@ -1,4 +1,5 @@
 import WorkFromHome from "../models/WorkFromHome.js";
+import { resolveDriveFolder } from "../utils/driveFolders.js";
 import { saveAttachment } from "../utils/attachmentStorage.js";
 
 /**
@@ -7,10 +8,7 @@ import { saveAttachment } from "../utils/attachmentStorage.js";
  * storage quota). Falls back to the general file / image folder env vars.
  */
 const WFH_DRIVE_FOLDER =
-  process.env.GOOGLE_DRIVE_FOLDER_ID_WFH ||
-  process.env.GOOGLE_DRIVE_FOLDER_ID_FILE ||
-  process.env.GOOGLE_DRIVE_FOLDER_ID ||
-  process.env.GOOGLE_DRIVE_FOLDER_ID_IMAGE;
+  resolveDriveFolder("document", "wfh");
 
 /* ─── LIST ─────────────────────────────────────────────────────── */
 export const list = async (req, res) => {

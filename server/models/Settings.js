@@ -1,5 +1,94 @@
 import mongoose from "mongoose";
 
+/**
+ * EMB Region III has FOUR regular divisions (CPD, EMED, FAD, ORD) plus ONE
+ * Specialized Unit, which is deliberately NOT a division — `kind` keeps that
+ * distinction so the dashboard chart can render it as a separate branch.
+ */
+export const DEFAULT_ORG_DIVISIONS = [
+  {
+    code: "CPD",
+    name: "Clearance and Permitting Division",
+    chiefName: "",
+    chiefDesignation: "Division Chief",
+    chiefEmpId: "03-016",
+    kind: "division",
+  },
+  {
+    code: "EMED",
+    name: "Environmental Monitoring and Enforcement Division",
+    chiefName: "",
+    chiefDesignation: "Division Chief",
+    chiefEmpId: "03-673",
+    kind: "division",
+  },
+  {
+    code: "FAD",
+    name: "Finance and Administrative Division",
+    chiefName: "",
+    chiefDesignation: "Division Chief",
+    chiefEmpId: "03-024",
+    kind: "division",
+  },
+  {
+    code: "ORD",
+    name: "Office of the Regional Director",
+    chiefName: "",
+    chiefDesignation: "Division Chief",
+    chiefEmpId: "",
+    kind: "division",
+  },
+  {
+    code: "Specialized Units",
+    name: "Specialized Unit",
+    chiefName: "",
+    chiefDesignation: "Unit Head",
+    chiefEmpId: "",
+    kind: "unit",
+  },
+];
+
+/**
+ * The chief of one section or unit inside a division.
+ *
+ * The chart previously named only the division chief; every section beneath it
+ * was an anonymous row with a headcount, so the person actually accountable for
+ * a section did not appear anywhere in the system. `section` is the section's
+ * full name exactly as it is stored on employee records — that string is what
+ * already keys the chart's grouping, so no new identifier is introduced.
+ */
+const orgSectionChiefSchema = new mongoose.Schema(
+  {
+    section: { type: String, required: true, trim: true },
+    chiefName: { type: String, default: "", trim: true },
+    chiefDesignation: { type: String, default: "Section Chief", trim: true },
+    // Same fallback rule as a division: blank `chiefName` resolves the name from
+    // this employee record, so a rename in the employee list follows through.
+    chiefEmpId: { type: String, default: "", trim: true },
+  },
+  { _id: false }
+);
+
+const orgDivisionSchema = new mongoose.Schema(
+  {
+    // Stable key used to match employee records to a branch. Not edited in the
+    // UI — renaming a branch changes `name`, never `code`.
+    code: { type: String, required: true, trim: true },
+    name: { type: String, default: "", trim: true },
+    chiefName: { type: String, default: "", trim: true },
+    chiefDesignation: { type: String, default: "Division Chief", trim: true },
+    // Optional fallback: when chiefName is blank the chart resolves the name
+    // from this employee record, preserving the previous behaviour.
+    chiefEmpId: { type: String, default: "", trim: true },
+    kind: { type: String, enum: ["division", "unit"], default: "division" },
+    // Per-section chiefs within this division. Empty for a division whose
+    // sections have not been assigned yet, which is how every existing record
+    // starts — the chart falls back to the unnamed section row it drew before.
+    sectionChiefs: { type: [orgSectionChiefSchema], default: [] },
+  },
+  { _id: false }
+);
+
 const settingsSchema = new mongoose.Schema({
   // Using a single document to store all settings
   singleton: {
@@ -222,6 +311,9 @@ const settingsSchema = new mongoose.Schema({
     allowHrOverride: { type: Boolean, default: true },
     requireOverrideReason: { type: Boolean, default: true },
     requireOverrideApproval: { type: Boolean, default: false },
+    // Overriding the final total replaces the computed net pay rather than
+    // feeding the computation, so it is off unless switched on deliberately.
+    allowFinalTotalOverride: { type: Boolean, default: false },
 
     // H. Report settings
     report: {
@@ -295,6 +387,21 @@ const settingsSchema = new mongoose.Schema({
   dtrForm: {
     // Label under the immediate supervisor signature line.
     supervisorLabel: { type: String, default: "Section Incharge/Supervisor" },
+  },
+
+  // ── Organizational chart (Dashboard) ──
+  // Names and designations only. The staff counts and section lists stay
+  // derived from employee records; this block just replaces the hard-coded
+  // labels the chart used to carry.
+  orgChart: {
+    title: { type: String, default: "EMBR3 Organizational Chart" },
+    regionalDirector: {
+      name: { type: String, default: "Martin Jose V. Despi, CESO V." },
+      designation: { type: String, default: "Regional Director" },
+      empId: { type: String, default: "" },
+    },
+    divisions: { type: [orgDivisionSchema], default: () => DEFAULT_ORG_DIVISIONS },
+    updatedAt: { type: Date },
   },
 });
 

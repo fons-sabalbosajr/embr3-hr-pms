@@ -17,6 +17,7 @@ const PayslipRequest = lazy(() => import("./pages/RequestPayslipClient/PayslipRe
 const RequestDTRClient = lazy(() => import("./pages/RequestDTRClient/RequestDTRClient"));
 const PublicRequests = lazy(() => import("./pages/PublicRequests/PublicRequests"));
 const Unauthorized = lazy(() => import("./pages/Unauthorized/Unauthorized"));
+const PrivacyPolicy = lazy(() => import("./pages/Privacy/PrivacyPolicy"));
 
 const AppRoutes = () => {
   const { isAuthenticated } = useAuth();
@@ -74,6 +75,11 @@ const AppRoutes = () => {
       <Route path="/request" element={<Navigate to="/requests" replace />} />
       <Route path="/payslip" element={<PayslipRequest />} />
       <Route path="/dtr-employee-request" element={<RequestDTRClient />} />
+      {/* Public and unauthenticated by design: Google requires a published
+          OAuth app to link a privacy policy, and that link has to render an
+          actual policy rather than a login page. Keep in step with PRIVACY.md
+          at the repository root. */}
+      <Route path="/privacy" element={<PrivacyPolicy />} />
 
       {/* 🔒 Protected app (requires login) */}
       <Route

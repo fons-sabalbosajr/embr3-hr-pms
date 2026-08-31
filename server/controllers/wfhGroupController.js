@@ -6,17 +6,16 @@ export const listGroups = async (req, res) => {
     const { start, end, includeInactive } = req.query;
     const query = {};
 
+    // Overlap test: the group starts before the window ends AND ends after the
+    // window starts. Either bound on its own is allowed.
+    //
+    // This used to spread the operators into `{}` when a bound was absent, so a
+    // one-sided query built `{ endDate: {} }` — which matches documents whose
+    // endDate EQUALS an empty object, i.e. none. Asking for groups from a start
+    // date returned an empty list rather than everything from that date on.
     if (start || end) {
-      query.$or = [
-        {
-          startDate: {
-            ...(start ? { $lte: new Date(end || start) } : {}),
-          },
-          endDate: {
-            ...(end ? { $gte: new Date(start || end) } : {}),
-          },
-        },
-      ];
+      if (end) query.startDate = { $lte: new Date(end) };
+      if (start) query.endDate = { $gte: new Date(start) };
     }
 
     if (!includeInactive) query.active = { $ne: false };
@@ -88,7 +87,17 @@ export const updateGroup = async (req, res) => {
     if (name !== undefined) update.name = name;
     if (startDate !== undefined) update.startDate = new Date(startDate);
     if (endDate !== undefined) update.endDate = new Date(endDate);
-    if (Array.isArray(members)) update.members = members;
+    // Create refuses an empty membership; an edit has to hold the same line.
+    // Without this, saving a group after clearing its members left a WFH group
+    // that credits nobody but still occupies the date range.
+    if (Array.isArray(members)) {
+      if (members.length === 0) {
+        return res
+          .status(400)
+          .json({ success: false, message: "At least one member is required" });
+      }
+      update.members = members;
+    }
     if (notes !== undefined) update.notes = notes;
     if (active !== undefined) update.active = active;
 

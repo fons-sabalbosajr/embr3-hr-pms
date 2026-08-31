@@ -1,4 +1,4 @@
-import Settings from "../models/Settings.js";
+import Settings, { DEFAULT_ORG_DIVISIONS } from "../models/Settings.js";
 import { setSettings } from "../utils/settingsCache.js";
 import bcrypt from "bcrypt";
 import AuditLog from "../models/AuditLog.js";
@@ -284,13 +284,185 @@ export const getPublicDtrFormSettings = async (req, res) => {
   try {
     const s = await Settings.getSingleton();
     const f = s?.dtrForm || {};
+    const tk = s?.timekeeping || {};
     res.status(200).json({
       supervisorLabel: f.supervisorLabel || "Section Incharge/Supervisor",
+      // CS Form No. 48 has an Undertime column, and the shortfall printed there
+      // has to be the same one payroll deducts for — so the form generator needs
+      // the required hours and the lunch window it is measured against, not a
+      // hard-coded assumption. These are office-wide standards, not anyone's
+      // data, which is why they are safe on the public form endpoint.
+      requiredHoursPerDay: Number(tk.requiredHoursPerDay ?? 10),
+      lunchStart: tk.lunchStart || "12:00",
+      lunchEnd: tk.lunchEnd || "13:00",
     });
   } catch (error) {
     res.status(200).json({
       supervisorLabel: "Section Incharge/Supervisor",
+      requiredHoursPerDay: 10,
+      lunchStart: "12:00",
+      lunchEnd: "13:00",
     });
+  }
+};
+
+// ── Organizational chart settings ─────────────────────────────────────────
+// Read is open to any authenticated user because the Dashboard chart needs it
+// and it holds nothing more sensitive than the names already printed on the
+// chart; writing still requires canAccessSettings.
+
+const ORG_DEFAULTS = {
+  title: "EMBR3 Organizational Chart",
+  regionalDirector: {
+    name: "Martin Jose V. Despi, CESO V.",
+    designation: "Regional Director",
+    empId: "",
+  },
+  divisions: DEFAULT_ORG_DIVISIONS,
+};
+
+/** Shapes a stored (or missing) orgChart block into a complete payload. */
+const normalizeOrgChart = (stored) => {
+  const src =
+    stored && typeof stored.toObject === "function" ? stored.toObject() : stored || {};
+  const rd = src.regionalDirector || {};
+  const divisions =
+    Array.isArray(src.divisions) && src.divisions.length
+      ? src.divisions
+      : DEFAULT_ORG_DIVISIONS;
+  return {
+    title: src.title || ORG_DEFAULTS.title,
+    regionalDirector: {
+      name: rd.name || ORG_DEFAULTS.regionalDirector.name,
+      designation: rd.designation || ORG_DEFAULTS.regionalDirector.designation,
+      empId: rd.empId || "",
+    },
+    divisions: divisions.map((d) => ({
+      code: String(d.code || "").trim(),
+      name: String(d.name || "").trim(),
+      chiefName: String(d.chiefName || "").trim(),
+      chiefDesignation: String(d.chiefDesignation || "Division Chief").trim(),
+      chiefEmpId: String(d.chiefEmpId || "").trim(),
+      kind: d.kind === "unit" ? "unit" : "division",
+      // Absent on every record written before section chiefs existed, so it is
+      // normalised to an empty list rather than left undefined for the UI.
+      sectionChiefs: Array.isArray(d.sectionChiefs)
+        ? d.sectionChiefs
+            .filter((sc) => String(sc?.section || "").trim())
+            .map((sc) => ({
+              section: String(sc.section).trim(),
+              chiefName: String(sc.chiefName || "").trim(),
+              chiefDesignation:
+                String(sc.chiefDesignation || "Section Chief").trim() || "Section Chief",
+              chiefEmpId: String(sc.chiefEmpId || "").trim(),
+            }))
+        : [],
+    })),
+    updatedAt: src.updatedAt || null,
+  };
+};
+
+// @desc    Get organizational chart configuration
+// @route   GET /api/settings/org-chart
+// @access  Private (any authenticated user)
+export const getOrgChartSettings = async (req, res) => {
+  try {
+    const s = await Settings.getSingleton();
+    res.status(200).json({ success: true, data: normalizeOrgChart(s?.orgChart) });
+  } catch (error) {
+    // The chart must still render if settings are unreachable.
+    res.status(200).json({ success: true, data: normalizeOrgChart(null) });
+  }
+};
+
+// @desc    Update organizational chart configuration
+// @route   PUT /api/settings/org-chart
+// @access  Private (canAccessSettings)
+export const updateOrgChartSettings = async (req, res) => {
+  try {
+    const b = req.body || {};
+    const cur = normalizeOrgChart((await Settings.getSingleton())?.orgChart);
+    const rd = b.regionalDirector || {};
+
+    const str = (v, fallback = "") =>
+      v === undefined || v === null ? fallback : String(v).trim();
+
+    // A branch is only accepted when it carries a code; codes are the join key
+    // between the chart and employee records, so a blank one would orphan staff.
+    const incoming = Array.isArray(b.divisions) ? b.divisions : null;
+    const divisions = (incoming || cur.divisions)
+      .filter((d) => str(d?.code))
+      .map((d) => {
+        const prev = cur.divisions.find((c) => c.code === str(d.code)) || {};
+        return {
+          code: str(d.code),
+          name: str(d.name, prev.name || ""),
+          chiefName: str(d.chiefName, prev.chiefName || ""),
+          chiefDesignation:
+            str(d.chiefDesignation, prev.chiefDesignation || "") || "Division Chief",
+          chiefEmpId: str(d.chiefEmpId, prev.chiefEmpId || ""),
+          kind: d?.kind === "unit" ? "unit" : "division",
+          // A section entry needs a section name for the same reason a branch
+          // needs a code: the name is the join key to employee records, so a
+          // blank one would describe nobody. Omitting `sectionChiefs` entirely
+          // keeps what is stored, so a client that predates this field cannot
+          // wipe it by round-tripping the rest of the chart.
+          sectionChiefs: Array.isArray(d?.sectionChiefs)
+            ? d.sectionChiefs
+                .filter((sc) => str(sc?.section))
+                .map((sc) => ({
+                  section: str(sc.section),
+                  chiefName: str(sc.chiefName),
+                  chiefDesignation: str(sc.chiefDesignation) || "Section Chief",
+                  chiefEmpId: str(sc.chiefEmpId),
+                }))
+            : prev.sectionChiefs || [],
+        };
+      });
+
+    if (!divisions.length) {
+      return res
+        .status(400)
+        .json({ success: false, message: "At least one division is required." });
+    }
+
+    const next = {
+      title: str(b.title, cur.title) || ORG_DEFAULTS.title,
+      regionalDirector: {
+        name: str(rd.name, cur.regionalDirector.name),
+        designation:
+          str(rd.designation, cur.regionalDirector.designation) ||
+          ORG_DEFAULTS.regionalDirector.designation,
+        empId: str(rd.empId, cur.regionalDirector.empId),
+      },
+      divisions,
+      updatedAt: new Date(),
+    };
+
+    const updated = await Settings.findOneAndUpdate(
+      { singleton: "singleton" },
+      { $set: { orgChart: next } },
+      { new: true, upsert: true, runValidators: true }
+    );
+    try { setSettings(updated); } catch (_) {}
+    try {
+      await AuditLog.create({
+        action: "settings:orgChart.updated",
+        performedBy: req.user?.id || req.user?._id || null,
+        performedByName: req.user?.name || req.user?.username || null,
+        details: {
+          divisions: divisions.map((d) => d.code),
+          sectionChiefs: divisions.reduce((n, d) => n + (d.sectionChiefs?.length || 0), 0),
+        },
+      });
+    } catch (_) {}
+
+    res.json({ success: true, data: normalizeOrgChart(updated.orgChart) });
+  } catch (error) {
+    console.error("updateOrgChartSettings error:", error);
+    res
+      .status(500)
+      .json({ success: false, message: "Failed to update organizational chart settings" });
   }
 };
 

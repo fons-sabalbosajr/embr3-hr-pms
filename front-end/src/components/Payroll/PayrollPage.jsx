@@ -20,9 +20,7 @@ import {
   Divider,
   Dropdown,
   Collapse,
-  Badge,
   Grid,
-  Popover,
 } from "antd";
 import {
   CalculatorOutlined,
@@ -32,7 +30,6 @@ import {
   ReloadOutlined,
   WarningOutlined,
   DatabaseOutlined,
-  FilterOutlined,
   ApartmentOutlined,
   TeamOutlined,
   IdcardOutlined,
@@ -115,13 +112,6 @@ const SPECIAL_DAY_META = {
 };
 
 /**
- * Status-filter values that describe a property of the COMPUTED row (an
- * override, an exception, a filled time record) rather than the persisted
- * payroll lifecycle state.
- */
-const PSEUDO_STATUS = new Set(["overridden", "exceptions", "flashFilled"]);
-
-/**
  * Where a day's time records came from. Flash Fill / Fill Time Records
  * completes days whose biometric scan is missing or partial, and payroll now
  * consumes those the same way the printed DTR form does — so HR needs to see
@@ -191,7 +181,6 @@ export default function PayrollPage({ embedded = false }) {
   const [divisionFilter, setDivisionFilter] = useState(null);
   const [sectionFilter, setSectionFilter] = useState(null);
   const [empTypeFilter, setEmpTypeFilter] = useState(null); // null | "Regular" | "COS"
-  const [statusFilter, setStatusFilter] = useState(null);
 
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState(null);
@@ -563,7 +552,6 @@ export default function PayrollPage({ embedded = false }) {
     divisionFilter,
     sectionFilter,
     empTypeFilter,
-    statusFilter,
     empFilter.length ? empFilter : null,
   ].filter(Boolean).length;
 
@@ -571,25 +559,16 @@ export default function PayrollPage({ embedded = false }) {
     setDivisionFilter(null);
     setSectionFilter(null);
     setEmpTypeFilter(null);
-    setStatusFilter(null);
     setEmpFilter([]);
   };
 
   // ── Filtered view ──────────────────────────────────────────────────────────
-  const visibleRows = useMemo(() => {
-    return rows.filter((r) => {
-      if (statusFilter === "overridden" && !r.hasOverrides) return false;
-      if (statusFilter === "exceptions" && !(r.exceptions?.length || r.disabled)) return false;
-      if (
-        statusFilter === "flashFilled" &&
-        !((r.flashFilledDays || 0) > 0 || (r.manualDays || 0) > 0 || (r.blankDays || 0) > 0)
-      )
-        return false;
-      if (statusFilter && !PSEUDO_STATUS.has(statusFilter) && r.payrollStatus !== statusFilter)
-        return false;
-      return true;
-    });
-  }, [rows, statusFilter]);
+  // The division / section / type / employee filters are applied when the run
+  // is BUILT (they choose who is computed), so every row that comes back is
+  // already in scope. The status filter that used to narrow the table further
+  // has been removed — the Status column and the period banner report standing
+  // without hiding rows.
+  const visibleRows = rows;
 
   const totals = useMemo(() => {
     const active = visibleRows.filter((r) => !r.disabled);
@@ -1352,60 +1331,26 @@ export default function PayrollPage({ embedded = false }) {
             ]}
           />
 
+          {/* The employee picker used to sit behind a "More" button. It is the
+              filter that actually narrows a payroll run, so it now shares the
+              lane with the rest and takes the slack width — nothing about the
+              filter set is hidden behind a click any more.
+
+              The Status dropdown was removed: the Status column and the period
+              banner already say where each row stands, and filtering a payroll
+              run by its own saved status hid rows HR then wondered about. */}
           <Select
+            mode="multiple"
             allowClear
             size="small"
-            className="payroll-toolbar__filter"
-            placeholder="Status"
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={[
-              { value: "calculated", label: "Calculated" },
-              { value: "under_review", label: "Under review" },
-              { value: "adjusted", label: "Adjusted" },
-              { value: "approved", label: "Approved" },
-              { value: "locked", label: "Locked" },
-              { value: "overridden", label: "Has overrides" },
-              { value: "exceptions", label: "Has exceptions" },
-              { value: "flashFilled", label: "Has filled records" },
-            ]}
+            maxTagCount="responsive"
+            className="payroll-toolbar__filter payroll-toolbar__filter--wide"
+            placeholder={<><TeamOutlined /> All employees</>}
+            value={empFilter}
+            onChange={setEmpFilter}
+            optionFilterProp="label"
+            options={employeeOptions}
           />
-
-          {/* The "Find employee" box was removed: "Choose employees" under More
-              filters does the same job against the authoritative list, and two
-              overlapping employee filters meant a row could be hidden by one
-              while the other looked empty. */}
-
-          <Popover
-            trigger="click"
-            placement="bottomRight"
-            title={<Text strong style={{ fontSize: 12 }}>More filters</Text>}
-            content={
-              <div style={{ width: 280 }}>
-                <Text type="secondary" style={{ fontSize: 11 }}>
-                  Limit the run to specific employees
-                </Text>
-                <Select
-                  mode="multiple"
-                  allowClear
-                  size="small"
-                  maxTagCount="responsive"
-                  style={{ width: "100%", marginTop: 6 }}
-                  placeholder={<><TeamOutlined /> All employees</>}
-                  value={empFilter}
-                  onChange={setEmpFilter}
-                  optionFilterProp="label"
-                  options={employeeOptions}
-                />
-              </div>
-            }
-          >
-            <Badge count={empFilter.length} size="small" offset={[-2, 2]}>
-              <Button size="small" icon={<FilterOutlined />}>
-                More
-              </Button>
-            </Badge>
-          </Popover>
 
           {activeFilterCount > 0 ? (
             <Tooltip title="Clear all filters">

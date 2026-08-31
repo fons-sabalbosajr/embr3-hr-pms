@@ -61,6 +61,9 @@ const DTRDataTab = () => {
   const [editLogsLoading, setEditLogsLoading] = useState(false);
   const [editLogsPage, setEditLogsPage] = useState(1);
   const [editLogsPageSize, setEditLogsPageSize] = useState(10);
+  // "Select All" now pages through the whole record, so it can take a moment on
+  // a large one — the button says so rather than looking inert.
+  const [editSelectAllLoading, setEditSelectAllLoading] = useState(false);
   const [editLogsTotal, setEditLogsTotal] = useState(0);
   const [editLogsSearch, setEditLogsSearch] = useState("");
 
@@ -986,14 +989,17 @@ const DTRDataTab = () => {
               icon={<EditOutlined />}
               size="small"
               onClick={() => openEdit(record)}
-            />
+              type="primary"
+              
+            >Edit</Button>
           </Tooltip>
           <Tooltip title="Merge">
             <Button
               icon={<MergeCellsOutlined />}
               size="small"
               onClick={() => openMerge(record)}
-            />
+              type="primary"
+            >Merge</Button>
           </Tooltip>
           {(record.isContainer || record.childPeriods?.length > 0) && (
             <Tooltip title="Unmerge">
@@ -1001,7 +1007,8 @@ const DTRDataTab = () => {
                 icon={<SplitCellsOutlined />}
                 size="small"
                 onClick={() => openUnmerge(record)}
-              />
+                type="default"
+              >Unmerge</Button>
             </Tooltip>
           )}
           <Tooltip title="Delete">
@@ -1010,7 +1017,8 @@ const DTRDataTab = () => {
               icon={<DeleteOutlined />}
               size="small"
               onClick={() => handleDelete(record._id)}
-            />
+              type="primary"
+            >Delete</Button>
           </Tooltip>
           <Tooltip title="Delete Duplicate Punches">
             <Button
@@ -1018,7 +1026,7 @@ const DTRDataTab = () => {
               size="small"
               style={{ color: '#fa8c16' }}
               onClick={() => openDedupModal(record)}
-            />
+            >Dedup</Button>
           </Tooltip>
         </Space>
       ),
@@ -1346,22 +1354,52 @@ const DTRDataTab = () => {
           >
             <Button
               size="small"
+              loading={editSelectAllLoading}
               onClick={() => {
                 if (editSelectedRowKeys.length === editLogsTotal && editLogsTotal > 0) {
                   setEditSelectedRowKeys([]);
                 } else {
-                  // Fetch all log IDs across all pages
+                  // Fetch all log IDs across all pages.
+                  //
+                  // This used to ask for `limit: editLogsTotal || 99999` in a
+                  // single call. The server caps a page, so on any record larger
+                  // than the cap it selected only the first page's worth and
+                  // still reported "Select All" — a silent under-selection that
+                  // then moved fewer records than the button claimed. Page
+                  // through instead, so the selection always covers the record.
                   (async () => {
                     try {
+                      setEditSelectAllLoading(true);
                       const rn = editing?.DTR_Record_Name;
                       const co = watchedCutOff ?? (editing?.DTR_Cut_Off
                         ? [dayjs(editing.DTR_Cut_Off.start), dayjs(editing.DTR_Cut_Off.end)]
                         : null);
-                      const allRes = await fetchMergedLogs({ recordName: rn, cutOff: co, page: 1, limit: editLogsTotal || 99999 });
-                      const allIds = (allRes?.data || []).map((r) => r._id).filter(Boolean);
+
+                      const allIds = [];
+                      let pageNo = 1;
+                      // Matches the server's per-page ceiling.
+                      const CHUNK = 1000;
+                      // Hard stop so a bad `total` can never spin forever.
+                      const maxPages = Math.ceil((editLogsTotal || CHUNK) / CHUNK) + 1;
+
+                      while (pageNo <= maxPages) {
+                        const res = await fetchMergedLogs({
+                          recordName: rn,
+                          cutOff: co,
+                          page: pageNo,
+                          limit: CHUNK,
+                        });
+                        const rows = res?.data || [];
+                        allIds.push(...rows.map((r) => r._id).filter(Boolean));
+                        if (rows.length < CHUNK) break;
+                        pageNo += 1;
+                      }
+
                       setEditSelectedRowKeys(allIds);
                     } catch {
                       swalError("Failed to select all records");
+                    } finally {
+                      setEditSelectAllLoading(false);
                     }
                   })();
                 }
@@ -1415,7 +1453,9 @@ const DTRDataTab = () => {
               pageSize: editLogsPageSize,
               total: editLogsSearch ? filteredEditLogs.length : editLogsTotal,
               showSizeChanger: true,
-              pageSizeOptions: ["5", "10", "20"],
+              // Up to the server's per-page ceiling, so a whole record can be
+              // reviewed without stepping through dozens of 20-row pages.
+              pageSizeOptions: ["10", "20", "50", "100", "500", "1000"],
               onChange: async (p, ps) => {
                 const nextPage = ps !== editLogsPageSize ? 1 : p;
                 setEditLogsPage(nextPage);
@@ -2384,7 +2424,7 @@ const DTRDataTab = () => {
                       fetchDedupPreview(dedupRecord._id, pg, pgSize, dedupPreviewFilter);
                     },
                   }}
-                  scroll={{ y: 340 }}
+                  scroll={{ y: 300 }}
                   rowClassName={(record) =>
                     record.isDuplicate ? 'dedup-row-duplicate' : record.isKept ? 'dedup-row-kept' : ''
                   }
