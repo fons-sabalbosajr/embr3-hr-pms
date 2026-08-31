@@ -46,9 +46,16 @@
 
 /* Ensure sider internal wrapper is flex as well */
 .ant-layout-sider-children { display: flex; flex-direction: column; min-height: 0; }
-.ant-layout-sider-children > .ant-menu { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
-/* Reserve space for bottom trigger to avoid being overlapped/cut */
-.ant-layout-sider-children > .ant-menu { padding-bottom: 48px; }
+/* `flex: 1 1 auto` made the menu absorb all spare height, which pinned the
+   version badge to the very bottom of the sider, far below the last menu group.
+   `0 1 auto` sizes the menu to its content — so the badge sits directly under
+   the Administrator group — while still allowing it to shrink and scroll on a
+   short window. */
+.ant-layout-sider-children > .ant-menu { flex: 0 1 auto; overflow-y: auto; min-height: 0; }
+/* The 48px here used to reserve room for the collapse trigger, which is sticky
+   and sat over the end of the menu. The version badge now occupies that space
+   as a real flex child, so the reservation would only open a gap above it. */
+.ant-layout-sider-children > .ant-menu { padding-bottom: 8px; }
 .ant-layout-sider-trigger { margin-top: auto; position: sticky; bottom: 0; }
 
 /* Sider collapse/expand trigger at the bottom */

@@ -1,0 +1,31 @@
+/* Build stamp at the foot of the sider.
+
+   Deliberately quiet: it is reference information, not navigation, so it must
+   not compete with the menu above it. It sits between the menu and antd's
+   collapse trigger — the sider is already a flex column with the menu at
+   flex: 1, so this needs no positioning of its own. */
+
+.app-version {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 10px 8px 12px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.42);
+  /* Digits line up between releases instead of shifting width. */
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+  user-select: text;
+  transition: color 0.15s ease;
+}
+
+.app-version:hover {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.app-version__version {
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}

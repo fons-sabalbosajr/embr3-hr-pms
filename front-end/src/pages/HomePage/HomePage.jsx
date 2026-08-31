@@ -51,6 +51,7 @@ import useDemoMode from "../../hooks/useDemoMode";
 import useAuth from "../../hooks/useAuth";
 import { secureStore, secureGet } from "../../../utils/secureStorage";
 import emblogo from "../../assets/emblogo.svg";
+import AppVersionBadge from "../../components/common/AppVersionBadge";
 import { suspensionLabel } from "../../utils/suspensionLabel";
 import axiosInstance from "../../api/axiosInstance";
 
@@ -2229,6 +2230,9 @@ const HomePage = () => {
           }}
           items={getMenuItems()}
         />
+        {/* Foot of the sider, under the Administrator group. Says which build
+            is actually running — see components/common/AppVersionBadge.jsx. */}
+        <AppVersionBadge />
       </Sider>
 
       {user && (
