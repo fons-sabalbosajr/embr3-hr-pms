@@ -30,8 +30,10 @@ import AuditLog from "../models/AuditLog.js";
 let mongoServer;
 let developer;
 let guest;
+let coAdmin;
 let devToken;
 let guestToken;
+let coAdminToken;
 let employee;
 let payroll;
 
@@ -70,8 +72,18 @@ beforeEach(async () => {
     password: "hashed",
     userType: "guest",
   });
+  // An HR operator: allowed to read payroll, not to move money.
+  coAdmin = await User.create({
+    name: "Co-Admin User",
+    username: "coadminuser",
+    email: "coadmin@example.com",
+    password: "hashed",
+    userType: "co-admin",
+    canViewPayroll: true,
+  });
   devToken = jwt.sign({ id: developer._id }, process.env.JWT_SECRET);
   guestToken = jwt.sign({ id: guest._id }, process.env.JWT_SECRET);
+  coAdminToken = jwt.sign({ id: coAdmin._id }, process.env.JWT_SECRET);
 
   employee = await Employee.create({
     name: "Catua, Marshalle Julluice V.",
@@ -152,6 +164,79 @@ describe("payroll authorization", () => {
     }
     const fresh = await PayrollComputation.findById(payroll._id).lean();
     expect(fresh.status).toBe("calculated");
+  });
+
+  // Payroll authorization is driven by the permission flags, not by the role
+  // name: a co-admin with canViewPayroll reads payroll like any other operator.
+  it("allows a co-admin with canViewPayroll to read payroll", async () => {
+    for (const url of [
+      "/api/payroll/computations",
+      `/api/payroll/computations/${payroll._id}`,
+      `/api/payroll/summary?cutoffStart=${CUTOFF.start.toISOString()}&cutoffEnd=${CUTOFF.end.toISOString()}`,
+    ]) {
+      const res = await request(app)
+        .get(url)
+        .set("Authorization", `Bearer ${coAdminToken}`);
+      expect(res.status).toBe(200);
+    }
+  });
+
+  it("rejects a co-admin without a processing permission from overriding payroll money", async () => {
+    const res = await request(app)
+      .post(overrideUrl(payroll._id))
+      .set("Authorization", `Bearer ${coAdminToken}`)
+      .send({ field: "netPay", value: 999999, reason: "read-only account" });
+    expect(res.status).toBe(403);
+
+    const fresh = await PayrollComputation.findById(payroll._id).lean();
+    expect(fresh.netPay).toBe(11669.57);
+  });
+
+  // Legacy co-admins were migrated with isAdmin=true, so the blanket admin
+  // bypass would hand them payroll the User Access switches never granted.
+  it("does not let a co-admin's isAdmin flag bypass the payroll permissions", async () => {
+    await User.findByIdAndUpdate(coAdmin._id, {
+      isAdmin: true,
+      canViewPayroll: false,
+    });
+
+    const read = await request(app)
+      .get("/api/payroll/computations")
+      .set("Authorization", `Bearer ${coAdminToken}`);
+    expect(read.status).toBe(403);
+
+    const write = await request(app)
+      .post(overrideUrl(payroll._id))
+      .set("Authorization", `Bearer ${coAdminToken}`)
+      .send({ field: "netPay", value: 999999, reason: "admin flag, no payroll" });
+    expect(write.status).toBe(403);
+  });
+
+  it("keeps the isAdmin bypass for an administrator", async () => {
+    const administrator = await User.create({
+      name: "Administrator User",
+      username: "adminuser",
+      email: "admin@example.com",
+      password: "hashed",
+      userType: "administrator",
+      isAdmin: true,
+    });
+    const adminToken = jwt.sign({ id: administrator._id }, process.env.JWT_SECRET);
+
+    const res = await request(app)
+      .get("/api/payroll/computations")
+      .set("Authorization", `Bearer ${adminToken}`);
+    expect(res.status).toBe(200);
+  });
+
+  it("allows a co-admin with canProcessPayroll to override payroll money", async () => {
+    await User.findByIdAndUpdate(coAdmin._id, { canProcessPayroll: true });
+
+    const res = await request(app)
+      .post(overrideUrl(payroll._id))
+      .set("Authorization", `Bearer ${coAdminToken}`)
+      .send({ field: "lateDeduction", value: 100, reason: "verified with HR" });
+    expect(res.status).toBe(200);
   });
 
   it("allows an authorized user to list computations, with pagination", async () => {

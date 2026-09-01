@@ -18,6 +18,7 @@ import Settings from "../models/Settings.js";
 import fs from 'fs';
 import path from 'path';
 import { recordAudit } from '../utils/auditHelper.js';
+import { hasAdminBypass } from '../utils/permissions.js';
 // Optional image processor; dynamically imported when needed
 // If unavailable, code falls back to saving original image bytes.
 
@@ -297,7 +298,7 @@ export const login = async (req, res) => {
         : true;
       const isDevOrAdmin =
         user.userType === "developer" ||
-        user.isAdmin ||
+        hasAdminBypass(user) ||
         user.canAccessDeveloper ||
         user.canSeeDev;
       // Consider the user designated if ANY of the DEV_* identity hints match
@@ -1174,9 +1175,11 @@ export const updateUserAccess = async (req, res) => {
             .select('isAdmin canManageUsers userType canAccessDeveloper canSeeDev')
             .lean()
         : null;
+      // A co-admin needs canManageUsers here: without this, its isAdmin flag
+      // would let it grant itself back every permission the switches deny.
       const allowed = Boolean(
         caller &&
-          (caller.isAdmin || caller.canManageUsers || caller.userType === 'developer' || caller.canAccessDeveloper || caller.canSeeDev)
+          (hasAdminBypass(caller) || caller.canManageUsers || caller.userType === 'developer' || caller.canAccessDeveloper || caller.canSeeDev)
       );
       if (!allowed) {
         return res.status(403).json({ success: false, message: 'Forbidden: insufficient permissions' });

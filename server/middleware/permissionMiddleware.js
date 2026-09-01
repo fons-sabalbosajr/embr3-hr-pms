@@ -1,3 +1,5 @@
+import { hasAdminBypass } from "../utils/permissions.js";
+
 const normalizePermissions = (permissions) => {
   if (!permissions) return [];
   return Array.isArray(permissions) ? permissions : [permissions];
@@ -5,6 +7,7 @@ const normalizePermissions = (permissions) => {
 
 const forbidden = (res) =>
   res.status(403).json({ success: false, message: "Forbidden" });
+
 
 export const requirePermissions = (permissions, options = {}) => {
   const required = normalizePermissions(permissions);
@@ -20,7 +23,7 @@ export const requirePermissions = (permissions, options = {}) => {
     // Treat developer accounts as privileged (similar to admin)
     if (allowDeveloper && user.userType === "developer") return next();
 
-    if (allowAdmin && user.isAdmin) return next();
+    if (allowAdmin && hasAdminBypass(user)) return next();
 
     if (required.length === 0) return next();
 
@@ -38,12 +41,10 @@ export const requirePermissions = (permissions, options = {}) => {
 export const requireAnyPermission = (permissions, options = {}) =>
   requirePermissions(permissions, { ...options, any: true });
 
-// TEMPORARY PAYROLL RESTRICTION:
-// Payroll is restricted to Developer access while the module is under development.
-// HR access will be enabled after Payroll validation and stabilization.
-// Unlike requirePermissions(), this does NOT bypass for isAdmin or permission flags —
-// only userType === "developer" is allowed. Centralized here so it can be reused by
-// any Payroll route/controller without repeating the check inline.
+// Hard developer-only gate. Unlike requirePermissions(), this does NOT bypass for
+// isAdmin or permission flags — only userType === "developer" is allowed. Use it
+// for tooling that must never be reachable by an operator account, no matter which
+// switches User Access has turned on.
 export const requireDeveloperOnly = (req, res, next) => {
   const user = req.user;
 

@@ -1,6 +1,7 @@
 import dayjs from 'dayjs';
 import { getSettings } from '../utils/settingsCache.js';
 import demoActions from '../utils/demoActionsRegistry.js';
+import { hasAdminBypass } from '../utils/permissions.js';
 
 // Determine if the request is a write/mutation
 const isWriteMethod = (method) => ['POST','PUT','PATCH','DELETE'].includes(String(method || 'GET').toUpperCase());
@@ -65,7 +66,7 @@ export default async function demoEnforcement(req, res, next) {
     // Privileged bypass
     const isPrivileged = Boolean(
       user?.userType === 'developer' ||
-      user?.isAdmin ||
+      hasAdminBypass(user) ||
       user?.canAccessDeveloper ||
       user?.canSeeDev ||
       user?.canManageUsers

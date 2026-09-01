@@ -14,6 +14,7 @@ import EmployeeSalary from "../models/EmployeeSalary.js";
 import PayslipRequest from "../models/PayslipRequest.js";
 import DTRGenerationLog from "../models/DTRGenerationLog.js";
 import Training from "../models/Training.js";
+import { hasAdminBypass } from "../utils/permissions.js";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -203,7 +204,7 @@ export const getEmployees = async (req, res) => {
         if (caller) {
           canSeeResigned = Boolean(
             caller.userType === 'developer' ||
-            caller.isAdmin ||
+            hasAdminBypass(caller) ||
             caller.canAccessDeveloper ||
             caller.canSeeDev
           );
@@ -580,7 +581,7 @@ export const getEmployeeByEmpId = async (req, res) => {
           canSee = Boolean(
             caller && (
               caller.userType === 'developer' ||
-              caller.isAdmin ||
+              hasAdminBypass(caller) ||
               caller.canAccessDeveloper ||
               caller.canSeeDev ||
               caller.canAccessNotifications ||
@@ -611,7 +612,7 @@ export const resignEmployee = async (req, res) => {
     const callerId = req.user?.id || req.user?._id;
     const caller = callerId ? await User.findById(callerId).lean() : null;
     if (!caller || !(
-      caller.userType === 'developer' || caller.isAdmin || caller.canAccessDeveloper || caller.canSeeDev
+      caller.userType === 'developer' || hasAdminBypass(caller) || caller.canAccessDeveloper || caller.canSeeDev
     )) {
       return res.status(403).json({ success: false, message: 'Forbidden' });
     }
@@ -671,7 +672,7 @@ export const undoResignEmployee = async (req, res) => {
     const callerId = req.user?.id || req.user?._id;
     const caller = callerId ? await User.findById(callerId).lean() : null;
     if (!caller || !(
-      caller.userType === 'developer' || caller.isAdmin || caller.canAccessDeveloper || caller.canSeeDev
+      caller.userType === 'developer' || hasAdminBypass(caller) || caller.canAccessDeveloper || caller.canSeeDev
     )) {
       return res.status(403).json({ success: false, message: 'Forbidden' });
     }
@@ -738,7 +739,7 @@ export const getEmployeeRecords = async (req, res) => {
     const callerId = req.user?.id || req.user?._id;
     const caller = callerId ? await User.findById(callerId).lean() : null;
     if (!caller || !(
-      caller.userType === 'developer' || caller.isAdmin || caller.canAccessDeveloper || caller.canSeeDev
+      caller.userType === 'developer' || hasAdminBypass(caller) || caller.canAccessDeveloper || caller.canSeeDev
     )) {
       return res.status(403).json({ success: false, message: 'Forbidden' });
     }
@@ -859,7 +860,7 @@ export const deleteEmployeeCascade = async (req, res) => {
     const callerId = req.user?.id || req.user?._id;
     const caller = callerId ? await User.findById(callerId).lean() : null;
     if (!caller || !(
-      caller.userType === 'developer' || caller.isAdmin || caller.canAccessDeveloper || caller.canSeeDev
+      caller.userType === 'developer' || hasAdminBypass(caller) || caller.canAccessDeveloper || caller.canSeeDev
     )) {
       return res.status(403).json({ success: false, message: 'Forbidden' });
     }
@@ -966,7 +967,7 @@ export const purgeResignedEmployeesCascade = async (req, res) => {
     const callerId = req.user?.id || req.user?._id;
     const caller = callerId ? await User.findById(callerId).lean() : null;
     if (!caller || !(
-      caller.userType === 'developer' || caller.isAdmin || caller.canAccessDeveloper || caller.canSeeDev
+      caller.userType === 'developer' || hasAdminBypass(caller) || caller.canAccessDeveloper || caller.canSeeDev
     )) {
       return res.status(403).json({ success: false, message: 'Forbidden' });
     }

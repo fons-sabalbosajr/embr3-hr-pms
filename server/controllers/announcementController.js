@@ -2,6 +2,7 @@ import Announcement from "../models/Announcement.js";
 import Employee from "../models/Employee.js";
 import { sendAnnouncementEmail, sendAppUpdateEmail } from "../utils/email.js";
 import { recordAudit } from '../utils/auditHelper.js';
+import { hasAdminBypass } from '../utils/permissions.js';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const now = () => new Date();
@@ -19,8 +20,8 @@ const activeFilter = () => ({
 /** GET /  — list all (admin) or active-only (regular users) */
 export const getAnnouncements = async (req, res) => {
   try {
-    const isAdmin = req.user?.isAdmin || req.user?.canManageNotifications;
-    const filter = isAdmin ? {} : activeFilter();
+    const canSeeAll = hasAdminBypass(req.user) || req.user?.canManageNotifications;
+    const filter = canSeeAll ? {} : activeFilter();
     const docs = await Announcement.find(filter).sort({ createdAt: -1 }).lean();
     res.json({ success: true, data: docs });
   } catch (err) {

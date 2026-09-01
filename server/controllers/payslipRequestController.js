@@ -6,6 +6,7 @@ import AuditLog from "../models/AuditLog.js";
 import Employee from "../models/Employee.js";
 import { sendPayslipDeliveryEmail, sendRequestAcknowledgmentEmail } from "../utils/email.js";
 import { buildPayslipEmail, buildRequestAcknowledgmentEmail } from "../utils/emailTemplates.js";
+import { hasAdminBypass } from "../utils/permissions.js";
 
 export const createPayslipRequest = async (req, res) => {
   try {
@@ -167,7 +168,7 @@ export const updatePayslipRequest = async (req, res) => {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
 
-    const allowedToManage = !!(caller.isAdmin || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev || caller.userType === 'developer');
+    const allowedToManage = !!(hasAdminBypass(caller) || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev || caller.userType === 'developer');
     if (!allowedToManage) {
       console.warn('updatePayslipRequest: permission denied', { callerId, caller: { id: caller._id || caller.id, isAdmin: caller.isAdmin, canManageNotifications: caller.canManageNotifications, canAccessNotifications: caller.canAccessNotifications, canSeeDev: caller.canSeeDev, userType: caller.userType } });
       return res.status(403).json({ success: false, message: 'Forbidden: insufficient permissions' });
@@ -191,7 +192,7 @@ export const deletePayslipRequest = async (req, res) => {
   try {
     const callerId = req.user?.id || req.user?._id;
     const caller = callerId ? await User.findById(callerId) : null;
-    if (!caller || !(caller.isAdmin || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev)) {
+    if (!caller || !(hasAdminBypass(caller) || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev)) {
       return res.status(403).json({ success: false, message: 'Forbidden: insufficient permissions to delete payslip request' });
     }
 
@@ -214,7 +215,7 @@ export const sendPayslipEmail = async (req, res) => {
 
     const callerId = req.user?.id || req.user?._id;
     const caller = callerId ? await User.findById(callerId) : null;
-    if (!caller || !(caller.isAdmin || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev || caller.canViewPayroll)) {
+    if (!caller || !(hasAdminBypass(caller) || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev || caller.canViewPayroll)) {
       return res.status(403).json({ success: false, message: 'Forbidden: insufficient permissions' });
     }
 

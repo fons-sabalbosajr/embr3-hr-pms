@@ -697,8 +697,6 @@ const HomePage = () => {
             key: "/payroll",
             label: "Payroll Management",
             permissions: ["canViewPayroll"],
-            // TEMPORARY PAYROLL RESTRICTION: Developer-only while under development.
-            developerOnly: true,
           },
           {
             key: "/settings/timekeeping",
@@ -780,7 +778,7 @@ const HomePage = () => {
 
     const filterItems = (items) =>
       items.reduce((acc, item) => {
-        // TEMPORARY PAYROLL RESTRICTION: Developer-only while under development.
+        // Opt-in hard gate for developer-only entries (no isAdmin/flag bypass).
         if (item.developerOnly && user?.userType !== "developer") return acc;
 
         const permitted = hasPermission(item.permissions);
@@ -2486,11 +2484,7 @@ const HomePage = () => {
                 <Route
                   path="/payroll"
                   element={
-                    // TEMPORARY PAYROLL RESTRICTION:
-                    // Payroll is restricted to Developer access while the module is under
-                    // development. HR access will be enabled after Payroll validation and
-                    // stabilization.
-                    <ProtectedRoute requiredPermissions={["canViewPayroll"]} developerOnly>
+                    <ProtectedRoute requiredPermissions={["canViewPayroll"]}>
                       <PayrollPage />
                     </ProtectedRoute>
                   }

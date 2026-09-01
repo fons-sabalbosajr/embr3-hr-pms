@@ -37,6 +37,7 @@ import { secureStore, secureSessionGet, secureSessionStore, secureRetrieve } fro
 import socket from "../../../../utils/socket";
 import { swalSuccess, swalError, swalInfo, swalWarning, swalConfirm } from "../../../utils/swalHelper";
 import "./DevSettings.css";
+import { hasAdminBypass } from "../../../utils/permissions";
 import {
   EyeOutlined,
   DownloadOutlined,
@@ -117,7 +118,7 @@ const DevSettings = () => {
 
   // Treat explicit developer userType as developer access as well
   const canSeeDev =
-    user?.isAdmin ||
+    hasAdminBypass(user) ||
     user?.userType === "developer" ||
     hasPermission("canAccessDeveloper") ||
     hasPermission("canSeeDev") ||

@@ -29,6 +29,7 @@ import * as provider from "../utils/veraProvider.js";
 import * as vera from "../utils/veraAssistant.js";
 import { resolveTimekeepingSettings } from "../utils/payrollEngine.js";
 import { resolvePayrollSettings } from "../utils/payrollSettings.js";
+import { hasAdminBypass } from "../utils/permissions.js";
 import {
   ASSISTANT_NAME,
   ASSISTANT_FULL_NAME,
@@ -61,7 +62,7 @@ async function loadConfig() {
 function roleFor(user, cfg) {
   if (!user) return "hr_user";
   if (user.userType === "developer" && cfg?.developerMode !== false) return "developer";
-  if (user.isAdmin || user.userType === "administrator" || user.canAccessSettings) return "admin";
+  if (hasAdminBypass(user) || user.userType === "administrator" || user.canAccessSettings) return "admin";
   return "hr_user";
 }
 

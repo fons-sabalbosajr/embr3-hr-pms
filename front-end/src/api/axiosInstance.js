@@ -2,6 +2,7 @@ import axios from "axios";
 import { swalError } from "../utils/swalHelper";
 import { secureRetrieve, secureGet, secureSessionGet, secureClearAll } from "../../utils/secureStorage";
 import demoActions from "../utils/demoActionsRegistry";
+import { hasAdminBypass } from "../utils/permissions";
 
 // Prefer explicit API base via VITE_API_URL; fall back to Vite dev proxy path '/api' for local dev
 const axiosInstance = axios.create({
@@ -30,7 +31,7 @@ axiosInstance.interceptors.request.use(
         // Privileged users (developer/admin/dev-access) are exempt from client-side demo blocking
         const isPrivileged = Boolean(
           user?.userType === 'developer' ||
-          user?.isAdmin ||
+          hasAdminBypass(user) ||
           user?.canAccessDeveloper ||
           user?.canSeeDev ||
           user?.canManageUsers

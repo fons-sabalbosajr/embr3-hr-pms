@@ -8,6 +8,7 @@ import {
   secureClearAll,
 } from "../../utils/secureStorage";
 import axiosInstance from "../api/axiosInstance";
+import { hasAdminBypass } from "../utils/permissions";
 import socket from "../../utils/socket";
 
 const AuthContext = createContext(null);
@@ -189,7 +190,7 @@ export const AuthProvider = ({ children }) => {
 
   const hasPermission = (permissions) => {
     if (!user) return false;
-    if (user.isAdmin) return true;
+    if (hasAdminBypass(user)) return true;
     if (!permissions || permissions.length === 0) return true; // No specific permission required
 
     return permissions.every((p) => user[p]);

@@ -14,9 +14,7 @@ const ProtectedRoute = ({ children, requiredPermissions = [], developerOnly = fa
     return <Navigate to="/admin" state={{ from: location }} replace />;
   }
 
-  // TEMPORARY PAYROLL RESTRICTION:
-  // Payroll is restricted to Developer access while the module is under development.
-  // HR access will be enabled after Payroll validation and stabilization.
+  // Opt-in hard gate for developer-only routes (no isAdmin/permission bypass).
   if (developerOnly && !isDeveloper) {
     return <Navigate to="/unauthorized" replace />;
   }

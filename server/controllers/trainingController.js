@@ -6,6 +6,7 @@ import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc.js";
 import timezone from "dayjs/plugin/timezone.js";
 import { createRequire } from "module";
+import { hasAdminBypass } from "../utils/permissions.js";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -125,7 +126,7 @@ export const getAllTrainings = async (req, res) => {
       if (callerId) {
         const caller = await User.findById(callerId).lean();
         if (caller) {
-          isDev = Boolean(caller.userType === 'developer' || caller.isAdmin || caller.canAccessDeveloper || caller.canSeeDev);
+          isDev = Boolean(caller.userType === 'developer' || hasAdminBypass(caller) || caller.canAccessDeveloper || caller.canSeeDev);
         }
       }
     } catch (_) {}
@@ -279,7 +280,7 @@ export const getTrainingsByEmployee = async (req, res) => {
       if (callerId) {
         const caller = await User.findById(callerId).lean();
         if (caller) {
-          isDev = Boolean(caller.userType === 'developer' || caller.isAdmin || caller.canAccessDeveloper || caller.canSeeDev);
+          isDev = Boolean(caller.userType === 'developer' || hasAdminBypass(caller) || caller.canAccessDeveloper || caller.canSeeDev);
         }
       }
     } catch (_) {}

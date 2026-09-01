@@ -3,7 +3,6 @@ import verifyToken from "../middleware/authMiddleware.js";
 import {
   requirePermissions,
   requireAnyPermission,
-  requireDeveloperOnly,
 } from "../middleware/permissionMiddleware.js";
 import {
   previewPayroll,
@@ -29,13 +28,10 @@ const router = express.Router();
 
 router.use(verifyToken);
 
-// TEMPORARY PAYROLL RESTRICTION:
-// Payroll is restricted to Developer access while the module is under development.
-// HR access will be enabled after Payroll validation and stabilization.
-// Applied centrally here so every Payroll endpoint is covered without repeating
-// the check per route. The per-route permission checks below are the real
-// authorization model and stay in force once this line is removed.
-router.use(requireDeveloperOnly);
+// Authorization is per-route below: `canViewPayroll` for reads, a
+// payroll-processing permission for anything that computes or mutates money.
+// Any account type (co-admin included) reaches Payroll through those flags —
+// the role name grants nothing on its own.
 
 // ── Read / preview ────────────────────────────────────────────────────────────
 router.post("/preview", requirePermissions(["canViewPayroll"]), previewPayroll);

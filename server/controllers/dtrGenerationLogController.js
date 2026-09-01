@@ -3,6 +3,7 @@ import DTRGenerationLog from "../models/DTRGenerationLog.js";
 import DTRLog from "../models/DTRLog.js";
 import { getSocketInstance } from "../socket.js";
 import User from "../models/User.js";
+import { hasAdminBypass } from "../utils/permissions.js";
 
 // Create
 export const createDTRLog = async (req, res) => {
@@ -94,7 +95,7 @@ export const updateDTRGenerationLog = async (req, res) => {
     if (!caller && req.user && typeof req.user === 'object') caller = req.user;
     if (!caller) return res.status(401).json({ success: false, message: 'Unauthorized' });
 
-    const allowedToManage = !!(caller.isAdmin || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev || caller.userType === 'developer');
+    const allowedToManage = !!(hasAdminBypass(caller) || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev || caller.userType === 'developer');
     if (!allowedToManage) return res.status(403).json({ success: false, message: 'Forbidden: insufficient permissions' });
 
     const { id } = req.params;
@@ -120,7 +121,7 @@ export const deleteDTRGenerationLog = async (req, res) => {
     const callerId = req.user?.id || req.user?._id;
     let caller = callerId ? await User.findById(callerId) : null;
     if (!caller && req.user && typeof req.user === 'object') caller = req.user;
-    if (!caller || !(caller.isAdmin || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev)) {
+    if (!caller || !(hasAdminBypass(caller) || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev)) {
       return res.status(403).json({ success: false, message: 'Forbidden: insufficient permissions to delete generation log' });
     }
 

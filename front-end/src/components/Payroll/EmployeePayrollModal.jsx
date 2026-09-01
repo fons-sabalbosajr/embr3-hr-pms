@@ -57,7 +57,11 @@ export default function EmployeePayrollModal({ open, onClose, employee, embedded
   const isActive = embedded || open;
   const { message } = useNotify();
   const { hasPermission } = useAuth();
-  const canProcess = hasPermission ? hasPermission(["canProcessDTR"]) : false;
+  // Mirrors the server, which accepts either flag on the write routes
+  // (`canProcessDTR` is kept for operator accounts that predate `canProcessPayroll`).
+  const canProcess = hasPermission
+    ? hasPermission(["canProcessPayroll"]) || hasPermission(["canProcessDTR"])
+    : false;
 
   const [cutoffs, setCutoffs] = useState([]);
   const [mode, setMode] = useState("record");

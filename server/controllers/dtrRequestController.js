@@ -5,6 +5,7 @@ import Employee from "../models/Employee.js";
 import AuditLog from "../models/AuditLog.js";
 import { sendRequestAcknowledgmentEmail, sendDTRDeliveryEmail } from "../utils/email.js";
 import { buildRequestAcknowledgmentEmail, buildDTREmail } from "../utils/emailTemplates.js";
+import { hasAdminBypass } from "../utils/permissions.js";
 
 export const createDTRRequest = async (req, res) => {
   try {
@@ -100,7 +101,7 @@ export const updateDTRRequest = async (req, res) => {
     if (!caller && req.user && typeof req.user === 'object') caller = req.user;
     if (!caller) return res.status(401).json({ success: false, message: 'Unauthorized' });
 
-    const allowed = !!(caller.isAdmin || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev || caller.userType === 'developer');
+    const allowed = !!(hasAdminBypass(caller) || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev || caller.userType === 'developer');
     if (!allowed) return res.status(403).json({ success: false, message: 'Forbidden' });
 
     const { id } = req.params;
@@ -121,7 +122,7 @@ export const deleteDTRRequest = async (req, res) => {
   try {
     const callerId = req.user?.id || req.user?._id;
     const caller = callerId ? await User.findById(callerId) : null;
-    if (!caller || !(caller.isAdmin || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev)) {
+    if (!caller || !(hasAdminBypass(caller) || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev)) {
       return res.status(403).json({ success: false, message: 'Forbidden' });
     }
 
@@ -144,7 +145,7 @@ export const sendDTREmail = async (req, res) => {
 
     const callerId = req.user?.id || req.user?._id;
     const caller = callerId ? await User.findById(callerId) : null;
-    if (!caller || !(caller.isAdmin || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev || caller.canViewDTR)) {
+    if (!caller || !(hasAdminBypass(caller) || caller.canManageNotifications || caller.canAccessNotifications || caller.canSeeDev || caller.canViewDTR)) {
       return res.status(403).json({ success: false, message: 'Forbidden: insufficient permissions' });
     }
 

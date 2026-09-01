@@ -39,6 +39,7 @@ import axiosInstance from "../../../api/axiosInstance";
 import "./geninfo.css";
 import GenerateReport from "./GenerateReport/GenerateReport";
 import EmployeePayrollModal from "../../Payroll/EmployeePayrollModal";
+import { hasAdminBypass } from "../../../utils/permissions";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
@@ -153,7 +154,7 @@ const GenInfo = () => {
   const canEditResigned =
     hasPermission(["canEditEmployees"]) ||
     Boolean(
-      user?.isAdmin ||
+      hasAdminBypass(user) ||
       user?.userType === "developer" ||
       user?.canAccessDeveloper ||
       user?.canSeeDev,
@@ -161,7 +162,7 @@ const GenInfo = () => {
 
   const canMarkAsResigned = Boolean(
     user?.userType === "developer" ||
-    user?.isAdmin ||
+    hasAdminBypass(user) ||
     user?.canAccessDeveloper ||
     user?.canSeeDev,
   );
@@ -630,8 +631,7 @@ const GenInfo = () => {
             />
           </Tooltip>
 
-          {/* TEMPORARY PAYROLL RESTRICTION: Developer-only while under development. */}
-          {hasPermission(["canViewPayroll"]) && user?.userType === "developer" && (
+          {hasPermission(["canViewPayroll"]) && (
             <Tooltip title="Payroll">
               <Button
                 size="small"

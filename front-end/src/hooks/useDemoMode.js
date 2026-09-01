@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import dayjs from "dayjs";
 import useAuth from "./useAuth";
 import { useTheme } from "../context/ThemeContext";
+import { hasAdminBypass } from "../utils/permissions";
 
 const useDemoMode = () => {
   const { user } = useAuth();
@@ -19,7 +20,7 @@ const useDemoMode = () => {
     const enabled = Boolean(demo?.enabled) && inRange;
     const isPrivileged = Boolean(
       user?.userType === 'developer' ||
-      user?.isAdmin ||
+      hasAdminBypass(user) ||
       user?.canAccessDeveloper ||
       user?.canSeeDev ||
       user?.canManageUsers

@@ -13,6 +13,7 @@ import User from '../models/User.js';
 import backupWorker from '../utils/backupWorker.js';
 import { storageGetStream } from '../utils/storageProvider.js';
 import Settings from '../models/Settings.js';
+import { hasAdminBypass } from '../utils/permissions.js';
 
 dotenv.config();
 
@@ -419,7 +420,7 @@ export const updateNotification = async (req, res) => {
 
     // Developer/admin accounts are privileged, matching deleteNotification and the
     // route-level requirePermissions() guard (which admits userType 'developer').
-    const isPrivileged = caller.isAdmin || caller.canAccessDeveloper || caller.userType === 'developer' || caller.canSeeDev;
+    const isPrivileged = hasAdminBypass(caller) || caller.canAccessDeveloper || caller.userType === 'developer' || caller.canSeeDev;
     const canManageNotifications = isPrivileged || caller.canManageNotifications || caller.canAccessNotifications;
 
     if (onlyDataVisible) {
@@ -461,7 +462,7 @@ export const deleteNotification = async (req, res) => {
     // Load caller user to enforce permissions
     const callerId = req.user?.id || req.user?._id;
     const caller = callerId ? await User.findById(callerId) : null;
-    if (!caller || !(caller.isAdmin || caller.canAccessDeveloper || caller.userType === 'developer' || caller.canSeeDev)) {
+    if (!caller || !(hasAdminBypass(caller) || caller.canAccessDeveloper || caller.userType === 'developer' || caller.canSeeDev)) {
       return res.status(403).json({ success: false, message: 'Forbidden: insufficient permissions' });
     }
 
@@ -640,7 +641,7 @@ export const createAuditLog = async (req, res) => {
     if (!caller) return res.status(401).json({ success: false, message: 'Unauthorized' });
 
     // Only allow admins/developers or notification managers to create audit logs via this endpoint
-    if (!(caller.isAdmin || caller.userType === 'developer' || caller.canManageNotifications || caller.canAccessDeveloper)) {
+    if (!(hasAdminBypass(caller) || caller.userType === 'developer' || caller.canManageNotifications || caller.canAccessDeveloper)) {
       return res.status(403).json({ success: false, message: 'Forbidden' });
     }
 
