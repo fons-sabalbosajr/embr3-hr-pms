@@ -358,7 +358,7 @@ export default function AttendanceHeatmap({ days, employees }) {
             key={`${hover.employeeId}|${hover.dateKey}`}
             open
             placement="top"
-            overlayClassName="dash-heat__card-overlay"
+            classNames={{ root: "dash-heat__card-overlay" }}
             title={
               <CellCard
                 dateKey={hover.dateKey}

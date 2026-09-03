@@ -262,6 +262,15 @@
   color: red;
 }
 
+/* Unread notifications in the full-list modal get a faint accent so they stand
+   out without shouting. */
+.notif-row-unread > td {
+  background-color: var(--app-info-soft-bg, rgba(22, 119, 255, 0.05));
+}
+.notif-row-unread > td:first-child {
+  box-shadow: inset 3px 0 0 #1677ff;
+}
+
 .animated-gradient-button {
   width: 100%;
   padding: 8px 16px;

@@ -25,6 +25,7 @@ const SignatoryModal = ({
   sectionOrUnitOptions,
   allEmployees,
   readOnly = false,
+  confirmLoading = false,
 }) => {
   const isDefaultSignatory = Form.useWatch("isDefaultSignatory", form);
 
@@ -83,6 +84,7 @@ const SignatoryModal = ({
       open={visible}
       onOk={onOk}
       onCancel={onCancel}
+      confirmLoading={confirmLoading}
       okButtonProps={{ disabled: readOnly }}
     >
       <Form form={form} layout="vertical">
@@ -195,6 +197,12 @@ const SignatoryModal = ({
             <Form.Item
               name="alternateSignatoryEmpId"
               label="Alternate Signatory Employee Name"
+              rules={[
+                {
+                  required: true,
+                  message: "Please select the alternate signatory employee!",
+                },
+              ]}
             >
               <Select
                 showSearch
@@ -222,6 +230,20 @@ const SignatoryModal = ({
             <Form.Item
               name="alternateDateRange"
               label="Alternate Date of Effectivity"
+              rules={[
+                {
+                  required: true,
+                  message: "Please set the alternate date of effectivity!",
+                },
+                {
+                  validator: (_, value) =>
+                    value && value[0] && value[1]
+                      ? Promise.resolve()
+                      : Promise.reject(
+                          new Error("Please select both a start and end date!")
+                        ),
+                },
+              ]}
             >
               <RangePicker style={{ width: "100%" }} disabled={readOnly} />
             </Form.Item>

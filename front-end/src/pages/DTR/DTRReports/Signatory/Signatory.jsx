@@ -98,6 +98,8 @@ const Signatory = () => {
   };
   const [signatories, setSignatories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [editingSignatory, setEditingSignatory] = useState(null);
   const [form] = Form.useForm();
@@ -113,12 +115,16 @@ const Signatory = () => {
   const fetchAllRegularEmployees = async () => {
     try {
       const res = await getEmployees();
-      const regularEmployees = res.data.filter(
-        (emp) => emp.empType === "Regular"
+      // Include both Regular and Contract of Service (COS) employees so COS
+      // names are selectable as signatories, individually-assigned, or alternates.
+      const eligibleEmployees = res.data.filter(
+        (emp) =>
+          emp.empType === "Regular" ||
+          emp.empType === "Contract of Service"
       );
-      setAllRegularEmployees(regularEmployees);
+      setAllRegularEmployees(eligibleEmployees);
     } catch (error) {
-      swalError("Failed to fetch regular employees.");
+      swalError("Failed to fetch employees.");
     }
   };
 
@@ -217,7 +223,10 @@ const Signatory = () => {
   };
 
   const handleOk = () => {
-    form.validateFields().then(async (values) => {
+    form
+      .validateFields()
+      .then(async (values) => {
+      setSaving(true);
       try {
         const {
           alternateDateRange,
@@ -234,12 +243,13 @@ const Signatory = () => {
         };
 
         if (!isDefaultSignatory) {
-          // Alternate signatory → keep IIS Transaction No. and Remarks
-          payload.alternateDateOfEffectivityStart = alternateDateRange
+          // Alternate signatory → keep IIS Transaction No. and Remarks.
+          // Guard each bound: an unfilled RangePicker yields [null, null].
+          payload.alternateDateOfEffectivityStart = alternateDateRange?.[0]
             ? alternateDateRange[0].toDate()
             : null;
-          payload.alternateDateOfEffectivityEnd = alternateDateRange
-            ? alternateDateRange[1]?.toDate()
+          payload.alternateDateOfEffectivityEnd = alternateDateRange?.[1]
+            ? alternateDateRange[1].toDate()
             : null;
           payload.iisTransactionNo = iisTransactionNo;
           payload.remarks = remarks;
@@ -257,7 +267,14 @@ const Signatory = () => {
         }
 
         if (editingSignatory) {
-          await updateEmployeeSignatory(editingSignatory._id, payload);
+          const res = await updateEmployeeSignatory(editingSignatory._id, payload);
+          // Patch the single row in place instead of refetching the whole list.
+          const updated = res?.data?.data;
+          if (updated) {
+            setSignatories((prev) =>
+              prev.map((s) => (s._id === updated._id ? updated : s))
+            );
+          }
           swalSuccess("Signatory updated successfully!");
         } else {
           const targetEmployee = allRegularEmployees.find(
@@ -277,22 +294,36 @@ const Signatory = () => {
               position: payload.position,
             };
 
-            await updateEmployeeSignatory(targetEmployee._id, updatePayload);
+            const res = await updateEmployeeSignatory(
+              targetEmployee._id,
+              updatePayload
+            );
             // Mark this signatory as session-new for demo delete allowance
             markSessionNew(targetEmployee._id);
+            const created = res?.data?.data;
+            if (created) {
+              setSignatories((prev) => [created, ...prev]);
+            }
             swalSuccess("Employee designated as signatory successfully!");
           } else {
             swalError("Employee not found with the provided Employee ID.");
           }
         }
 
-        fetchSignatories();
         setIsModalVisible(false);
       } catch (error) {
         console.error("Save failed:", error);
         swalError("Failed to save signatory.");
+      } finally {
+        setSaving(false);
       }
-    });
+      })
+      .catch(() => {
+        // Validation failed — antd surfaces the inline field errors; nudge the
+        // user to the first missing field so they know what to encode.
+        form.scrollToFirstError();
+        swalWarning("Please complete the required fields highlighted in red.");
+      });
   };
 
   const handleDelete = async (recordId, record) => {
@@ -300,6 +331,7 @@ const Signatory = () => {
       swalWarning("Delete disabled in demo for existing signatories");
       return;
     }
+    setDeletingId(recordId);
     try {
       const payload = {
         isSignatory: true, // Keep them as a signatory
@@ -314,11 +346,18 @@ const Signatory = () => {
         iisTransactionNo: null,
         remarks: null,
       };
-      await updateEmployeeSignatory(recordId, payload);
+      const res = await updateEmployeeSignatory(recordId, payload);
+      const updated = res?.data?.data;
+      if (updated) {
+        setSignatories((prev) =>
+          prev.map((s) => (s._id === updated._id ? updated : s))
+        );
+      }
       swalSuccess("Signatory status updated successfully!");
-      fetchSignatories();
     } catch (error) {
       swalError("Failed to update signatory status.");
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -484,6 +523,7 @@ const Signatory = () => {
               size="small"
               danger
               icon={<DeleteOutlined />}
+              loading={deletingId === record._id}
               disabled={(readOnly && isDemoActive && isDemoUser) || demoDeleteDisabled}
               onClick={async () => {
                 if (demoDeleteDisabled) return;
@@ -531,6 +571,7 @@ const Signatory = () => {
         sectionOrUnitOptions={sectionOrUnitOptions}
         allEmployees={allRegularEmployees} // Pass filtered employees to the modal
         readOnly={readOnly && isDemoActive && isDemoUser}
+        confirmLoading={saving}
       />
     </Card>
   );

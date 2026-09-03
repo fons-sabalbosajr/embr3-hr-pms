@@ -20,6 +20,9 @@ import {
   Badge,
   Popconfirm,
   Empty,
+  Row,
+  Col,
+  Alert,
 } from "antd";
 import {
   UploadOutlined,
@@ -36,6 +39,9 @@ import {
   SearchOutlined,
   CloudUploadOutlined,
   ClockCircleOutlined,
+  DownloadOutlined,
+  InboxOutlined,
+  FileExcelOutlined,
 } from "@ant-design/icons";
 import * as XLSX from "xlsx";
 import dayjs from "dayjs";
@@ -827,11 +833,18 @@ const Suspensions = ({ onCountChange }) => {
     await withLoading(async ({ updateProgress }) => {
       try {
         updateProgress(20, "Uploading suspensions…");
-        await axiosInstance.post("/suspensions/bulk-upload", {
+        const res = await axiosInstance.post("/suspensions/bulk-upload", {
           rows: previewRows,
         });
         updateProgress(90, "Finalising…");
-        swalSuccess("Bulk upload complete");
+        const { count = 0, skipped = 0 } = res?.data || {};
+        if (skipped > 0) {
+          swalWarning(
+            `Uploaded ${count} suspension(s). ${skipped} row(s) were skipped due to missing/invalid data.`
+          );
+        } else {
+          swalSuccess(`Bulk upload complete — ${count} suspension(s) added.`);
+        }
         setPreviewModalOpen(false);
         setBulkOpen(false);
         setPreviewRows([]);
@@ -840,6 +853,53 @@ const Suspensions = ({ onCountChange }) => {
         swalError(e?.response?.data?.message || "Bulk upload failed");
       }
     }, "Uploading suspensions…");
+  };
+
+  // Column headers accepted by the bulk-upload endpoint, with one sample row so
+  // HR sees the exact format (whole-day vs. partial via startTime).
+  const downloadSuspensionTemplate = () => {
+    const headers = [
+      "title",
+      "date",
+      "endDate",
+      "startTime",
+      "scope",
+      "location",
+      "referenceType",
+      "referenceNo",
+      "notes",
+      "active",
+    ];
+    const sample = [
+      {
+        title: "Suspension of Work due to Typhoon",
+        date: "2026-07-15",
+        endDate: "",
+        startTime: "12:00 PM",
+        scope: "Local",
+        location: "EMB Region III",
+        referenceType: "Memorandum",
+        referenceNo: "MC-2026-001",
+        notes: "Half-day suspension",
+        active: "true",
+      },
+      {
+        title: "Regional Holiday Suspension",
+        date: "2026-08-19",
+        endDate: "2026-08-20",
+        startTime: "",
+        scope: "Regional",
+        location: "Region III",
+        referenceType: "Proclamation",
+        referenceNo: "PROC-1234",
+        notes: "Whole-day suspension across two days",
+        active: "true",
+      },
+    ];
+    const ws = XLSX.utils.json_to_sheet(sample, { header: headers });
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Suspensions");
+    XLSX.writeFile(wb, "suspensions-template.xlsx");
   };
 
   const visible = list.filter((r) =>
@@ -1051,106 +1111,191 @@ const Suspensions = ({ onCountChange }) => {
 
       <Modal
         open={editOpen}
+        width={780}
         onCancel={() => {
           setEditOpen(false);
           setEditing(null);
         }}
         onOk={submitEdit}
-        title={`Edit Suspension`}
+        title="Edit Suspension"
+        okText="Save Changes"
       >
         <Form layout="vertical" form={editForm}>
-          <Form.Item label="Title" name="title" rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item label="Date Range" name="range">
-            <RangePicker />
-          </Form.Item>
-          <Form.Item label="Or Single Date" name="date">
-            <DatePicker />
-          </Form.Item>
-          <Form.Item
-            label="Suspension started at"
-            name="startTime"
-            tooltip="Leave blank when the office was closed for the whole day. Set it when work was suspended part-way through — e.g. 12:00 PM or 3:00 PM. On a date range this applies to the FIRST day; the days after it are suspended in full."
-            extra="Optional. Blank = whole day suspended."
-          >
-            <TimePicker
-              use12Hours
-              format="h:mm A"
-              minuteStep={5}
-              style={{ width: "100%" }}
-              placeholder="Whole day"
-            />
-          </Form.Item>
-          <Form.Item label="Scope" name="scope">
-            <Select
-              options={[
-                { value: "National" },
-                { value: "Regional" },
-                { value: "Local" },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item label="Location" name="location">
-            <Input />
-          </Form.Item>
-          <Form.Item label="Reference Type" name="referenceType">
-            <Select
-              options={[
-                { value: "Memorandum" },
-                { value: "Proclamation" },
-                { value: "Order" },
-                { value: "Other" },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item label="Reference No." name="referenceNo">
-            <Input />
-          </Form.Item>
+          <Row gutter={16}>
+            <Col xs={24} md={16}>
+              <Form.Item
+                label="Title"
+                name="title"
+                rules={[{ required: true, message: "Title is required" }]}
+              >
+                <Input placeholder="e.g., Suspension of Work due to Typhoon" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={8}>
+              <Form.Item label="Status" name="active" valuePropName="checked">
+                <Switch checkedChildren="Active" unCheckedChildren="Inactive" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col xs={24} md={12}>
+              <Form.Item label="Date Range" name="range">
+                <RangePicker style={{ width: "100%" }} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item label="Or Single Date" name="date">
+                <DatePicker style={{ width: "100%" }} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col xs={24} md={12}>
+              <Form.Item
+                label="Suspension started at"
+                name="startTime"
+                tooltip="Leave blank when the office was closed for the whole day. Set it when work was suspended part-way through — e.g. 12:00 PM or 3:00 PM. On a date range this applies to the FIRST day; the days after it are suspended in full."
+                extra="Optional. Blank = whole day suspended."
+              >
+                <TimePicker
+                  use12Hours
+                  format="h:mm A"
+                  minuteStep={5}
+                  style={{ width: "100%" }}
+                  placeholder="Whole day"
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item label="Scope" name="scope">
+                <Select
+                  options={[
+                    { value: "National" },
+                    { value: "Regional" },
+                    { value: "Local" },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col xs={24} md={12}>
+              <Form.Item label="Location" name="location">
+                <Input placeholder="e.g., EMBR3, Region, City" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={6}>
+              <Form.Item label="Reference Type" name="referenceType">
+                <Select
+                  options={[
+                    { value: "Memorandum" },
+                    { value: "Proclamation" },
+                    { value: "Order" },
+                    { value: "Other" },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={6}>
+              <Form.Item label="Reference No." name="referenceNo">
+                <Input />
+              </Form.Item>
+            </Col>
+          </Row>
           <Form.Item label="Notes" name="notes">
-            <Input.TextArea rows={3} />
-          </Form.Item>
-          <Form.Item label="Active" name="active" valuePropName="checked">
-            <Switch checkedChildren="Active" unCheckedChildren="Inactive" />
+            <Input.TextArea rows={2} />
           </Form.Item>
         </Form>
       </Modal>
 
       <Modal
         open={bulkOpen}
+        width={620}
         onCancel={() => setBulkOpen(false)}
         footer={null}
-        title="Bulk Upload Suspensions (CSV/Excel)"
+        title={
+          <Space>
+            <CloudUploadOutlined />
+            Bulk Upload Suspensions (CSV / Excel)
+          </Space>
+        }
       >
-        <p style={{ marginBottom: 8 }}>
-          Columns: title | date or startDate/from | endDate/to (optional) |
-          scope | location (optional) | referenceType (optional) | referenceNo
-          (optional) | notes (optional) | active (optional)
-        </p>
-        <Upload
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="How it works"
+          description="Download the template, fill in your suspension rows, then upload the file. You'll get a preview to review before anything is saved."
+        />
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            marginBottom: 16,
+            flexWrap: "wrap",
+          }}
+        >
+          <Text type="secondary" style={{ fontSize: 13 }}>
+            Required columns: <Text strong>title</Text>, <Text strong>date</Text>.
+            Optional: endDate, startTime, scope, location, referenceType,
+            referenceNo, notes, active.
+          </Text>
+          <Button icon={<DownloadOutlined />} onClick={downloadSuspensionTemplate}>
+            Download Template
+          </Button>
+        </div>
+
+        <Upload.Dragger
           beforeUpload={(file) => handleBulkFile({ file })}
           showUploadList={false}
           disabled={uploading}
           accept=".csv,.xlsx,.xls"
+          multiple={false}
         >
-          <Button icon={<UploadOutlined />} loading={uploading}>
-            Select CSV / Excel File
-          </Button>
-        </Upload>
+          <p className="ant-upload-drag-icon">
+            <InboxOutlined />
+          </p>
+          <p className="ant-upload-text">
+            Click or drag a CSV / Excel file to this area
+          </p>
+          <p className="ant-upload-hint">
+            Supports .csv, .xlsx and .xls. The file is parsed in your browser and
+            shown for review before saving.
+          </p>
+        </Upload.Dragger>
       </Modal>
 
       <Modal
-        width={800}
+        width={860}
         open={previewModalOpen}
         onCancel={() => {
           setPreviewModalOpen(false);
         }}
         onOk={confirmBulkUpload}
-        title="Preview Suspensions"
+        okText={`Confirm & Save ${previewRows.length} Row${
+          previewRows.length === 1 ? "" : "s"
+        }`}
+        title={
+          <Space>
+            <FileExcelOutlined style={{ color: "#217346" }} />
+            Preview Suspensions
+          </Space>
+        }
       >
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={`${previewRows.length} row(s) ready to import.`}
+          description="Review the parsed data below. Rows missing a title or a valid date will be skipped by the server."
+        />
         <Table
           className="compact-table"
           size="small"
+          scroll={{ x: "max-content", y: 340 }}
           pagination={{
             pageSize: 10,
             showSizeChanger: true,
@@ -1160,6 +1305,13 @@ const Suspensions = ({ onCountChange }) => {
           columns={Object.keys(previewRows[0] || {}).map((k) => ({
             title: k,
             dataIndex: k,
+            ellipsis: true,
+            render: (v) =>
+              v === "" || v === undefined || v === null ? (
+                <Text type="secondary">—</Text>
+              ) : (
+                String(v)
+              ),
           }))}
         />
       </Modal>

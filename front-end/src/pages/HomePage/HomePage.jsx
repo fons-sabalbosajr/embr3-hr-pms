@@ -76,6 +76,7 @@ import VeraChat from "../../components/Vera/VeraChat";
 import PayrollPage from "../../components/Payroll/PayrollPage";import DeveloperSettings from "../../components/Settings/DevSettings/DevSettings";
 import AnnouncementManager from "../../components/Settings/AnnouncementManager/AnnouncementManager";
 import Notifications from "../Notifications/Notifications";
+import NotificationsListModal from "./NotificationsListModal";
 import Messaging from "../Messaging/Messaging";
 import AnnouncementPopup from "../../components/AnnouncementPopup/AnnouncementPopup";
 import ProtectedRoute from "../../components/ProtectedRoute";
@@ -120,6 +121,7 @@ const HomePage = () => {
   const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
   const [selectedNotification, setSelectedNotification] = useState(null);
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState(false);
+  const [isNotifListOpen, setIsNotifListOpen] = useState(false);
   const [notificationsLoading, setNotificationsLoading] = useState(true);
   const [selectedMessage, setSelectedMessage] = useState(null);
   const [isMessageModalOpen, setIsMessageModalOpen] = useState(false);
@@ -1334,7 +1336,7 @@ const HomePage = () => {
           size="small"
           onClick={() => {
             setNotifPopoverOpen(false);
-            navigate("/notifications");
+            setIsNotifListOpen(true);
           }}
         >
           See full notifications
@@ -2170,6 +2172,29 @@ const HomePage = () => {
     <Layout className="homepage-root-layout">
       {notificationModal}
       {messageModal}
+      <NotificationsListModal
+        open={isNotifListOpen}
+        onClose={() => setIsNotifListOpen(false)}
+        notifications={notifications}
+        devNotifications={devNotifications}
+        loading={notificationsLoading || devNotificationsLoading}
+        canManage={hasAccess("canManageNotifications")}
+        onView={(n) => {
+          setIsNotifListOpen(false);
+          openNotificationModal(n);
+        }}
+        onMarkAllRead={async () => {
+          try {
+            await Promise.all([
+              axiosInstance.put("/payslip-requests/read-all"),
+              axiosInstance.put("/dtr-requests/read-all"),
+            ]);
+            setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+          } catch (error) {
+            swalError("Failed to mark all notifications as read");
+          }
+        }}
+      />
       <Sider
         breakpoint="lg"
         collapsedWidth={80}

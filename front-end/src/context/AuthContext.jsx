@@ -1,4 +1,5 @@
 import React, { createContext, useState, useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
   secureGet,
@@ -174,8 +175,14 @@ export const AuthProvider = ({ children }) => {
 
     // Wipe ALL encrypted/obfuscated keys from localStorage & sessionStorage
     secureClearAll();
-    setToken(null);
-    setUser(null);
+    // Flush the auth-state clear synchronously so `isAuthenticated` is already
+    // false before we navigate. Otherwise the /admin route can still see the
+    // stale authenticated state, redirect to "/", and land on the public
+    // LandingPage instead of the login (AuthPage).
+    flushSync(() => {
+      setToken(null);
+      setUser(null);
+    });
     delete axiosInstance.defaults.headers.common["Authorization"];
 
     // ✅ Always redirect to login page after logout

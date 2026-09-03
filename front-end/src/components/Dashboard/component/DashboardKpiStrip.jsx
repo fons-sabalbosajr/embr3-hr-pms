@@ -30,7 +30,7 @@ const TILES = [
     accent: "#1677ff",
     icon: <TeamOutlined />,
     value: (d) => d.totalEmployees,
-    sub: () => "Active, excluding resigned",
+    sub: () => "Active",
   },
   {
     key: "regular",
