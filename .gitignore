@@ -4,7 +4,15 @@
 node_modules/
 .env
 .env.local
+.env.*.local
 *.log
+
+# ── OS / editor / test artifacts ───────────────────────────────────────────
+# .env.example and front-end/.env.production are tracked on purpose (templates
+# and public Vite build vars), so they are intentionally not ignored above.
+.DS_Store
+Thumbs.db
+coverage/
 
 # ── feature/ reference material ────────────────────────────────────────────
 # The code is written against three documents in this folder and cites them by
