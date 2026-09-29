@@ -295,10 +295,8 @@ Production runs the `main` branch; each release is a `vX.Y.Z` tag on it. See
 
 ```bash
 cd /var/www/embr3-hr-pms
-tar czf ~/uploads-$(date +%Y%m%d-%H%M).tgz -C server uploads   # back up uploads first
-bash deploy.sh                                                  # pull main, build, restart
-tar xzf "$(ls -t ~/uploads-*.tgz | head -1)" -C server --skip-old-files
-git describe --tags                                             # confirm the release
+bash deploy.sh          # backs up uploads, pulls main, builds, restarts, checks nginx
+git describe --tags     # confirm the release
 ```
 
 ### View logs

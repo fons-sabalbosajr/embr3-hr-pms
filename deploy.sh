@@ -13,12 +13,36 @@ echo "  EMBR3 HR-PMS — Production Deploy"
 echo "══════════════════════════════════════════════"
 
 # ── 1. Pull latest code ──────────────────────────────────────────────
-echo ""
-echo "▸ Pulling latest from $BRANCH..."
+# bash reads this file as it runs, so once `git pull` replaces it the rest of
+# the run would still be the OLD script. After pulling, re-run the new copy
+# with --pulled, which skips straight to step 2.
 cd "$APP_DIR"
-git fetch origin
-git checkout "$BRANCH"
-git pull origin "$BRANCH"
+if [ "${1:-}" != "--pulled" ]; then
+  # Uploads live inside the checkout: back them up, because git deletes files
+  # it stops tracking. Keep the five most recent archives.
+  UPLOADS_BACKUP="$HOME/uploads-$(date +%Y%m%d-%H%M%S).tgz"
+  if [ -d server/uploads ]; then
+    echo ""
+    echo "▸ Backing up server/uploads → $UPLOADS_BACKUP"
+    tar czf "$UPLOADS_BACKUP" -C server uploads
+    ls -1t "$HOME"/uploads-*.tgz | tail -n +6 | xargs -r rm -f
+  fi
+
+  echo ""
+  echo "▸ Pulling latest from $BRANCH..."
+  git fetch origin --tags
+  git checkout "$BRANCH"
+  git pull --ff-only origin "$BRANCH"
+
+  # Restore anything the pull removed; existing files are never overwritten.
+  if [ -f "$UPLOADS_BACKUP" ]; then
+    tar xzf "$UPLOADS_BACKUP" -C server --skip-old-files
+  fi
+
+  exec bash "$APP_DIR/deploy.sh" --pulled
+fi
+echo ""
+echo "▸ Deploying $(git describe --tags --always)"
 
 # ── 2. Install server dependencies ──────────────────────────────────
 echo ""

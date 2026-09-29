@@ -6,6 +6,23 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-09-29
+
+Deployment tooling only. No application code changes.
+
+### Fixed
+- `deploy.sh` finished every run with the version it started as: bash reads
+  the script while running it, and `git pull` replaced the file mid-run. The
+  1.1.1 deploy therefore printed 1.1.0's warning suggesting a whole-file nginx
+  copy. After pulling, the script now re-runs its freshly pulled copy.
+
+### Changed
+- `deploy.sh` backs up `server/uploads` before pulling (keeping the last
+  five archives in `~`), restores anything the pull removed, pulls with
+  `--ff-only`, fetches tags, and prints the release it is deploying. The
+  manual `tar` steps are gone from the guides.
+- Stray Python bytecode removed from the repository; `__pycache__/` ignored.
+
 ## [1.1.1] - 2026-09-29
 
 Production nginx fixes. No application code changes.
@@ -239,7 +256,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.2...v1.0.3

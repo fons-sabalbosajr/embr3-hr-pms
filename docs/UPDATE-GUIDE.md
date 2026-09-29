@@ -77,19 +77,16 @@ git checkout UAT && git merge --ff-only main && git push origin UAT
 ```bash
 ssh root@72.61.125.232
 cd /var/www/embr3-hr-pms
-
-# Uploads live inside the checkout. Back them up before every pull: git
-# deletes a file it stops tracking, and the server's own uploads must survive.
-tar czf ~/uploads-$(date +%Y%m%d-%H%M).tgz -C server uploads
-
 git status -sb                  # must be clean and on main (see below if not)
-bash deploy.sh                  # pull main, npm ci, build, restart PM2, reload nginx
-
-# restore anything the pull removed (never overwrites existing files)
-tar xzf "$(ls -t ~/uploads-*.tgz | head -1)" -C server --skip-old-files
-
-git describe --tags             # should print the new tag, e.g. v1.1.1
+bash deploy.sh
+git describe --tags             # should print the new tag, e.g. v1.1.2
 ```
+
+`deploy.sh` backs up `server/uploads` to `~/uploads-<timestamp>.tgz` (keeping
+the last five), pulls `main`, restores any upload the pull removed, then
+re-runs its own freshly pulled copy to install, build, restart PM2, check the
+HR-PMS nginx blocks and reload nginx. If it warns that the nginx blocks
+differ, see section E below.
 
 If `git status` shows local changes or another branch, see *Fixing the VPS
 checkout* below before deploying.
@@ -98,7 +95,8 @@ checkout* below before deploying.
 
 ## What Changed? (manual alternative to deploy.sh)
 
-Take the uploads backup from Step 3 first in every case.
+These skip `deploy.sh`'s uploads backup, so take one first in every case:
+`tar czf ~/uploads-$(date +%Y%m%d-%H%M%S).tgz -C server uploads`.
 
 ### A. Server code only (controllers, routes, models, middleware, utils)
 
