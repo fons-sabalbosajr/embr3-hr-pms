@@ -199,6 +199,18 @@ export const refreshToken = async (req, res) => {
   }
 };
 
+// Sign-in bookkeeping — presence, and auto-approving legacy/developer
+// accounts. A failed write here must not turn a correct password into a 500:
+// when the database refuses writes (the Atlas storage quota blocks them all)
+// users can still sign in and read, and the write is retried at next sign-in.
+const loginWrite = async (label, query) => {
+  try {
+    await query;
+  } catch (err) {
+    console.error(`[login] ${label} not saved:`, err.message);
+  }
+};
+
 // Login Controller
 export const login = async (req, res) => {
   try {
@@ -417,10 +429,13 @@ export const login = async (req, res) => {
     let approvalStatus = user.approvalStatus;
     if (!approvalStatus) {
       // Legacy user without approval field — auto-approve in DB
-      await User.updateOne(
-        { _id: user._id },
-        { $set: { approvalStatus: "approved", approvedAt: new Date() } },
-        { runValidators: false }
+      await loginWrite(
+        "legacy auto-approval",
+        User.updateOne(
+          { _id: user._id },
+          { $set: { approvalStatus: "approved", approvedAt: new Date() } },
+          { runValidators: false }
+        )
       );
       approvalStatus = "approved";
     }
@@ -428,10 +443,13 @@ export const login = async (req, res) => {
       // Developer accounts always bypass approval checks
       if (user.userType === "developer") {
         // Auto-approve developer accounts
-        await User.updateOne(
-          { _id: user._id },
-          { $set: { approvalStatus: "approved", approvedAt: new Date() } },
-          { runValidators: false }
+        await loginWrite(
+          "developer auto-approval",
+          User.updateOne(
+            { _id: user._id },
+            { $set: { approvalStatus: "approved", approvedAt: new Date() } },
+            { runValidators: false }
+          )
         );
         approvalStatus = "approved";
         console.warn("[DEV_BYPASS] Auto-approved developer account:", user.username);
@@ -449,10 +467,13 @@ export const login = async (req, res) => {
     } else if (approvalStatus === "rejected") {
       // Developer accounts bypass rejection too
       if (user.userType === "developer") {
-        await User.updateOne(
-          { _id: user._id },
-          { $set: { approvalStatus: "approved", approvedAt: new Date() } },
-          { runValidators: false }
+        await loginWrite(
+          "developer rejection override",
+          User.updateOne(
+            { _id: user._id },
+            { $set: { approvalStatus: "approved", approvedAt: new Date() } },
+            { runValidators: false }
+          )
         );
         approvalStatus = "approved";
         console.warn("[DEV_BYPASS] Overriding rejection for developer account:", user.username);
@@ -465,10 +486,13 @@ export const login = async (req, res) => {
     }
 
     // Mark online without triggering full validation on legacy docs
-    await User.updateOne(
-      { _id: user._id },
-      { $set: { isOnline: true }, $unset: { lastSeenAt: "" } },
-      { runValidators: false }
+    await loginWrite(
+      "online status",
+      User.updateOne(
+        { _id: user._id },
+        { $set: { isOnline: true }, $unset: { lastSeenAt: "" } },
+        { runValidators: false }
+      )
     );
 
     // Ensure developer accounts have the expected elevated flags set server-side
@@ -554,6 +578,7 @@ export const login = async (req, res) => {
       user: userObject,
     });
   } catch (err) {
+    console.error("[login]", err);
     res.status(500).json({ message: "Login failed", error: err.message });
   }
 };

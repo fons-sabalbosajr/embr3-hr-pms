@@ -6,6 +6,28 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-09-29
+
+### Fixed
+- Sign-in returned 500 for every account once the MongoDB Atlas cluster went
+  over its 512 MB free-tier quota: Atlas then refuses all writes, and sign-in
+  wrote the user's online status (and auto-approval for legacy / developer
+  accounts) before issuing the token. Those writes are now best-effort — a
+  failure is logged as `[login] … not saved` and the user still signs in.
+  Other saves still fail until storage is freed. Login errors are now logged
+  server-side instead of only returned to the browser.
+
+### Changed
+- `dtrlogs` no longer declares single-field indexes on `normalizedAcNo`,
+  `normalizedName` and `DTR_ID`; each is the prefix of a compound index that
+  serves the same queries. `scripts/dropRedundantDtrLogIndexes.js` drops those
+  and the equally redundant `AC-No_1` from the database (~7 MB).
+
+### Added
+- `scripts/dbStorageReport.js` (read-only): size of every database on the
+  cluster, this database's collections largest first, and the age of log
+  records — what counts against the Atlas quota.
+
 ## [1.1.2] - 2026-09-29
 
 Deployment tooling only. No application code changes.
@@ -256,7 +278,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.3...v1.1.0

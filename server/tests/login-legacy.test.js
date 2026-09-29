@@ -11,6 +11,7 @@ import mongoose from "mongoose";
 import request from "supertest";
 import bcrypt from "bcrypt";
 import { MongoMemoryServer } from "mongodb-memory-server";
+import { jest } from "@jest/globals";
 
 import app from "../app.js";
 import User from "../models/User.js";
@@ -79,5 +80,29 @@ describe("POST /api/users/login for a legacy account", () => {
       .send({ username: "legacyhr", password: "wrong" });
 
     expect(res.status).toBe(400);
+  });
+
+  it("signs in while the database refuses writes (Atlas storage quota)", async () => {
+    await insertLegacyUser();
+    const quotaError = Object.assign(
+      new Error("you are over your space quota, using 528 MB of 512 MB. Writes are blocked on your cluster."),
+      { code: 8000, codeName: "AtlasError" }
+    );
+    const updateSpy = jest.spyOn(User, "updateOne").mockImplementation(() => Promise.reject(quotaError));
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await request(app)
+        .post("/api/users/login")
+        .send({ username: "legacyhr", password: "Secret123!" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.token).toEqual(expect.any(String));
+      expect(res.body.user.approvalStatus).toBe("approved");
+      expect(updateSpy).toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("[login]"), expect.stringContaining("space quota"));
+    } finally {
+      updateSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
   });
 });

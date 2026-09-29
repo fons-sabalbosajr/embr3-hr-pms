@@ -64,9 +64,11 @@ dtrLogSchema.pre('insertMany', function(next, docs) {
 });
 
 // Indexes
-dtrLogSchema.index({ normalizedAcNo: 1 });
-dtrLogSchema.index({ normalizedName: 1 });
-dtrLogSchema.index({ DTR_ID: 1 });
+// No single-field index on normalizedAcNo, normalizedName or DTR_ID: each is the
+// leading key of a compound index below, which serves the same equality
+// queries. They cost ~5 MB on a free-tier cluster capped at 512 MB and were
+// dropped (scripts/dropRedundantDtrLogIndexes.js); declaring them here would
+// make Mongoose recreate them on every start.
 dtrLogSchema.index({ Name: 1 });
 dtrLogSchema.index({ Time: 1 });
 dtrLogSchema.index({ DTR_ID: 1, Name: 1, Time: 1 });
