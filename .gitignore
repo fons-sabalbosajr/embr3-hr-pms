@@ -29,3 +29,7 @@ feature/*
 !feature/DTR_Form_48.docx
 !feature/payroll computation.xlsx
 !feature/attendance.jpg
+
+# Python bytecode
+__pycache__/
+*.pyc
