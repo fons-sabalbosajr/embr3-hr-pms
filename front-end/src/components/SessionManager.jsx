@@ -17,12 +17,6 @@ const SessionManager = () => {
   const timerRef = useRef(null);
   const modalRef = useRef(null);
 
-  // How often to renew the server token while the user is active. The token
-  // itself expires `sessionTimeout` minutes after it was issued, so renewing
-  // well inside that window keeps a busy user signed in all day while an idle
-  // one still times out below.
-  const REFRESH_EVERY_MS = 10 * 60 * 1000;
-
   // Don't enforce timeout on demo users
   const isDemo = user?.isDemo || user?.userType === "demo";
 
@@ -31,6 +25,14 @@ const SessionManager = () => {
   const timeoutMs = sessionTimeout && Number.isFinite(sessionTimeout) && sessionTimeout > 0
     ? sessionTimeout * 60 * 1000
     : DEFAULT_TIMEOUT_MIN * 60 * 1000;
+
+  // How often to renew the server token while the user is active. The token
+  // itself expires `sessionTimeout` minutes after it was issued, so renewing
+  // well inside that window keeps a busy user signed in all day while an idle
+  // one still times out below. Renew at half the timeout (at most every 10 min)
+  // so a short timeout — including the 10-minute default — never lets the
+  // token lapse before it is renewed.
+  const REFRESH_EVERY_MS = Math.min(10 * 60 * 1000, Math.floor(timeoutMs / 2));
 
   const WARNING_BEFORE_MS = 60 * 1000; // warn 60s before logout
 
