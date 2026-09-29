@@ -1,5 +1,5 @@
 import { useEffect, useRef, useCallback } from "react";
-import { swalAlert } from "../utils/swalHelper";
+import Swal, { swalAlert } from "../utils/swalHelper";
 import useAuth from "../hooks/useAuth";
 import { useTheme } from "../context/ThemeContext";
 
@@ -42,7 +42,7 @@ const SessionManager = () => {
     if (warningShownRef.current) {
       warningShownRef.current = false;
       // SweetAlert2 — close any open session-expiry popup
-      import("sweetalert2").then(({ default: Swal }) => Swal.close());
+      Swal.close();
       modalRef.current = null;
     }
   }, []);
@@ -70,7 +70,7 @@ const SessionManager = () => {
       if (remaining <= 0) {
         // Time's up — log out
         clearInterval(timerRef.current);
-        import("sweetalert2").then(({ default: Swal }) => Swal.close());
+        Swal.close();
         modalRef.current = null;
         warningShownRef.current = false;
         logout();
@@ -91,7 +91,7 @@ const SessionManager = () => {
     return () => {
       events.forEach((evt) => window.removeEventListener(evt, resetActivity));
       if (timerRef.current) clearInterval(timerRef.current);
-      import("sweetalert2").then(({ default: Swal }) => Swal.close());
+      Swal.close();
       modalRef.current = null;
     };
   }, [isAuthenticated, timeoutMs, isDemo, logout, resetActivity, refreshSession, REFRESH_EVERY_MS]);

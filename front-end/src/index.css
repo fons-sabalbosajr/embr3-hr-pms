@@ -170,6 +170,17 @@ body {
 	margin: 0;
 }
 
+/* ── SweetAlert2 above everything ─────────────────────────────────────────────
+   SweetAlert's default z-index is 1060. Ant Design 5 raises each nested modal
+   or drawer by 100 (1100, 1200, … up to ~2100 including their dropdowns), and
+   GlobalLoadingOverlay sits at 9999, so a confirm opened from a nested modal,
+   a toast from ProfileModal (zIndex 1100), or an error during a loading task
+   rendered BEHIND them — dimmed under the mask and unclickable. Alerts are the
+   top-most UI in the app, so they go above all of it. */
+.swal2-container {
+	z-index: 10000 !important;
+}
+
 /* Ensure Ant Layout uses themed background */
 .ant-layout {
 	background: var(--app-content-bg, #f5f5f5);

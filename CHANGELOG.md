@@ -6,6 +6,38 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-09-29
+
+### Added
+- **DTR form (CS Form 48) now prints Undertime hours and minutes** for each
+  day with a shortfall, and the period total on the Total row (always printed,
+  so "0 / 0" certifies a period with none). The figure is the same clamped
+  shortfall payroll deducts (7:00–19:00 window, lunch excluded, 10-hour day).
+- **Auto-Fill chooser: "Specific employees"** alongside All / Regular /
+  Contract of Service — a searchable multi-select of the employees who have
+  missing time records this cut-off, with their type and missing-day count.
+- `server/scripts/payrollWorkbookParity.js`: runs every worked example in
+  `feature/payroll computation.xlsx` through the payroll engine (2,489 checks,
+  all matching at release).
+
+### Fixed
+- DTR undertime read every 7:00–11:59 PM time-out as a morning time (the form
+  prints times without AM/PM), so a full 8:00 AM–7:00 PM day computed as six
+  hours of undertime. Undertime is now computed from 24-hour times. The bug was
+  latent while the Undertime columns were blank.
+- SweetAlert popups rendered behind nested modals and drawers (Ant Design
+  lifts each nesting level by 100 above SweetAlert's 1060), behind
+  ProfileModal (1100), and behind the global loading overlay (9999) — dimmed
+  and unclickable. They now sit above all of them.
+- SweetAlert's default `heightAuto` forced `height: auto` on html/body while
+  a dialog was open, collapsing the full-height layout; every popup now goes
+  through one configured instance with it off.
+- Auto-Fill counted employees without an employee type under Regular, but
+  "Regular" then skipped them; both now use one rule (anything not Contract of
+  Service is Regular).
+- The DTR PDF generator used dayjs plugins it never registered, relying on
+  another module having loaded them first.
+
 ## [1.1.3] - 2026-09-29
 
 ### Fixed
@@ -278,7 +310,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.3...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.3...v1.2.0
 [1.1.3]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.0...v1.1.1

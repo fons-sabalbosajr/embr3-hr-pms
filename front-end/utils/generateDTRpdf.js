@@ -4,6 +4,8 @@ import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
 import customParseFormat from "dayjs/plugin/customParseFormat";
+import isSameOrBefore from "dayjs/plugin/isSameOrBefore";
+import isSameOrAfter from "dayjs/plugin/isSameOrAfter";
 import { fetchPhilippineHolidays } from "../src/api/holidayPH";
 import axiosInstance from "../src/api/axiosInstance";
 import { secureRetrieve, secureSessionGet } from "./secureStorage";
@@ -19,6 +21,10 @@ import {
 dayjs.extend(utc);
 dayjs.extend(timezone);
 dayjs.extend(customParseFormat);
+// Used by the cut-off loop below; registered here rather than relying on some
+// other module having loaded them first.
+dayjs.extend(isSameOrBefore);
+dayjs.extend(isSameOrAfter);
 const LOCAL_TZ = "Asia/Manila";
 
 function _stripAmPm(timeStr) {
@@ -27,7 +33,7 @@ function _stripAmPm(timeStr) {
   return timeStr.replace(/\s*(AM|PM)\s*$/i, "").trim();
 }
 
-function formatTimeForPdf(val, dateKey) {
+function formatTimeForPdf(val, dateKey, fmt = "h:mm") {
   try {
     // If multiple punches provided, prefer the earliest
     if (Array.isArray(val)) {
@@ -43,7 +49,7 @@ function formatTimeForPdf(val, dateKey) {
           } catch {}
           return String(a).localeCompare(String(b));
         });
-      return formatTimeForPdf(sorted[0], dateKey);
+      return formatTimeForPdf(sorted[0], dateKey, fmt);
     }
 
     if (val === null || val === undefined || val === "") return "";
@@ -71,25 +77,25 @@ function formatTimeForPdf(val, dateKey) {
 
     // 1) Try as full ISO/datetime with timezone (guarded)
     let dt = tryTz(str);
-    if (dt) return dt.format("h:mm");
+    if (dt) return dt.format(fmt);
 
     // 2) Try parsing time-only with AM/PM (e.g., '1:00 PM' or '01:00PM')
     if (/[AP]M$/i.test(str)) {
       dt = tryTz(str, "h:mm A");
-      if (dt) return dt.format("h:mm");
+      if (dt) return dt.format(fmt);
     }
 
     // 3) Try parsing 24-hour time-only combined with dateKey (e.g., '13:00')
     if (/^\d{1,2}:\d{2}$/.test(str) && dateKey) {
       const combined = `${dateKey} ${str}`;
       dt = tryTz(combined, "YYYY-MM-DD HH:mm");
-      if (dt) return dt.format("h:mm");
+      if (dt) return dt.format(fmt);
     }
 
     // 4) Try loose parse (without tz)
     try {
       const fallback = dayjs(str);
-      if (fallback && fallback.isValid()) return fallback.format("h:mm");
+      if (fallback && fallback.isValid()) return fallback.format(fmt);
     } catch (e) {
       // ignore
     }
@@ -137,25 +143,25 @@ async function fetchDtrResolutions(empId, recordId) {
  * edits override biometric; a blank override clears the day so the employee can
  * hand-write it. Returns the possibly-updated times plus any manual work status.
  */
-function applyResolutionToDay(resolution, times) {
+function applyResolutionToDay(resolution, times, fmt = "h:mm") {
   if (!resolution) return times;
   if (resolution.blank) {
     return { amIn: "", amOut: "", pmIn: "", pmOut: "", workStatus: resolution.workStatus || "", blank: true };
   }
   return {
-    amIn: resolution.timeIn ? formatResolutionTime(resolution.timeIn) : times.amIn,
-    amOut: resolution.breakOut ? formatResolutionTime(resolution.breakOut) : times.amOut,
-    pmIn: resolution.breakIn ? formatResolutionTime(resolution.breakIn) : times.pmIn,
-    pmOut: resolution.timeOut ? formatResolutionTime(resolution.timeOut) : times.pmOut,
+    amIn: resolution.timeIn ? formatResolutionTime(resolution.timeIn, fmt) : times.amIn,
+    amOut: resolution.breakOut ? formatResolutionTime(resolution.breakOut, fmt) : times.amOut,
+    pmIn: resolution.breakIn ? formatResolutionTime(resolution.breakIn, fmt) : times.pmIn,
+    pmOut: resolution.timeOut ? formatResolutionTime(resolution.timeOut, fmt) : times.pmOut,
     workStatus: resolution.workStatus || times.workStatus || "",
     blank: false,
   };
 }
 
-/** Normalize a resolution time (stored "h:mm A") to the form's "h:mm" display. */
-function formatResolutionTime(v) {
+/** Normalize a resolution time (stored "h:mm A") to the form's "h:mm" display, or to "HH:mm". */
+function formatResolutionTime(v, fmt = "h:mm") {
   const d = dayjs(String(v), ["h:mm A", "hh:mm A", "HH:mm", "H:mm"]);
-  return d.isValid() ? d.format("h:mm") : String(v);
+  return d.isValid() ? d.format(fmt) : String(v);
 }
 
 /**
@@ -274,8 +280,8 @@ function ruleWidths({ startCol, span = 1, thickBottom = false, thickTop = false 
   };
 }
 
-/** "7:15" / "7:15 AM" -> minutes past midnight, or null. */
-function timeToMinutes(v, assumeAfternoon = false) {
+/** "19:15" / "7:15 PM" -> minutes past midnight, or null. Bare times are 24-hour. */
+function timeToMinutes(v) {
   if (!v) return null;
   const m = String(v).trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
   if (!m) return null;
@@ -284,9 +290,6 @@ function timeToMinutes(v, assumeAfternoon = false) {
   const ap = (m[3] || "").toUpperCase();
   if (ap === "PM" && h < 12) h += 12;
   else if (ap === "AM" && h === 12) h = 0;
-  // The printed form drops the meridiem, so an afternoon column showing "1:00"
-  // means 13:00. Without this every PM value would read as the small hours.
-  else if (!ap && assumeAfternoon && h < 7) h += 12;
   return h * 60 + min;
 }
 
@@ -301,6 +304,10 @@ function timeToMinutes(v, assumeAfternoon = false) {
  * printed form against the payroll register found the register "short" by a
  * few pesos a day. A day with no punches at all is NOT undertime — it is an
  * absence, and the form's Undertime column is not where an absence belongs.
+ *
+ * Takes 24-hour "HH:mm" times. The printed form drops AM/PM ("7:00"), and
+ * reading those back had turned every 7:00–11:59 PM time-out into a morning
+ * one: a full 8:00 AM–7:00 PM day came out as six hours of undertime.
  */
 function computeUndertimeMinutes(
   { amIn, amOut, pmIn, pmOut },
@@ -308,10 +315,11 @@ function computeUndertimeMinutes(
   lunch = { start: 12 * 60, end: 13 * 60 },
   window = { start: 7 * 60, end: 19 * 60 }
 ) {
+  // 24-hour values (see dayClock in buildForm48Data), so nothing is guessed.
   const tIn = timeToMinutes(amIn);
-  const tOut = timeToMinutes(amOut, true);
-  const tIn2 = timeToMinutes(pmIn, true);
-  const tOut2 = timeToMinutes(pmOut, true);
+  const tOut = timeToMinutes(amOut);
+  const tIn2 = timeToMinutes(pmIn);
+  const tOut2 = timeToMinutes(pmOut);
   if (tIn === null && tOut === null && tIn2 === null && tOut2 === null) return 0;
 
   const morning =
@@ -658,28 +666,29 @@ async function buildForm48Data({ employee, dtrLogs, selectedRecord, dtrFormSetti
       currentDate.isSameOrAfter(cutOffStart, "day") &&
       currentDate.isSameOrBefore(cutOffEnd, "day");
 
-    let amIn = formatTimeForPdf(getDayLogValue(dayLogs, "Time In"), dateKey) || "";
-    let pmOut = formatTimeForPdf(getDayLogValue(dayLogs, "Time Out"), dateKey) || "";
-    let amOut =
-      formatTimeForPdf(getDayLogValue(dayLogs, "Break Out"), dateKey) ||
-      (isInCutOff && amIn ? "12:00" : "");
-    let pmIn =
-      formatTimeForPdf(getDayLogValue(dayLogs, "Break In"), dateKey) ||
-      (isInCutOff && pmOut ? "1:00" : "");
-
-    // Apply saved resolution (manual edit / Flash Fill / blank override) so the
-    // printed form matches View Daily Time Record exactly.
-    const resolved = applyResolutionToDay(resolutions[dateKey], {
-      amIn,
-      amOut,
-      pmIn,
-      pmOut,
-      workStatus: "",
-    });
-    amIn = resolved.amIn;
-    amOut = resolved.amOut;
-    pmIn = resolved.pmIn;
-    pmOut = resolved.pmOut;
+    // The day's four times, from the logs with any saved resolution (manual
+    // edit / Flash Fill / blank override) applied so the printed form matches
+    // View Daily Time Record exactly. Built twice from the same sources: "h:mm"
+    // for printing, and 24-hour "HH:mm" for the undertime arithmetic, because
+    // the printed form carries no AM/PM.
+    const dayClock = (fmt) => {
+      const tIn = formatTimeForPdf(getDayLogValue(dayLogs, "Time In"), dateKey, fmt) || "";
+      const tOut = formatTimeForPdf(getDayLogValue(dayLogs, "Time Out"), dateKey, fmt) || "";
+      const bOut =
+        formatTimeForPdf(getDayLogValue(dayLogs, "Break Out"), dateKey, fmt) ||
+        (isInCutOff && tIn ? "12:00" : "");
+      const bIn =
+        formatTimeForPdf(getDayLogValue(dayLogs, "Break In"), dateKey, fmt) ||
+        (isInCutOff && tOut ? (fmt === "h:mm" ? "1:00" : "13:00") : "");
+      return applyResolutionToDay(
+        resolutions[dateKey],
+        { amIn: tIn, amOut: bOut, pmIn: bIn, pmOut: tOut, workStatus: "" },
+        fmt
+      );
+    };
+    const resolved = dayClock("h:mm");
+    const clock24 = dayClock("HH:mm");
+    const { amIn, amOut, pmIn, pmOut } = resolved;
 
     // A filed leave / offset (CTO) names the day when nothing more specific
     // does. A holiday, a training, or an explicit per-day resolution outrank it.
@@ -704,7 +713,7 @@ async function buildForm48Data({ employee, dtrLogs, selectedRecord, dtrFormSetti
       dayOfWeek !== 0 &&
       dayOfWeek !== 6;
     const utMins = countsForUndertime
-      ? computeUndertimeMinutes({ amIn, amOut, pmIn, pmOut }, requiredMinutes, lunch, creditWindow)
+      ? computeUndertimeMinutes(clock24, requiredMinutes, lunch, creditWindow)
       : 0;
 
     const rowHasLogs = isInCutOff && hasLogs;
@@ -773,7 +782,7 @@ async function buildForm48Data({ employee, dtrLogs, selectedRecord, dtrFormSetti
  * @param {number} x  left edge of the column (FORM48.columnOrigins[0|1])
  */
 function renderForm48Column(doc, x, { employee, data, supervisorName, supervisorLabel }) {
-  const { cutOffText, rows, trainingBlocks, remarks } = data;
+  const { cutOffText, rows, trainingBlocks, remarks, totalUtMins = 0 } = data;
   const W = FORM48.tableWidth;
   const centerX = x + W / 2;
   const right = x + W;
@@ -863,19 +872,18 @@ function renderForm48Column(doc, x, { employee, data, supervisorName, supervisor
       ],
       FORM48_COLUMNS.slice(1).map((c) => c.header),
     ],
-    // The Undertime columns are part of CS Form 48 and are kept, but they are
-    // left BLANK: the office fills them in against its own reckoning, and a
-    // system-computed shortfall printed there was being read as authoritative.
-    // `totalUtMins` is still computed and still drives nothing on the form.
+    // Undertime (late + undertime) per day and for the period, in hours and
+    // minutes. Each day's figure is the same clamped shortfall the payroll
+    // engine deducts (see computeUndertimeMinutes), so the form reconciles with
+    // the payroll register. Days without a shortfall stay blank; the Total row
+    // always prints, so "0 / 0" certifies a period with no undertime.
     body: [
-      ...rows.map((row) =>
-        FORM48_COLUMNS.map((col) =>
-          col.dataKey === "utHours" || col.dataKey === "utMinutes"
-            ? ""
-            : row[col.dataKey]
-        )
-      ),
-      ["Total", "", "", "", "", "", ""],
+      ...rows.map((row) => FORM48_COLUMNS.map((col) => row[col.dataKey])),
+      [
+        { content: "Total", colSpan: 5 },
+        String(Math.floor(totalUtMins / 60)),
+        String(totalUtMins % 60),
+      ],
     ],
     styles: {
       font: "helvetica",

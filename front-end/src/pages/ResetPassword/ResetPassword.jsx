@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Form, Input, Button, Typography } from "antd";
 import { LockOutlined, CheckCircleOutlined } from "@ant-design/icons";
-import Swal from "sweetalert2";
+import Swal from "../../utils/swalHelper";
 import axios from "../../api/axiosInstance";
 import emblogo from "../../assets/emblogo.svg";
 import "./resetpassword.css";

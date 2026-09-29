@@ -17,8 +17,7 @@ import Papa from "papaparse";
 import * as XLSX from "xlsx";
 import axios from "axios";
 import "./uploademployee.css";
-import Swal from "sweetalert2";
-import { swalError, swalWarning } from "../../../../utils/swalHelper";
+import Swal, { swalError, swalWarning } from "../../../../utils/swalHelper";
 
 const { Dragger } = Upload;
 const { Text } = Typography;

@@ -1,10 +1,22 @@
-import Swal from "sweetalert2";
+import BaseSwal from "sweetalert2";
 
 /* ──────────────────────────────────────────────
  *  SweetAlert2 — centralized helpers
  *  Replaces Ant Design message.*, Modal.confirm,
  *  and Popconfirm across the entire app
  * ────────────────────────────────────────────── */
+
+// Every popup in the app goes through this instance (import the default export
+// below instead of "sweetalert2" directly).
+//   heightAuto: false — the default forces `height: auto !important` on html
+//     and body while a dialog is open, which collapses the full-height layout
+//     (App.css sets html/body/#root to 100%) and makes the page jump.
+// Stacking is handled in index.css (`.swal2-container`), not here: mixins merge
+// options shallowly, so a caller passing its own customClass would drop a
+// container class set in this mixin.
+const Swal = BaseSwal.mixin({
+  heightAuto: false,
+});
 
 // ─── Toast (auto-dismiss) ─────────────────────
 const Toast = Swal.mixin({

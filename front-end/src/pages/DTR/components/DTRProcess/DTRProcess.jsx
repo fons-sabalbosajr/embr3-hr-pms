@@ -33,6 +33,7 @@ import {
   CloseCircleOutlined,
   TeamOutlined,
   SearchOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
 import DTRFilters from "../DTRProcess/components/DTRFilters";
 import DTRTable from "../DTRProcess/components/DTRTable";
@@ -232,6 +233,18 @@ const CACHE_KEY_RESOLUTIONS = "dtr_process_resolutions";
 /** One shared empty list, so "this employee has no trainings" is a stable value. */
 const EMPTY_TRAININGS = Object.freeze([]);
 
+// Auto-Fill chooser: the "Specific employees" option.
+const AUTO_FILL_SPECIFIC = "specific";
+
+// Employee-type rule shared by the chooser's counts and the run itself. Anyone
+// not marked Contract of Service is treated as Regular, which is how the counts
+// already worked — the run used to require empType === "Regular" exactly, so
+// employees with no type were counted under Regular and then skipped.
+const matchesAutoFillType = (emp, type) =>
+  type === "Contract of Service"
+    ? emp?.empType === "Contract of Service"
+    : emp?.empType !== "Contract of Service";
+
 const DTRProcess = ({ currentUser }) => {
   const { withLoading } = useLoading();
   const restoredFromCache = useRef(false);
@@ -295,7 +308,10 @@ const DTRProcess = ({ currentUser }) => {
   // Auto-fill state
   const [autoFillPending, setAutoFillPending] = useState(false);
   const [autoFillModalVisible, setAutoFillModalVisible] = useState(false);
-  const [autoFillEmpType, setAutoFillEmpType] = useState(null); // null = all, "Regular", "Contract of Service"
+  // null = all, "Regular", "Contract of Service", or AUTO_FILL_SPECIFIC (the
+  // employees picked in autoFillEmpIds).
+  const [autoFillEmpType, setAutoFillEmpType] = useState(null);
+  const [autoFillEmpIds, setAutoFillEmpIds] = useState([]);
   const [autoFillRunning, setAutoFillRunning] = useState(false);
   const [autoFillProgress, setAutoFillProgress] = useState({ current: 0, total: 0, currentName: "", filled: 0, skipped: 0 });
   const autoFillCancelRef = useRef(false);
@@ -362,6 +378,7 @@ const DTRProcess = ({ currentUser }) => {
     setAutoFillPending(false);
     setAutoFillModalVisible(false);
     setAutoFillRunning(false);
+    setAutoFillEmpIds([]);
   }, [selectedDtrRecord]);
 
   const location = useLocation();
@@ -2294,20 +2311,45 @@ const DTRProcess = ({ currentUser }) => {
   };
 
   // ── Auto-fill missing time records after log loading ──
-  // Compute auto-fill counts per employee type
+  // Employees with at least one missing time record this cut-off — the only
+  // ones Auto-Fill can act on. Feeds the per-type counts and the
+  // "Specific employees" picker.
+  const autoFillCandidates = useMemo(() => {
+    if (!fillWorkDates.length || !employees.length) return [];
+    return employees
+      .map((emp) => ({ emp, missing: getEmployeeMissingCount(emp, fillWorkDates) }))
+      .filter((c) => c.missing > 0 && c.emp.empId);
+  }, [employees, fillWorkDates, getEmployeeMissingCount]);
+
   const autoFillCounts = useMemo(() => {
-    if (!fillWorkDates.length || !employees.length) return { regular: 0, cos: 0, total: 0 };
     let regular = 0;
     let cos = 0;
-    for (const emp of employees) {
-      if (getEmployeeMissingCount(emp, fillWorkDates) > 0) {
-        if (emp.empType === "Regular") regular++;
-        else if (emp.empType === "Contract of Service") cos++;
-        else regular++; // count unknown as regular
-      }
+    for (const { emp } of autoFillCandidates) {
+      if (matchesAutoFillType(emp, "Contract of Service")) cos++;
+      else regular++;
     }
     return { regular, cos, total: regular + cos };
-  }, [employees, fillWorkDates, getEmployeeMissingCount]);
+  }, [autoFillCandidates]);
+
+  const autoFillEmployeeOptions = useMemo(
+    () =>
+      autoFillCandidates
+        .map(({ emp, missing }) => ({
+          value: String(emp.empId),
+          label: `${emp.name || emp.empId} (${emp.empId})`,
+          empType: emp.empType,
+          missing,
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [autoFillCandidates],
+  );
+
+  // Selections that are still candidates (a pick can stop being one once its
+  // records are filled by another route).
+  const autoFillSelectedIds = useMemo(() => {
+    const valid = new Set(autoFillEmployeeOptions.map((o) => o.value));
+    return autoFillEmpIds.filter((id) => valid.has(id));
+  }, [autoFillEmpIds, autoFillEmployeeOptions]);
 
   // Cache context for Flash Fill — scoped by record + cut-off range so a marker
   // can never be re-used across a different record, date range or cut-off.
@@ -2364,7 +2406,7 @@ const DTRProcess = ({ currentUser }) => {
     );
   }, [buildFlashFillCtx]);
 
-  const runAutoFill = async (empTypeFilter) => {
+  const runAutoFill = async (empTypeFilter, empIds = []) => {
     if (!selectedRecord || autoFillRunning) return;
     const cutStart = parseInLocalTz(selectedRecord.DTR_Cut_Off.start);
     const cutEnd = parseInLocalTz(selectedRecord.DTR_Cut_Off.end);
@@ -2373,10 +2415,13 @@ const DTRProcess = ({ currentUser }) => {
     const s = cutStart.format("YYYY-MM-DD");
     const e = cutEnd.format("YYYY-MM-DD");
 
-    // Target employees filtered by chosen type
-    let targetEmployees = employees.filter((emp) => getEmployeeMissingCount(emp, fillWorkDates) > 0);
-    if (empTypeFilter) {
-      targetEmployees = targetEmployees.filter((emp) => emp.empType === empTypeFilter);
+    // Target employees: the picked ones, or everyone of the chosen type.
+    let targetEmployees = autoFillCandidates.map((c) => c.emp);
+    if (empTypeFilter === AUTO_FILL_SPECIFIC) {
+      const picked = new Set(empIds.map(String));
+      targetEmployees = targetEmployees.filter((emp) => picked.has(String(emp.empId)));
+    } else if (empTypeFilter) {
+      targetEmployees = targetEmployees.filter((emp) => matchesAutoFillType(emp, empTypeFilter));
     }
     if (!targetEmployees.length) {
       setAutoFillRunning(false);
@@ -3112,10 +3157,15 @@ const DTRProcess = ({ currentUser }) => {
             <Button
               type="primary"
               icon={<ThunderboltOutlined />}
-              disabled={autoFillCounts.total === 0}
-              onClick={() => runAutoFill(autoFillEmpType)}
+              disabled={
+                autoFillCounts.total === 0 ||
+                (autoFillEmpType === AUTO_FILL_SPECIFIC && autoFillSelectedIds.length === 0)
+              }
+              onClick={() => runAutoFill(autoFillEmpType, autoFillSelectedIds)}
             >
-              Start Auto-Fill
+              {autoFillEmpType === AUTO_FILL_SPECIFIC && autoFillSelectedIds.length
+                ? `Start Auto-Fill (${autoFillSelectedIds.length})`
+                : "Start Auto-Fill"}
             </Button>
           </Space>
         )}
@@ -3127,7 +3177,8 @@ const DTRProcess = ({ currentUser }) => {
         {!autoFillRunning ? (
           <div>
             <p style={{ marginBottom: 12, color: "#555" }}>
-              Choose which employee type to auto-fill first, or fill all at once.
+              Choose which employees to auto-fill: everyone, one employee type, or
+              specific employees.
             </p>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <Button
@@ -3166,6 +3217,51 @@ const DTRProcess = ({ currentUser }) => {
                   <Tag color="orange">{autoFillCounts.cos} with missing records</Tag>
                 </div>
               </Button>
+              <Button
+                block
+                type={autoFillEmpType === AUTO_FILL_SPECIFIC ? "primary" : "default"}
+                ghost={autoFillEmpType === AUTO_FILL_SPECIFIC}
+                onClick={() => setAutoFillEmpType(AUTO_FILL_SPECIFIC)}
+                disabled={autoFillCounts.total === 0}
+                style={{ textAlign: "left", height: "auto", padding: "10px 16px" }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span><UserOutlined /> Specific employees</span>
+                  <Tag color={autoFillSelectedIds.length ? "blue" : undefined}>
+                    {autoFillSelectedIds.length} selected
+                  </Tag>
+                </div>
+              </Button>
+              {autoFillEmpType === AUTO_FILL_SPECIFIC && (
+                <Select
+                  mode="multiple"
+                  allowClear
+                  showSearch
+                  autoFocus
+                  placeholder="Search by name or employee ID"
+                  value={autoFillSelectedIds}
+                  onChange={setAutoFillEmpIds}
+                  options={autoFillEmployeeOptions}
+                  optionFilterProp="label"
+                  maxTagCount="responsive"
+                  style={{ width: "100%" }}
+                  notFoundContent="No employee with missing records matches"
+                  optionRender={(opt) => (
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{opt.data.label}</span>
+                      <span style={{ flexShrink: 0 }}>
+                        <Tag
+                          color={opt.data.empType === "Contract of Service" ? "orange" : "green"}
+                          style={{ marginInlineEnd: 4 }}
+                        >
+                          {opt.data.empType === "Contract of Service" ? "COS" : "Regular"}
+                        </Tag>
+                        <Tag>{opt.data.missing} missing</Tag>
+                      </span>
+                    </div>
+                  )}
+                />
+              )}
             </div>
           </div>
         ) : (
@@ -3173,7 +3269,13 @@ const DTRProcess = ({ currentUser }) => {
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
               <Spin size="small" />
               <span style={{ fontSize: 13, color: "#555" }}>
-                Auto-filling{autoFillEmpType ? ` ${autoFillEmpType}` : ""} employees... {autoFillProgress.current} / {autoFillProgress.total}
+                Auto-filling
+                {autoFillEmpType === AUTO_FILL_SPECIFIC
+                  ? " selected"
+                  : autoFillEmpType
+                    ? ` ${autoFillEmpType}`
+                    : ""}{" "}
+                employees... {autoFillProgress.current} / {autoFillProgress.total}
                 {autoFillProgress.currentName ? ` — ${autoFillProgress.currentName}` : ""}
               </span>
             </div>
