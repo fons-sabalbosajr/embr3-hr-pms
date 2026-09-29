@@ -47,6 +47,16 @@ fi
 pm2 save
 
 # ── 5. Reload Nginx (if config changed) ─────────────────────────────
+# The site config is not installed automatically (it references certificates
+# and shares the server with other sites), so flag drift for a manual review.
+NGINX_SITE="/etc/nginx/sites-available/embr3-hr-pms"
+if [ -f "$NGINX_SITE" ] && ! cmp -s "$APP_DIR/nginx/embr3-hr-pms.conf" "$NGINX_SITE"; then
+  echo ""
+  echo "⚠ $NGINX_SITE differs from nginx/embr3-hr-pms.conf in the repo."
+  echo "  Review:  diff -u $NGINX_SITE $APP_DIR/nginx/embr3-hr-pms.conf"
+  echo "  Install: sudo cp $NGINX_SITE $NGINX_SITE.bak && sudo cp $APP_DIR/nginx/embr3-hr-pms.conf $NGINX_SITE"
+fi
+
 echo ""
 echo "▸ Testing and reloading Nginx..."
 sudo nginx -t && sudo systemctl reload nginx
@@ -55,5 +65,5 @@ echo ""
 echo "══════════════════════════════════════════════"
 echo "  ✓ Deployment complete!"
 echo "  API:  http://127.0.0.1:5000"
-echo "  Web:  https://embr3-onlinesystems.cloud"
+echo "  Web:  https://embr3-onlinesystems.cloud/hrpms/"
 echo "══════════════════════════════════════════════"

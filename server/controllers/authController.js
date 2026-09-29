@@ -526,13 +526,25 @@ export const login = async (req, res) => {
       expiresIn: await resolveJwtExpiry(),
     });
 
-    const userObject = { ...user, approvalStatus, isOnline: true };
+    // `user` is a lean doc (see above), so fields never stored on older
+    // accounts are missing rather than defaulted — showSalaryAmounts would read
+    // as false, userType/theme as undefined. Hydrate to apply schema defaults
+    // for the response, then pin the approval status resolved above.
+    const userObject = {
+      ...User.hydrate(user).toObject(),
+      approvalStatus,
+      isOnline: true,
+    };
     delete userObject.password; // Ensure password is not sent
 
-    const io = getSocketInstance();
-    if (io) {
-      io.emit("user-status-changed", { userId: user._id, status: "online" });
-    }
+    // Presence broadcast is best-effort: getSocketInstance() throws when
+    // Socket.IO is not up, and that must not turn a valid sign-in into a 500.
+    try {
+      const io = getSocketInstance();
+      if (io) {
+        io.emit("user-status-changed", { userId: user._id, status: "online" });
+      }
+    } catch (_) {}
 
     // Audit: successful login
     recordAudit('auth:login', { user: userObject }, { username: userObject.username || userObject.email });

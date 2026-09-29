@@ -21,6 +21,28 @@ import reportRuntimeError from "./utils/reportRuntimeError";
 // Configure NProgress (thin bar, no spinner – overlay has its own Spin)
 NProgress.configure({ showSpinner: false, trickleSpeed: 120, minimum: 0.08 });
 
+// A deploy replaces the hashed chunk files, so a tab (or cached index.html)
+// from the previous build asks for chunks that no longer exist and lazy pages —
+// the sign-in page included — fail to load. Vite raises vite:preloadError for
+// this; reload once to pick up the new build. The session flag stops a reload
+// loop if the chunk is genuinely broken.
+window.addEventListener("vite:preloadError", (event) => {
+  try {
+    if (sessionStorage.getItem("chunk-reload") === "1") return;
+    sessionStorage.setItem("chunk-reload", "1");
+  } catch {
+    return;
+  }
+  event.preventDefault();
+  window.location.reload();
+});
+window.addEventListener("load", () => {
+  // A clean load means the current build's chunks resolve; re-arm the reload.
+  setTimeout(() => {
+    try { sessionStorage.removeItem("chunk-reload"); } catch { /* ignore */ }
+  }, 10000);
+});
+
 // Capture uncaught errors/rejections that happen outside a React render pass
 // (ErrorBoundary only catches render-phase errors) so they still get logged
 // to the Bug Reports collection for developers to see.

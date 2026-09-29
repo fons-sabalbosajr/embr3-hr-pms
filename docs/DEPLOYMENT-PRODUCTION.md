@@ -65,17 +65,25 @@ pm2 startup   # follow the printed command to enable boot persistence
 
 ### 5. Set up Nginx
 
+The site config is `nginx/embr3-hr-pms.conf`. It serves the app under
+`/hrpms/`, redirects `www` and plain HTTP to `https://embr3-onlinesystems.cloud`,
+and expects a Let's Encrypt certificate covering both names — so get the
+certificate first (step 6), then install the config.
+
 ```bash
-sudo cp /var/www/embr3-hr-pms/nginx.conf /etc/nginx/sites-available/embr3-hr-pms
+sudo cp /var/www/embr3-hr-pms/nginx/embr3-hr-pms.conf /etc/nginx/sites-available/embr3-hr-pms
 sudo ln -sf /etc/nginx/sites-available/embr3-hr-pms /etc/nginx/sites-enabled/
-sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t && sudo systemctl reload nginx
 ```
+
+Other sites share this VPS — do not remove their files from `sites-enabled/`.
 
 ### 6. Enable HTTPS (SSL)
 
 ```bash
-sudo certbot --nginx -d embr3-onlinesystems.cloud -d www.embr3-onlinesystems.cloud
+# Both names must be on the certificate: Cloudflare (Full strict) returns 526
+# for www otherwise, because nginx answers it with another site's certificate.
+sudo certbot certonly --nginx --expand -d embr3-onlinesystems.cloud -d www.embr3-onlinesystems.cloud
 # Certbot auto-renews via systemd timer
 ```
 
@@ -113,6 +121,6 @@ pm2 monit           # resource monitor
 ## Health Check
 
 ```bash
-curl -sf http://127.0.0.1:5000/healthz | jq
-curl -sf https://embr3-onlinesystems.cloud/api/dev/health | jq
+curl -sf http://127.0.0.1:5000/healthz | jq          # on the VPS
+curl -sf https://embr3-onlinesystems.cloud/healthz | jq  # through nginx + Cloudflare (includes DB status)
 ```
