@@ -138,17 +138,18 @@ npm run build                     # MUST rebuild — Vite bakes env vars at buil
 
 ### E. Nginx configuration changes
 
-The repository copy is `nginx/embr3-hr-pms.conf`. Compare before installing —
-the live file may carry server-only settings (rate limiting, real-IP) that
-must be kept.
+The site file is one server block shared with OCSM, AQM, ESWMP, IIS and WQMS —
+**never copy a file over it.** Edit HR-PMS blocks in
+`nginx/hrpms-locations.conf`, release, deploy, then:
 
 ```bash
-cp /etc/nginx/sites-available/embr3-hr-pms ~/embr3-hr-pms.nginx.bak
-diff -u /etc/nginx/sites-available/embr3-hr-pms /var/www/embr3-hr-pms/nginx/embr3-hr-pms.conf
-nano /etc/nginx/sites-available/embr3-hr-pms
-nginx -t                          # ALWAYS test first!
-systemctl reload nginx
+sudo python3 /var/www/embr3-hr-pms/nginx/apply-hrpms-nginx.py --dry-run   # review
+sudo python3 /var/www/embr3-hr-pms/nginx/apply-hrpms-nginx.py             # backup, apply, nginx -t, reload
 ```
+
+`deploy.sh` warns when the live HR-PMS blocks differ from the repository.
+Backups go to `/root/nginx-backups/` (never inside `sites-enabled/`, where
+nginx would load them as extra sites).
 
 ### Fixing the VPS checkout
 

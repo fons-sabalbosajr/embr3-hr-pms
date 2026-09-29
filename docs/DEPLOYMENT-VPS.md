@@ -174,22 +174,18 @@ chown -R root:root /var/www/embr3-hr-pms/server/uploads
 
 ## Step 5 — Configure Nginx
 
+The domain's server block (`/etc/nginx/sites-enabled/embr3-hr-pms`) is shared
+with the other EMB R3 apps on this VPS (OCSM, AQM, ESWMP, IIS, WQMS). **Never
+copy a file over it.** Apply only the HR-PMS location blocks:
+
 ```bash
-# Copy the included nginx config
-cp /var/www/embr3-hr-pms/nginx/embr3-hr-pms.conf /etc/nginx/sites-available/embr3-hr-pms
-
-# Enable the site
-ln -sf /etc/nginx/sites-available/embr3-hr-pms /etc/nginx/sites-enabled/
-
-# Remove default site
-rm -f /etc/nginx/sites-enabled/default
-
-# Test config
-nginx -t
-
-# Reload
-systemctl reload nginx
+sudo python3 /var/www/embr3-hr-pms/nginx/apply-hrpms-nginx.py --dry-run   # review the diff
+sudo python3 /var/www/embr3-hr-pms/nginx/apply-hrpms-nginx.py             # apply, nginx -t, reload
 ```
+
+The script also installs `/etc/nginx/conf.d/cloudflare-realip.conf` so nginx
+sees each visitor's real address behind Cloudflare, and unbans any Cloudflare
+address the `nginx-limit-req` Fail2Ban jail had banned.
 
 ---
 
@@ -387,7 +383,9 @@ git pull --rebase origin main
 /var/www/embr3-hr-pms/
 ├── ecosystem.config.cjs          ← PM2 process config
 ├── nginx/
-│   └── embr3-hr-pms.conf         ← Nginx site config (template)
+│   ├── hrpms-locations.conf      ← HR-PMS nginx location blocks
+│   ├── cloudflare-realip.conf    ← real visitor IP behind Cloudflare
+│   └── apply-hrpms-nginx.py      ← applies both to the shared site
 ├── server/
 │   ├── .env                      ← Server secrets (not in git)
 │   ├── .env.example              ← Template

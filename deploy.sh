@@ -47,14 +47,16 @@ fi
 pm2 save
 
 # ── 5. Reload Nginx (if config changed) ─────────────────────────────
-# The site config is not installed automatically (it references certificates
-# and shares the server with other sites), so flag drift for a manual review.
-NGINX_SITE="/etc/nginx/sites-available/embr3-hr-pms"
-if [ -f "$NGINX_SITE" ] && ! cmp -s "$APP_DIR/nginx/embr3-hr-pms.conf" "$NGINX_SITE"; then
-  echo ""
-  echo "⚠ $NGINX_SITE differs from nginx/embr3-hr-pms.conf in the repo."
-  echo "  Review:  diff -u $NGINX_SITE $APP_DIR/nginx/embr3-hr-pms.conf"
-  echo "  Install: sudo cp $NGINX_SITE $NGINX_SITE.bak && sudo cp $APP_DIR/nginx/embr3-hr-pms.conf $NGINX_SITE"
+# The site file is one server block shared with other apps (OCSM, AQM, ESWMP,
+# IIS, WQMS), so it is never replaced wholesale. The HR-PMS location blocks are
+# applied by nginx/apply-hrpms-nginx.py; this reports whether they are current.
+echo ""
+echo "▸ Checking HR-PMS nginx locations..."
+NGINX_CHECK="$(python3 "$APP_DIR/nginx/apply-hrpms-nginx.py" --dry-run 2>&1 || true)"
+if ! grep -q "^Already up to date" <<<"$NGINX_CHECK"; then
+  echo "⚠ HR-PMS nginx locations differ from nginx/hrpms-locations.conf."
+  echo "  Review:  sudo python3 $APP_DIR/nginx/apply-hrpms-nginx.py --dry-run"
+  echo "  Apply:   sudo python3 $APP_DIR/nginx/apply-hrpms-nginx.py"
 fi
 
 echo ""

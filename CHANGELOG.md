@@ -6,6 +6,34 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-09-29
+
+Production nginx fixes. No application code changes.
+
+### Fixed
+- Behind Cloudflare, nginx saw every visitor as a Cloudflare address, so the
+  10 r/s per-IP API limit was shared by all users on the same edge (503s on
+  sign-in and dashboard loads), and the `nginx-limit-req` Fail2Ban jail
+  banned Cloudflare addresses, cutting off everyone routed through them.
+  `nginx/cloudflare-realip.conf` restores the real visitor address.
+- Avatars and locally stored leave / WFH forms returned 404: the live site
+  had no `/uploads/` location, so requests never reached the API.
+- HR-PMS API: burst raised to 60 with a 429 (not 503) when exceeded,
+  helmet's duplicate security headers hidden, 25 MB request limit, 300 s
+  proxy timeout. The stale-chunk fix from 1.1.0 (`/hrpms/assets/` 404s, SPA
+  shell not cached) is now actually applied on the server.
+
+### Changed
+- The live `embr3-hr-pms` nginx site is one server block shared with OCSM,
+  AQM, ESWMP, IIS and WQMS, so `nginx/embr3-hr-pms.conf` (a whole site file,
+  which would have taken those apps down if installed) is replaced by
+  `nginx/hrpms-locations.conf` plus `nginx/apply-hrpms-nginx.py`, which edits
+  only the HR-PMS location blocks, runs `nginx -t`, restores on failure and
+  reloads. `deploy.sh` now reports whether those blocks are current instead
+  of suggesting a file copy.
+- `www` is redirected by a Cloudflare Redirect Rule rather than on the
+  origin (the certificate covers only the apex).
+
 ## [1.1.0] - 2026-09-29
 
 Everything built on `main` / `UAT` since 1.0.3. The live server was running a
@@ -211,7 +239,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.1...v1.0.2

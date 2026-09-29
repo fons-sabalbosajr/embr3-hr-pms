@@ -65,27 +65,33 @@ pm2 startup   # follow the printed command to enable boot persistence
 
 ### 5. Set up Nginx
 
-The site config is `nginx/embr3-hr-pms.conf`. It serves the app under
-`/hrpms/`, redirects `www` and plain HTTP to `https://embr3-onlinesystems.cloud`,
-and expects a Let's Encrypt certificate covering both names — so get the
-certificate first (step 6), then install the config.
+On the production VPS, `/etc/nginx/sites-enabled/embr3-hr-pms` is **one
+server block shared with other apps** (OCSM, AQM, ESWMP, IIS, WQMS). Never
+replace it with a file from this repository. The HR-PMS part lives in
+`nginx/hrpms-locations.conf` and is applied by a script that edits only those
+`location` blocks, installs the Cloudflare real-IP config, runs `nginx -t`
+(restoring everything if it fails) and reloads:
 
 ```bash
-sudo cp /var/www/embr3-hr-pms/nginx/embr3-hr-pms.conf /etc/nginx/sites-available/embr3-hr-pms
-sudo ln -sf /etc/nginx/sites-available/embr3-hr-pms /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
+sudo python3 /var/www/embr3-hr-pms/nginx/apply-hrpms-nginx.py --dry-run   # review
+sudo python3 /var/www/embr3-hr-pms/nginx/apply-hrpms-nginx.py
 ```
 
-Other sites share this VPS — do not remove their files from `sites-enabled/`.
+Do not remove other sites' files from `sites-enabled/`.
 
 ### 6. Enable HTTPS (SSL)
 
 ```bash
-# Both names must be on the certificate: Cloudflare (Full strict) returns 526
-# for www otherwise, because nginx answers it with another site's certificate.
-sudo certbot certonly --nginx --expand -d embr3-onlinesystems.cloud -d www.embr3-onlinesystems.cloud
+sudo certbot --nginx -d embr3-onlinesystems.cloud
 # Certbot auto-renews via systemd timer
 ```
+
+The certificate covers only `embr3-onlinesystems.cloud`, so a proxied `www`
+record answers Cloudflare 526. Redirect it at Cloudflare instead of on the
+server: *Rules → Redirect Rules*, hostname equals
+`www.embr3-onlinesystems.cloud` → `https://embr3-onlinesystems.cloud` +
+path, 301, preserve query string. Cloudflare answers that at the edge, so the
+origin certificate never matters for `www`.
 
 After Certbot succeeds, update `CLIENT_ORIGIN` in `.env` to use `https://`.
 
