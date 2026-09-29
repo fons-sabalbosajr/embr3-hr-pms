@@ -314,8 +314,8 @@ const LandingPage = () => {
               Human Resources &amp; Payroll Management System
             </div>
             <h1 className="land-hero-title">
-              DTR Management<br />
-              <span className="land-hero-accent">System</span>
+              Daily Time Records and Payroll<br />
+              <span className="land-hero-accent">Management System</span>
             </h1>
             <p className="land-hero-desc">
               A secure, modern platform for daily time records, attendance, payroll, and HR compliance — purpose-built for DENR–EMB Central Luzon.
@@ -424,9 +424,9 @@ const LandingPage = () => {
               Your <span className="land-vera-gradient">AI Timekeeping Assistant</span>
             </Title>
             <p className="land-vera-lead">
-              VERA — the Virtual Employee Records Assistant — is built into the DTR Management
+              VERA — the Virtual Environmental Response Assistant — is built into the DTR Management
               System to guide users, surface issues early, and keep attendance and payroll
-              records accurate across EMB Region III.
+              records accurate across EMB Central Luzon.
             </p>
             <p className="land-vera-desc">
               Available inside the dashboard and settings, VERA answers questions grounded in the
