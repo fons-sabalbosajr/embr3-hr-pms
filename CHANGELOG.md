@@ -6,6 +6,19 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-09-29
+
+UAT of 1.2.0 in a browser (local stack on a throwaway in-memory database):
+sign-in, Auto-Fill "Specific employees", SweetAlert stacking over modals, and
+the DTR form through View DTR → Preview all passed, with no console errors,
+page errors or failed requests.
+
+### Fixed
+- Every toast logged "SweetAlert2: The parameter "heightAuto" is
+  incompatible with toasts" (1.2.0 derived the toast helper from the
+  configured instance). Toasts are built on the plain base again; their
+  stacking still comes from CSS.
+
 ## [1.2.0] - 2026-09-29
 
 ### Added
@@ -310,7 +323,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.3...v1.2.0
 [1.1.3]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.1...v1.1.2

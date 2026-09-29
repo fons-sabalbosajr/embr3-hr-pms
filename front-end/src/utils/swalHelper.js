@@ -19,7 +19,10 @@ const Swal = BaseSwal.mixin({
 });
 
 // ─── Toast (auto-dismiss) ─────────────────────
-const Toast = Swal.mixin({
+// Built on the plain base, not `Swal`: SweetAlert logs "heightAuto is
+// incompatible with toasts" for any toast whose options carry that key, and a
+// toast never changes the page height anyway. Stacking still comes from CSS.
+const Toast = BaseSwal.mixin({
   toast: true,
   position: "top-end",
   showConfirmButton: false,
