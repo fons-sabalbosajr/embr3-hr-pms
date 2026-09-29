@@ -6,6 +6,14 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-09-29
+
+### Changed
+- Landing page wording: the hero title now reads "Daily Time Records and
+  Payroll Management System"; VERA is introduced by its correct name,
+  "Virtual Environmental Response Assistant" (as in `docs/VERA-SETUP.md`);
+  and the office is named "EMB Central Luzon" instead of "EMB Region III".
+
 ## [1.2.1] - 2026-09-29
 
 UAT of 1.2.0 in a browser (local stack on a throwaway in-memory database):
@@ -323,7 +331,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.3...v1.2.0
 [1.1.3]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.2...v1.1.3
