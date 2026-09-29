@@ -23,7 +23,7 @@ yarn-debug.log*
 # .json.b64 files containing base64-encoded credentials
 *.json.b64
 
-# Runtime upload artifacts (avatars, generated documents, database backups).
-# These are produced by the running server and may contain employee data.
-/uploads/backups/
-/uploads/tmp/
+# Runtime upload artifacts (avatars, leave/WFH forms, generated documents,
+# database backups). These are produced by the running server and may contain
+# employee data. The server creates each directory on first use.
+/uploads/

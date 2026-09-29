@@ -112,7 +112,7 @@ git clone git@github.com:<your-org>/embr3-hr-pms.git
 cd embr3-hr-pms
 
 # Checkout production branch
-git checkout main   # or UAT, or your target branch
+git checkout main   # production branch
 ```
 
 If you already cloned the repo over HTTPS, switch the remote before pulling updates:
@@ -294,23 +294,15 @@ pm2 restart embr3-hr-api
 
 ### Deploy updates
 
+Production runs the `main` branch; each release is a `vX.Y.Z` tag on it. See
+[UPDATE-GUIDE.md](UPDATE-GUIDE.md) for cutting a release and the full steps.
+
 ```bash
 cd /var/www/embr3-hr-pms
-
-# Pull latest code
-# If needed, confirm the remote uses SSH first:
-# git remote -v
-git fetch origin
-git checkout -B UAT origin/UAT
-
-# Rebuild front-end (if front-end changed)
-cd front-end && npm ci && npm run build && cd ..
-
-# Update server deps (if server changed)
-cd server && npm ci --omit=dev && cd ..
-
-# Restart API
-pm2 restart embr3-hr-api
+tar czf ~/uploads-$(date +%Y%m%d-%H%M).tgz -C server uploads   # back up uploads first
+bash deploy.sh                                                  # pull main, build, restart
+tar xzf "$(ls -t ~/uploads-*.tgz | head -1)" -C server --skip-old-files
+git describe --tags                                             # confirm the release
 ```
 
 ### View logs
@@ -412,4 +404,4 @@ git pull --rebase origin main
 
 ---
 
-*Last updated: 2026-02-13*
+*Last updated: 2026-09-29*

@@ -6,6 +6,76 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-09-29
+
+Everything built on `main` / `UAT` since 1.0.3. The live server was running a
+build of this work (commit `441a2a8`, 3 September) that still reported itself
+as 1.0.3; this release gives it a version of its own.
+
+### Added
+- **VERA**, the in-app help assistant. Answers "how do I…" and "why was this
+  day deducted" questions from a built-in knowledge base with no API key; an
+  optional model-phrased mode is off unless configured (see
+  `docs/VERA-SETUP.md`). VERA settings and logs under Settings.
+- **Attendance dashboard**: KPI strip, attendance trend, status breakdown,
+  by-unit panel and heatmap, backed by a new attendance summary API
+  (`/api/attendance`) that also classifies Philippine national holidays.
+- **Leaves & offsets**: record leave / CTO offsets with the signed form
+  attached (`/api/leave-offsets`), shown under Holidays.
+- **Payroll**: HR override editor (the server re-runs the computation with
+  the override as an input), and payroll reports — employee slip, register,
+  summary and override report — as PDF and Word (.docx).
+- Payroll rules (time windows, 10-hour day, tax rate, cut-off split,
+  premium) are configurable settings instead of literals in the engine.
+- **DTR import** resolves employees by biometric AC-No when an export leaves
+  the name column blank.
+- **Attachments** fall back to local storage on the server when Google Drive
+  is not configured for the service account, with separate Drive folders for
+  leave, WFH, images and files when it is (see `docs/GOOGLE-DRIVE-SETUP.md`).
+- Upload progress bars for file uploads.
+- Organizational chart settings rebuilt as a branch table with an edit dialog.
+- Privacy policy page (`/privacy`, `PRIVACY.md`).
+- Version badge in the sidebar showing version, build commit and build time.
+- Sliding session: an active user's token is renewed in the background, so
+  busy HR users are no longer signed out at the session-timeout mark.
+- `GET /healthz` reachable through nginx (process and database status).
+
+### Fixed
+- Accounts created before the approval system existed were refused as
+  "pending approval". They are auto-approved on sign-in again, and fields
+  those accounts never stored (e.g. `showSalaryAmounts`, `userType`) now come
+  back with their defaults instead of missing.
+- A 403 from any background request redirected the whole app to
+  `/unauthorized`, signing HR users out seconds after logging in. A 403 now
+  affects only the request that got it.
+- An expired session could strand the user on the dashboard with no way to
+  reach the sign-in page short of a hard refresh.
+- The session renewal ran after the token had already expired when the
+  session timeout was 10 minutes or less, logging out active users.
+- A Socket.IO failure during sign-in turned a valid login into a 500.
+- After each deploy, open tabs failed to load pages (the sign-in page
+  included): nginx answered missing script files with the HTML shell, which
+  Cloudflare cached. Missing assets are now a 404, the app reloads once onto
+  the new build, and the HTML shell is never cached.
+
+### Changed
+- nginx site config (`nginx/embr3-hr-pms.conf`) now matches production:
+  HTTPS, `www` and HTTP redirected to the apex, no duplicated security
+  headers, 25 MB request limit, longer API timeouts. The stale root
+  `nginx.conf` (which served the app at `/`) is removed.
+- `deploy.sh` warns when the installed nginx site config differs from the
+  repository copy.
+- Runtime uploads (`server/uploads/`) are no longer tracked in git. Two files
+  committed by mistake were untracked; see the upgrade note below.
+
+### Upgrade notes
+- No new required environment variables. New optional ones: the
+  `GOOGLE_DRIVE_FOLDER_ID_*` folders, `ATTACHMENT_UPLOAD_DIR`,
+  `GOOGLE_DRIVE_REQUIRED`, and the VERA settings.
+- Back up `server/uploads/` before pulling: git removes files it stops
+  tracking, and one avatar and one leave form were tracked. Restore them from
+  the backup after the pull (`docs/UPDATE-GUIDE.md` has the exact commands).
+
 ## [1.0.3] - 2026-08-25
 
 ### Fixed
@@ -141,7 +211,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.3...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.0.0...v1.0.1

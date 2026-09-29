@@ -10,44 +10,102 @@
 | --------------- | ------------------------------------------------- |
 | SSH             | `ssh root@72.61.125.232`                          |
 | App Directory   | `/var/www/embr3-hr-pms`                           |
-| Branch          | `UAT`                                             |
+| Branch          | `main` (production; `UAT` is merged into it)      |
+| Releases        | git tags `vMAJOR.MINOR.PATCH` on `main`           |
 | PM2 Process     | `embr3-hr-api`                                    |
-| Live URL        | `https://embr3-onlinesystems.cloud/dtr-management-system`  |
+| Live URL        | `https://embr3-onlinesystems.cloud/hrpms/`        |
 | API URL         | `https://embr3-onlinesystems.cloud/api`           |
+
+The running version is shown at the foot of the sidebar (hover it for the
+build commit and time). A trailing `+` on the commit means the server built
+from a working tree with uncommitted changes — fix that before trusting it.
+
+---
+
+## Versioning
+
+Versions follow [Semantic Versioning](https://semver.org/) and are recorded in
+three places that must agree: `CHANGELOG.md`, the `version` in
+`server/`, `front-end/` and `landing/` `package.json`, and an annotated
+git tag.
+
+| Change                                      | Bump  | Example        |
+| ------------------------------------------- | ----- | -------------- |
+| Bug fixes only                              | PATCH | 1.1.0 → 1.1.1  |
+| New features, backwards compatible          | MINOR | 1.1.0 → 1.2.0  |
+| Breaking change (data migration, removed API) | MAJOR | 1.1.0 → 2.0.0 |
 
 ---
 
 ## Standard Update Workflow
 
-### Step 1 — Commit & push from VS Code
+### Step 1 — Work on UAT, then merge into main (local, VS Code)
 
 ```bash
-git add .
-git commit -m "describe your changes"
+git checkout UAT
+git add <files>
+git commit -m "fix(payroll): describe the change"
 git push origin UAT
+
+# after testing on UAT
+git checkout main
+git merge --ff-only UAT        # or: git merge --no-ff UAT
 ```
 
-### Step 2 — SSH into the VPS
+### Step 2 — Cut a release (local)
+
+```bash
+V=1.1.1                                   # pick the next version (table above)
+
+# 1. Move the "Unreleased" notes in CHANGELOG.md under "## [$V] - <date>"
+#    and add the compare link at the bottom.
+# 2. Bump every package.json (and its lockfile) to the same version:
+for d in server front-end landing; do (cd $d && npm version $V --no-git-tag-version); done
+# 3. Update "Version X" and "Last updated" in README.md.
+
+git add CHANGELOG.md README.md */package.json */package-lock.json
+git commit -m "release: version $V"
+git tag -a v$V -m "Release $V — one-line summary"
+git push origin main --follow-tags
+
+# keep UAT level with main
+git checkout UAT && git merge --ff-only main && git push origin UAT
+```
+
+### Step 3 — Deploy on the VPS
 
 ```bash
 ssh root@72.61.125.232
+cd /var/www/embr3-hr-pms
+
+# Uploads live inside the checkout. Back them up before every pull: git
+# deletes a file it stops tracking, and the server's own uploads must survive.
+tar czf ~/uploads-$(date +%Y%m%d-%H%M).tgz -C server uploads
+
+git status -sb                  # must be clean and on main (see below if not)
+bash deploy.sh                  # pull main, npm ci, build, restart PM2, reload nginx
+
+# restore anything the pull removed (never overwrites existing files)
+tar xzf "$(ls -t ~/uploads-*.tgz | head -1)" -C server --skip-old-files
+
+git describe --tags             # should print the new tag, e.g. v1.1.1
 ```
 
-### Step 3 — Pull & deploy
-
-Choose the section below based on **what changed**.
+If `git status` shows local changes or another branch, see *Fixing the VPS
+checkout* below before deploying.
 
 ---
 
-## What Changed?
+## What Changed? (manual alternative to deploy.sh)
+
+Take the uploads backup from Step 3 first in every case.
 
 ### A. Server code only (controllers, routes, models, middleware, utils)
 
 ```bash
 cd /var/www/embr3-hr-pms
-git pull origin UAT
-cd server
-npm ci                            # only needed if package.json changed
+git pull --ff-only origin main
+cd server && npm ci --omit=dev && cd ..
 pm2 restart embr3-hr-api
 pm2 logs embr3-hr-api --lines 10 --nostream
 ```
@@ -56,32 +114,13 @@ pm2 logs embr3-hr-api --lines 10 --nostream
 
 ```bash
 cd /var/www/embr3-hr-pms
-git pull origin UAT
-cd front-end
-npm ci                            # only needed if package.json changed
-npm run build
+git pull --ff-only origin main
+cd front-end && npm ci && npm run build && cd ..
 ```
 
 > No PM2 restart needed — Nginx serves the static `dist/` folder directly.
 
-### C. Both server and front-end
-
-```bash
-cd /var/www/embr3-hr-pms
-git pull origin UAT
-
-# Server
-cd server && npm ci && cd ..
-
-# Front-end
-cd front-end && npm ci && npm run build && cd ..
-
-# Restart API
-pm2 restart embr3-hr-api
-pm2 logs embr3-hr-api --lines 10 --nostream
-```
-
-### D. Server environment variable changes (.env)
+### C. Server environment variable changes (.env)
 
 ```bash
 cd /var/www/embr3-hr-pms/server
@@ -89,30 +128,42 @@ nano .env                         # edit the variable
 pm2 restart embr3-hr-api
 ```
 
-### E. Front-end environment variable changes (.env)
+### D. Front-end environment variable changes
 
 ```bash
 cd /var/www/embr3-hr-pms/front-end
-nano .env                         # edit the variable
+nano .env.production.local        # production build reads this, not .env
 npm run build                     # MUST rebuild — Vite bakes env vars at build time
 ```
 
-### F. Nginx configuration changes
+### E. Nginx configuration changes
+
+The repository copy is `nginx/embr3-hr-pms.conf`. Compare before installing —
+the live file may carry server-only settings (rate limiting, real-IP) that
+must be kept.
 
 ```bash
+cp /etc/nginx/sites-available/embr3-hr-pms ~/embr3-hr-pms.nginx.bak
+diff -u /etc/nginx/sites-available/embr3-hr-pms /var/www/embr3-hr-pms/nginx/embr3-hr-pms.conf
 nano /etc/nginx/sites-available/embr3-hr-pms
 nginx -t                          # ALWAYS test first!
 systemctl reload nginx
 ```
 
----
-
-## One-Liner Full Deploy
-
-After `git push origin UAT` from VS Code, SSH into the VPS and run:
+### Fixing the VPS checkout
 
 ```bash
-cd /var/www/embr3-hr-pms && git pull origin UAT && cd server && npm ci && cd ../front-end && npm ci && npm run build && cd .. && pm2 restart embr3-hr-api && echo "✅ Deploy complete"
+cd /var/www/embr3-hr-pms
+git status -sb
+git fetch origin --tags
+
+# On UAT (older setup)? Switch to main — they are merged, so nothing is lost:
+git checkout main
+
+# Local commits or edits you do NOT need? Keep a backup branch, then match GitHub:
+git branch backup/vps-$(date +%Y%m%d-%H%M)
+git stash push -u -m "vps local changes $(date +%F)"   # only if status shows edits
+git reset --hard origin/main
 ```
 
 ---
@@ -124,10 +175,13 @@ cd /var/www/embr3-hr-pms && git pull origin UAT && cd server && npm ci && cd ../
 pm2 status
 
 # Check API health
-curl -sf http://localhost:5000/api/dev/health
+curl -sf http://localhost:5000/healthz
 
 # Check site loads via Nginx
-curl -sI https://embr3-onlinesystems.cloud/dtr-management-system/ | head -5
+curl -sI https://embr3-onlinesystems.cloud/hrpms/ | head -5
+
+# Which release is deployed
+git -C /var/www/embr3-hr-pms describe --tags
 
 # Check recent logs for errors
 pm2 logs embr3-hr-api --lines 20 --nostream
@@ -159,23 +213,20 @@ pm2 logs embr3-hr-api --lines 20 --nostream
 
 ## Rollback a Bad Deploy
 
+Every release is a tag, so roll back to the previous one:
+
 ```bash
 cd /var/www/embr3-hr-pms
+git tag --sort=-v:refname | head -5   # recent releases
+git checkout v1.1.0                   # the last good release (detached HEAD)
 
-# See recent commits
-git log --oneline -10
-
-# Roll back to a specific commit
-git checkout <commit-hash> -- .
-
-# Rebuild front-end
-cd front-end && npm run build && cd ..
-
-# Restart server
+cd server && npm ci --omit=dev && cd ..
+cd front-end && npm ci && npm run build && cd ..
 pm2 restart embr3-hr-api
-
-echo "✅ Rolled back to <commit-hash>"
 ```
+
+The next `bash deploy.sh` checks `main` out again, so ship the fix as a new
+PATCH release rather than editing files on the server.
 
 ---
 
@@ -203,7 +254,7 @@ echo "✅ Rolled back to <commit-hash>"
 | Server code                | `/var/www/embr3-hr-pms/server/`                           |
 | Server .env                | `/var/www/embr3-hr-pms/server/.env`                       |
 | Front-end source           | `/var/www/embr3-hr-pms/front-end/src/`                    |
-| Front-end .env             | `/var/www/embr3-hr-pms/front-end/.env`                    |
+| Front-end secrets          | `/var/www/embr3-hr-pms/front-end/.env.production.local`   |
 | Built front-end (dist)     | `/var/www/embr3-hr-pms/front-end/dist/`                   |
 | Uploaded files             | `/var/www/embr3-hr-pms/server/uploads/`                   |
 | PM2 ecosystem config       | `/var/www/embr3-hr-pms/ecosystem.config.cjs`              |
@@ -232,4 +283,4 @@ echo "✅ Rolled back to <commit-hash>"
 
 ---
 
-| Front-end .env base path  | Set `VITE_BASE_PATH=/dtr-management-system/` on both VPS and dev |
+| Front-end base path  | `VITE_BASE_PATH=/hrpms/` (set in the tracked `front-end/.env.production`) |
