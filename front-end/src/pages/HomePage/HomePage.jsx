@@ -486,14 +486,27 @@ const HomePage = () => {
         return;
       }
       setNotificationsLoading(true); // Set loading BEFORE network requests
+      // Only ask for the lists this account may read. The server answers 403
+      // otherwise, and an unentitled request here (an HR account without the
+      // payroll flag, say) used to bounce the whole app to /unauthorized the
+      // moment the dashboard mounted — which the user experienced as "I can't
+      // log in". `silent403` keeps the interceptor quiet as a second guard.
+      const mayPayslip = hasPermission(["canViewPayroll"]);
+      const mayDtr = hasPermission(["canViewDTR"]);
+      const skipped = Promise.resolve(null);
+      const reqOpts = { signal, silent403: true };
       // Use Promise.allSettled so one slow endpoint doesn't block the other
       const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
-      const relPayslip = axiosInstance
-        .get("/payslip-requests", { signal })
-        .catch((e) => ({ error: e }));
-      const relDtr = axiosInstance
-        .get("/dtr-requests", { signal })
-        .catch((e) => ({ error: e }));
+      const relPayslip = mayPayslip
+        ? axiosInstance
+            .get("/payslip-requests", reqOpts)
+            .catch((e) => ({ error: e }))
+        : skipped;
+      const relDtr = mayDtr
+        ? axiosInstance
+            .get("/dtr-requests", reqOpts)
+            .catch((e) => ({ error: e }))
+        : skipped;
       const results = await Promise.allSettled([relPayslip, relDtr]);
       let payslipRes =
         results[0].status === "fulfilled" ? results[0].value : null;
@@ -501,13 +514,17 @@ const HomePage = () => {
         results[1].status === "fulfilled" ? results[1].value : null;
 
       // Fallback if both failed and VITE_API_URL exists
-      if (!payslipRes && !dtrReqRes && base) {
-        const absPayslip = axiosInstance
-          .get(`${base}/payslip-requests`, { signal })
-          .catch((e) => ({ error: e }));
-        const absDtr = axiosInstance
-          .get(`${base}/dtr-requests`, { signal })
-          .catch((e) => ({ error: e }));
+      if (!payslipRes && !dtrReqRes && base && (mayPayslip || mayDtr)) {
+        const absPayslip = mayPayslip
+          ? axiosInstance
+              .get(`${base}/payslip-requests`, reqOpts)
+              .catch((e) => ({ error: e }))
+          : skipped;
+        const absDtr = mayDtr
+          ? axiosInstance
+              .get(`${base}/dtr-requests`, reqOpts)
+              .catch((e) => ({ error: e }))
+          : skipped;
         const absResults = await Promise.allSettled([absPayslip, absDtr]);
         payslipRes =
           absResults[0].status === "fulfilled" ? absResults[0].value : null;
@@ -572,7 +589,7 @@ const HomePage = () => {
       aborted = true;
       controller.abort();
     };
-  }, [user?.id, isDemoActive, isDemoUser]);
+  }, [user?.id, isDemoActive, isDemoUser, hasPermission]);
 
   // Socket.io connection is managed by AuthContext; listeners are attached above.
 

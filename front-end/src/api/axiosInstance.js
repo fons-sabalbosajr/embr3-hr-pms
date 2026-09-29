@@ -69,44 +69,58 @@ axiosInstance.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+// Current SPA path with the Vite base prefix stripped ("/hrpms/admin" → "/admin").
+const currentAppPath = () => {
+  const base = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
+  return (window.location.pathname || "").replace(base, "") || "/";
+};
+
+// Pages reachable without signing in. NOTE: "/" is deliberately NOT here — for
+// a signed-in user "/" is the dashboard, and treating it as public used to
+// leave an expired session stranded there (storage wiped, React state still
+// "authenticated", and /admin bouncing back to "/"), so the HR user could not
+// reach the login page without a hard refresh.
+const isPublicPortalPath = (p) =>
+  p === "/requests" ||
+  p === "/payslip" ||
+  p === "/dtr-employee-request" ||
+  p === "/privacy" ||
+  p.startsWith("/verify/") ||
+  p.startsWith("/reset-password") ||
+  p.startsWith("/confirm-password-change");
+
+const isAuthPath = (p) => p === "/admin";
+
 // Handle 401 → auto logout + redirect to auth screen (respecting Vite base path)
 axiosInstance.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 403) {
-      // Permission revoked or insufficient access
-      const base = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
-      const currentPath = (window.location.pathname || "").replace(base, "") || "/";
-      const isPublicRoute = (
-        currentPath === "/" ||
-        currentPath === "/admin" ||
-        currentPath === "/requests" ||
-        currentPath === "/payslip" ||
-        currentPath === "/dtr-employee-request" ||
-        currentPath.startsWith("/verify/") ||
-        currentPath.startsWith("/reset-password")
-      );
+    const status = error.response?.status;
+    const reqUrl = String(error.config?.url || "");
+    const currentPath = currentAppPath();
 
-      if (!window.__FORBIDDEN_SHOWN__) {
+    if (status === 403) {
+      // A 403 is an answer to ONE request, not a verdict on the whole session.
+      // Background fetches (dashboard badges, notification preloads, polls)
+      // regularly hit endpoints the signed-in user is not entitled to; the old
+      // behaviour hard-redirected the entire app to /unauthorized on any of
+      // them, which is how an HR account with a missing flag was thrown out
+      // seconds after a successful login. Page access is enforced by
+      // ProtectedRoute, and each caller handles its own error, so here we only
+      // surface a throttled notice — and not for the login form itself, whose
+      // "pending approval" / "not verified" 403s are shown by AuthPage.
+      const isLoginCall = /\/users\/login$/.test(reqUrl);
+      const quiet = error.config?.silent403 === true;
+      if (!isLoginCall && !quiet && !isAuthPath(currentPath) && !window.__FORBIDDEN_SHOWN__) {
         window.__FORBIDDEN_SHOWN__ = true;
         swalError("You don't have permission to access this.");
         setTimeout(() => {
           window.__FORBIDDEN_SHOWN__ = false;
         }, 3000);
       }
-
-      // `base` is "" when the app is served from the domain root, which already
-      // yields "/unauthorized" — the old `|| "/unauthorized"` fallback was dead.
-      const unauthorizedPath = `${base}/unauthorized`;
-      const alreadyOnUnauthorized = window.location.pathname.endsWith("/unauthorized");
-
-      if (!isPublicRoute && !alreadyOnUnauthorized) {
-        setTimeout(() => {
-          window.location.replace(unauthorizedPath);
-        }, 200);
-      }
     }
-    if (error.response && error.response.status === 401) {
+
+    if (status === 401) {
       // Only force-logout when the server says the token itself is invalid/expired.
       // Avoid logging out on 401s that are just permission/auth issues on specific endpoints.
       const msg = (error.response.data?.message || "").toLowerCase();
@@ -125,34 +139,37 @@ axiosInstance.interceptors.response.use(
       // Clear ALL encrypted/obfuscated keys from localStorage & sessionStorage (same as manual logout)
       try { secureClearAll(); } catch {}
 
-      // Determine if current location is a public route that should not force redirect
-      const base = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
-      const currentPath = (window.location.pathname || "").replace(base, "") || "/";
-      const isPublicRoute = (
-        currentPath === "/" ||
-        currentPath === "/admin" ||
-        currentPath === "/requests" ||
-        currentPath === "/payslip" ||
-        currentPath === "/dtr-employee-request" ||
-        currentPath.startsWith("/verify/") ||
-        currentPath.startsWith("/reset-password")
-      );
+      // On the sign-in page or a public portal there is no session to end —
+      // just drop the stale token silently (a 401 there is expected noise).
+      if (isAuthPath(currentPath) || isPublicPortalPath(currentPath)) {
+        return Promise.reject(error);
+      }
 
       // Avoid spamming message if multiple concurrent 401s
       if (!window.__SESSION_EXPIRED_SHOWN__) {
         window.__SESSION_EXPIRED_SHOWN__ = true;
         swalError("Session expired. Please log in again.");
-      }
-
-      const authPath = `${base}/admin`;
-
-      // If not on a public page, redirect to /admin. On public pages, just clear token and stay.
-      const alreadyOnAuth = window.location.pathname.endsWith("/admin");
-      if (!isPublicRoute && !alreadyOnAuth) {
         setTimeout(() => {
-          window.location.replace(authPath);
-        }, 500);
+          window.__SESSION_EXPIRED_SHOWN__ = false;
+        }, 5000);
       }
+
+      // Let AuthContext drop its in-memory token/user and route to /admin
+      // (see the "auth:session-expired" listener). Storage alone is not
+      // enough: React state is what the route guards read.
+      try {
+        window.dispatchEvent(new CustomEvent("auth:session-expired"));
+      } catch {}
+
+      // Fallback for the rare case the listener is not mounted (e.g. an error
+      // thrown before AuthProvider rendered): hard-navigate to the sign-in page.
+      const base = (import.meta.env.BASE_URL || "/").replace(/\/$/, "");
+      const authPath = `${base}/admin`;
+      setTimeout(() => {
+        if (!isAuthPath(currentAppPath())) {
+          window.location.replace(authPath);
+        }
+      }, 1500);
     }
     return Promise.reject(error);
   }

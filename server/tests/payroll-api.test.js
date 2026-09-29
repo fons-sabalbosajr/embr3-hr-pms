@@ -1318,6 +1318,45 @@ describe("deduction cut-off application", () => {
     expect(sss.cutoffApplication).toBe("first");
   });
 
+  it("an employee's own figure replaces the catalog default of the same name, not adds to it", async () => {
+    // The catalog says everyone pays 100 Pag-IBIG per cut-off; this employee
+    // has a declared 50. Net pay must be short by 50, not by 150.
+    await DeductionType.create({
+      name: "Pag-IBIG",
+      type: "deduction",
+      calculationType: "fixed",
+      amount: 100,
+      isDefault: true,
+      enabled: true,
+      applicableTo: "Both",
+    });
+    await addEmployeeDeduction("pag-ibig", "every", 50); // case/spacing must not matter
+
+    const res = await preview(FIRST);
+    const names = (res.body.rows[0].deductions || []).map((d) => d.name);
+    expect(names.filter((n) => /pag-?ibig/i.test(n))).toHaveLength(1);
+    expect(res.body.rows[0].otherDeductions).toBe(50);
+    const pagibig = res.body.rows[0].deductions.find((d) => /pag-?ibig/i.test(d.name));
+    expect(pagibig.source).toBe("employee");
+  });
+
+  it("a catalog default still applies to employees without their own figure", async () => {
+    await DeductionType.create({
+      name: "Pag-IBIG",
+      type: "deduction",
+      calculationType: "fixed",
+      amount: 100,
+      isDefault: true,
+      enabled: true,
+      applicableTo: "Both",
+    });
+    await addEmployeeDeduction("SSS", "every", 500);
+
+    const res = await preview(FIRST);
+    expect(deductionNames(res.body)).toEqual(["Pag-IBIG", "SSS"]);
+    expect(res.body.rows[0].otherDeductions).toBe(600);
+  });
+
   it("rejects an invalid cut-off value rather than defaulting it", async () => {
     const res = await request(app)
       .post("/api/employee-deductions")

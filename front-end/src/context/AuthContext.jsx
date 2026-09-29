@@ -1,4 +1,4 @@
-import React, { createContext, useState, useEffect, useRef } from "react";
+import React, { createContext, useState, useEffect, useRef, useCallback } from "react";
 import { flushSync } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
@@ -50,6 +50,15 @@ export const AuthProvider = ({ children }) => {
     userRef.current = user;
   }, [user]);
 
+  // A session exists only when BOTH halves are present. A token with no user
+  // (a failed decrypt, a half-cleared storage) used to make /admin bounce to
+  // "/" while ProtectedRoute bounced "/" back to /admin — an endless loop that
+  // looked like "the login page won't open".
+  const hasSession = Boolean(token && user);
+
+  // Keep the Authorization header in step with the token. Separate from the
+  // socket effect below so a silent token refresh (see refreshSession) does
+  // not disconnect and reconnect the socket.
   useEffect(() => {
     if (token) {
       axiosInstance.defaults.headers.common[
@@ -58,10 +67,13 @@ export const AuthProvider = ({ children }) => {
     } else {
       delete axiosInstance.defaults.headers.common["Authorization"];
     }
+  }, [token]);
 
-    if (user) {
+  useEffect(() => {
+    const current = userRef.current;
+    if (hasSession && current) {
       socket.connect(); // Connect the socket
-      socket.emit("store-user", user); // Tell the server who is connected
+      socket.emit("store-user", current); // Tell the server who is connected
       // When socket reconnects (e.g., network hiccup), re-announce the user
       const onConnect = () => {
         socket.emit("store-user", userRef.current);
@@ -127,13 +139,53 @@ export const AuthProvider = ({ children }) => {
     return () => {
       socket.disconnect();
     };
-    // Intentionally NOT depending on `user` — see userRef above. This effect
-    // should only re-run on login/logout (token transitions), not on every
-    // in-session user object update (avatar/access pushes), so those pushes
-    // don't cause a disconnect/reconnect race on the very channel that just
-    // delivered them.
+    // Intentionally NOT depending on `user`/`token` — see userRef above. This
+    // effect should only re-run on login/logout (session transitions), not on
+    // every in-session user object update (avatar/access pushes) or token
+    // refresh, so those don't cause a disconnect/reconnect race on the very
+    // channel that just delivered them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [hasSession]);
+
+  // The axios interceptor fires this when the server rejects the token
+  // (expired / invalid). Storage is already wiped by then; we drop the
+  // in-memory session so route guards see "signed out" and send the user to
+  // the sign-in page instead of a dead dashboard.
+  useEffect(() => {
+    const onExpired = () => {
+      try { socket.disconnect(); } catch (_) {}
+      flushSync(() => {
+        setToken(null);
+        setUser(null);
+      });
+      delete axiosInstance.defaults.headers.common["Authorization"];
+      navigate("/admin", { replace: true });
+    };
+    window.addEventListener("auth:session-expired", onExpired);
+    return () => window.removeEventListener("auth:session-expired", onExpired);
+  }, [navigate]);
+
+  // Silent sliding-session refresh. The server signs tokens that expire
+  // `sessionTimeout` minutes after issue, so without this an HR user who was
+  // busy all day was still thrown out at the 8-hour mark. SessionManager
+  // calls it while the user is active; inactivity is still enforced there.
+  const refreshSession = useCallback(async () => {
+    const current = userRef.current;
+    if (!current || current.isDemo || current.userType === "demo") return false;
+    try {
+      const res = await axiosInstance.post("/users/refresh");
+      const fresh = res?.data?.token;
+      if (!fresh) return false;
+      secureSessionStore("token", fresh);
+      setToken(fresh);
+      axiosInstance.defaults.headers.common["Authorization"] = `Bearer ${fresh}`;
+      return true;
+    } catch (_) {
+      // A 401 here is handled by the interceptor (session expired); anything
+      // else is transient and the next tick will try again.
+      return false;
+    }
+  }, []);
 
   const login = async (credentials) => {
     const res = await axiosInstance.post("/users/login", credentials);
@@ -142,8 +194,10 @@ export const AuthProvider = ({ children }) => {
     // Persist to per-tab session storage for isolation
     secureSessionStore("token", token);
     secureSessionStore("user", user);
-    setToken(token);
+    // Batched into one render: route guards treat the session as live only
+    // once both halves are present, and the socket effect reads userRef.
     setUser(user);
+    setToken(token);
 
     axiosInstance.defaults.headers.common["Authorization"] = `Bearer ${token}`;
 
@@ -195,13 +249,16 @@ export const AuthProvider = ({ children }) => {
     secureSessionStore("user", updatedUser);
   };
 
-  const hasPermission = (permissions) => {
+  // Memoised on `user` so effects that list it as a dependency (HomePage's
+  // notification preloads) re-run only when permissions actually change, not
+  // on every provider render.
+  const hasPermission = useCallback((permissions) => {
     if (!user) return false;
     if (hasAdminBypass(user)) return true;
     if (!permissions || permissions.length === 0) return true; // No specific permission required
 
     return permissions.every((p) => user[p]);
-  };
+  }, [user]);
 
   const value = {
     user,
@@ -209,7 +266,8 @@ export const AuthProvider = ({ children }) => {
     login,
     logout,
     updateCurrentUser,
-    isAuthenticated: !!token,
+    refreshSession,
+    isAuthenticated: hasSession,
     hasPermission,
   };
 

@@ -295,6 +295,12 @@ export const getPublicDtrFormSettings = async (req, res) => {
       requiredHoursPerDay: Number(tk.requiredHoursPerDay ?? 10),
       lunchStart: tk.lunchStart || "12:00",
       lunchEnd: tk.lunchEnd || "13:00",
+      // The creditable window. Payroll (workbook DTR!F/G: MAX(in, 7:00) /
+      // MIN(out, 19:00)) never credits a 6:51 arrival before 7:00, so the form
+      // must not either — otherwise the Undertime column reads a few minutes
+      // less than the shortfall payroll actually deducts for.
+      flexiWindowStart: tk.flexiWindowStart || "07:00",
+      flexiWindowEnd: tk.flexiWindowEnd || "19:00",
     });
   } catch (error) {
     res.status(200).json({
@@ -302,6 +308,8 @@ export const getPublicDtrFormSettings = async (req, res) => {
       requiredHoursPerDay: 10,
       lunchStart: "12:00",
       lunchEnd: "13:00",
+      flexiWindowStart: "07:00",
+      flexiWindowEnd: "19:00",
     });
   }
 };

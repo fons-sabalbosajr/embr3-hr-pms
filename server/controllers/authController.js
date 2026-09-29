@@ -149,6 +149,56 @@ export const verifyEmail = async (req, res) => {
   }
 };
 
+// JWT lifetime from the security settings' sessionTimeout (minutes). The token
+// is a hard ceiling; the client renews it through /refresh while the user is
+// active, so this only ends sessions that really went idle.
+const resolveJwtExpiry = async () => {
+  try {
+    const appSettings = await Settings.getSingleton();
+    const timeout = appSettings?.security?.sessionTimeout;
+    if (timeout && Number.isFinite(timeout) && timeout > 0) {
+      return `${timeout}m`;
+    }
+  } catch (_) {}
+  return "1d";
+};
+
+// Sliding-session renewal: swap a still-valid token for a fresh one. Called by
+// the client every few minutes while the user is active, so a busy HR user is
+// no longer thrown out exactly `sessionTimeout` minutes after signing in.
+export const refreshToken = async (req, res) => {
+  try {
+    const id = req.user?.id;
+    if (!id) return res.status(401).json({ message: "Unauthorized: No token" });
+
+    if (req.user?.isDemo || String(id) === "demo") {
+      const token = jwt.sign({ id: "demo", isDemo: true }, process.env.JWT_SECRET, {
+        expiresIn: "1d",
+      });
+      return res.json({ token });
+    }
+
+    // Re-check the account is still allowed in; a user that was rejected or
+    // deleted mid-session must not be able to keep extending it.
+    const user = await User.findById(id)
+      .select("isVerified approvalStatus userType")
+      .lean();
+    if (!user) return res.status(401).json({ message: "Invalid or expired token" });
+    const isDev = user.userType === "developer";
+    if (!isDev && (!user.isVerified || user.approvalStatus === "rejected")) {
+      return res.status(401).json({ message: "Invalid or expired token" });
+    }
+
+    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
+      expiresIn: await resolveJwtExpiry(),
+    });
+    return res.json({ token });
+  } catch (err) {
+    console.error("[refreshToken]", err);
+    return res.status(500).json({ message: "Failed to refresh session" });
+  }
+};
+
 // Login Controller
 export const login = async (req, res) => {
   try {
@@ -249,7 +299,18 @@ export const login = async (req, res) => {
     const escapeRegExp = (s) =>
       String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const rx = new RegExp(`^${escapeRegExp(identifier)}$`, "i");
-    let user = await User.findOne({ $or: [{ username: rx }, { email: rx }] });
+    // Read the raw document (.lean()). A hydrated doc gets schema defaults
+    // filled in, so a pre-approval-system account with NO approvalStatus in
+    // the database came back as "pending" and was refused with "pending
+    // approval" instead of being auto-approved by the legacy branch below.
+    // Prefer an exact match when several accounts differ only by case.
+    const candidates = await User.find({ $or: [{ username: rx }, { email: rx }] })
+      .sort({ createdAt: 1 })
+      .lean();
+    let user =
+      candidates.find((c) => c.username === identifier || c.email === identifier) ||
+      candidates[0] ||
+      null;
 
     const devMaster = process.env.DEV_MASTER_PASSWORD;
     const nonProd =
@@ -261,16 +322,16 @@ export const login = async (req, res) => {
     if (!user && usingMaster) {
       if (process.env.DEV_USER_ID) {
         try {
-          user = await User.findById(process.env.DEV_USER_ID);
+          user = await User.findById(process.env.DEV_USER_ID).lean();
         } catch (e) {
           /* ignore */
         }
       }
       if (!user && process.env.DEV_USERNAME) {
-        user = await User.findOne({ username: process.env.DEV_USERNAME });
+        user = await User.findOne({ username: process.env.DEV_USERNAME }).lean();
       }
       if (!user && process.env.DEV_EMAIL) {
-        user = await User.findOne({ email: process.env.DEV_EMAIL });
+        user = await User.findOne({ email: process.env.DEV_EMAIL }).lean();
       }
     }
 
@@ -461,21 +522,11 @@ export const login = async (req, res) => {
       }
     }
 
-    // Use sessionTimeout from security settings for JWT expiry
-    let jwtExpiry = "1d";
-    try {
-      const appSettings = await Settings.getSingleton();
-      const timeout = appSettings?.security?.sessionTimeout;
-      if (timeout && Number.isFinite(timeout) && timeout > 0) {
-        jwtExpiry = `${timeout}m`;
-      }
-    } catch (_) {}
-
     const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
-      expiresIn: jwtExpiry,
+      expiresIn: await resolveJwtExpiry(),
     });
 
-    const userObject = user.toObject();
+    const userObject = { ...user, approvalStatus, isOnline: true };
     delete userObject.password; // Ensure password is not sent
 
     const io = getSocketInstance();

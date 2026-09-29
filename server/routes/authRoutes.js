@@ -21,6 +21,7 @@ import {
   approveSignup,
   rejectSignup,
   deleteUser,
+  refreshToken,
 } from '../controllers/authController.js';
 import verifyToken from '../middleware/authMiddleware.js';
 import multer from 'multer';
@@ -47,6 +48,8 @@ router.post('/reset-password/:token', resetPassword);
 router.post('/dev-reset', devResetPassword);
 
 // Authenticated routes
+// Sliding-session renewal (see SessionManager on the client)
+router.post('/refresh', verifyToken, refreshToken);
 router.put('/profile', verifyToken, updateUserProfile);
 // Alias routes matching existing front-end expectations
 router.put('/users/profile', verifyToken, updateUserProfile);

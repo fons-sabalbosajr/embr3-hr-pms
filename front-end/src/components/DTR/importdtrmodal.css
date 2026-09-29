@@ -25,3 +25,10 @@
   line-height: 20px;
   font-size: 11px;
 }
+/* Names VERA completed from the employee record (matched by AC-No) */
+.import-dtr-autoname .ant-tag {
+  font-size: 10px;
+  line-height: 16px;
+  padding-inline: 4px;
+  margin-inline-end: 0;
+}
