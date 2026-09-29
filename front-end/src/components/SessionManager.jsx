@@ -9,12 +9,19 @@ import { useTheme } from "../context/ThemeContext";
  * Shows a warning 60 seconds before logging out.
  */
 const SessionManager = () => {
-  const { isAuthenticated, logout, user } = useAuth();
+  const { isAuthenticated, logout, user, refreshSession } = useAuth();
   const { appSettings } = useTheme();
   const lastActivityRef = useRef(Date.now());
+  const lastRefreshRef = useRef(Date.now());
   const warningShownRef = useRef(false);
   const timerRef = useRef(null);
   const modalRef = useRef(null);
+
+  // How often to renew the server token while the user is active. The token
+  // itself expires `sessionTimeout` minutes after it was issued, so renewing
+  // well inside that window keeps a busy user signed in all day while an idle
+  // one still times out below.
+  const REFRESH_EVERY_MS = 10 * 60 * 1000;
 
   // Don't enforce timeout on demo users
   const isDemo = user?.isDemo || user?.userType === "demo";
@@ -44,9 +51,19 @@ const SessionManager = () => {
     const events = ["mousedown", "keydown", "scroll", "touchstart", "click"];
     events.forEach((evt) => window.addEventListener(evt, resetActivity, { passive: true }));
 
+    lastRefreshRef.current = Date.now();
+
     timerRef.current = setInterval(() => {
       const idle = Date.now() - lastActivityRef.current;
       const remaining = timeoutMs - idle;
+
+      // Sliding session: the user has been active since the last renewal, so
+      // ask the server for a fresh token before the current one lapses.
+      const sinceRefresh = Date.now() - lastRefreshRef.current;
+      if (sinceRefresh >= REFRESH_EVERY_MS && idle < REFRESH_EVERY_MS) {
+        lastRefreshRef.current = Date.now();
+        refreshSession?.();
+      }
 
       if (remaining <= 0) {
         // Time's up — log out
@@ -75,7 +92,7 @@ const SessionManager = () => {
       import("sweetalert2").then(({ default: Swal }) => Swal.close());
       modalRef.current = null;
     };
-  }, [isAuthenticated, timeoutMs, isDemo, logout, resetActivity]);
+  }, [isAuthenticated, timeoutMs, isDemo, logout, resetActivity, refreshSession, REFRESH_EVERY_MS]);
 
   return null; // purely logic, no UI
 };

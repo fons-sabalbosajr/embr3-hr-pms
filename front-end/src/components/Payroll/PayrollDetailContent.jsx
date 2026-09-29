@@ -401,7 +401,7 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
       {/* ── Compact summary table ── */}
       <Descriptions
         size="small"
-        column={2}
+        column={{ xs: 1, sm: 2 }}
         bordered
         style={{ marginBottom: 12, fontSize: 12 }}
       >
@@ -787,6 +787,21 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
         );
       },
     },
+    {
+      // WHY the day came out the way it did ("Incomplete DTR punches", "No
+      // biometric record", "Holiday — with pay"). The engine already says it;
+      // leaving it off the table meant HR had to infer a full-day deduction
+      // from a 3-punch row on their own.
+      title: "Remarks",
+      dataIndex: "remarks",
+      key: "remarks",
+      width: 200,
+      render: (v, r) => (
+        <span className="payroll-day-remarks">
+          {v || (r.label ? r.label : "—")}
+        </span>
+      ),
+    },
     // Only present when the caller supplies a save handler, so the read-only
     // payroll views are unchanged.
     ...(onEditDay
@@ -848,6 +863,47 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
         pagination={false}
         scroll={{ x: "max-content", y: 460 }}
         locale={{ emptyText: "No daily records in this cut-off." }}
+        // Totals for the two columns HR reconciles against the summary: the
+        // deduction minutes tie to "Late / Undertime" + absences, the peso
+        // column to Late + Absence deductions. Per-day amounts are rounded
+        // individually, so this can differ from the summary by a few centavos —
+        // never by pesos.
+        summary={(data) => {
+          const mins = data.reduce((s, d) => s + (Number(d.deductionMinutes) || 0), 0);
+          const amt = data.reduce((s, d) => s + (Number(d.deductionAmount) || 0), 0);
+          const rendered = data.reduce((s, d) => s + (Number(d.renderedMinutes) || 0), 0);
+          // Column indexes: Date, Type, In, Break Out, Break In, Out, Source,
+          // Rendered, Deduction, Amount, Remarks[, Edit]
+          return (
+            <Table.Summary fixed>
+              <Table.Summary.Row>
+                <Table.Summary.Cell index={0} colSpan={7}>
+                  <Text strong style={cellStyle}>
+                    Totals ({data.length} day{data.length === 1 ? "" : "s"})
+                  </Text>
+                </Table.Summary.Cell>
+                <Table.Summary.Cell index={7} align="right">
+                  <Text strong style={cellStyle}>{minutesToHM(rendered)}</Text>
+                </Table.Summary.Cell>
+                <Table.Summary.Cell index={8} align="right">
+                  <Text strong type={mins > 0 ? "danger" : undefined} style={cellStyle}>
+                    {minutesToHM(mins)}
+                  </Text>
+                </Table.Summary.Cell>
+                <Table.Summary.Cell index={9} align="right">
+                  <Text strong type={amt > 0 ? "danger" : undefined} style={cellStyle}>
+                    {peso(amt)}
+                  </Text>
+                </Table.Summary.Cell>
+                <Table.Summary.Cell index={10} colSpan={onEditDay ? 2 : 1}>
+                  <Text type="secondary" style={{ fontSize: 11 }}>
+                    = Late {peso(row.lateDeduction)} + Absence {peso(row.absenceDeduction)}
+                  </Text>
+                </Table.Summary.Cell>
+              </Table.Summary.Row>
+            </Table.Summary>
+          );
+        }}
       />
     </>
   );

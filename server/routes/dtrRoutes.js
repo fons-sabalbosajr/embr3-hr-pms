@@ -5,10 +5,39 @@ import { getRecentAttendance, getLogsByAcNo, logDTRGeneration } from "../control
 import { invalidateAttendanceSummary } from "../controllers/attendanceSummaryController.js";
 import verifyToken from "../middleware/authMiddleware.js";
 import { requirePermissions } from "../middleware/permissionMiddleware.js";
+import {
+  buildAcNoNameMap,
+  fillMissingNames,
+  normalizeAcNo,
+} from "../utils/acNoResolver.js";
 
 const router = express.Router();
 
 router.use(verifyToken);
+
+// Resolve biometric AC-Nos to employee names for the import preview, so a
+// device export with a blank Name column can be completed before it is saved.
+// Body: { acNos: ["12", "0034", ...] } → data keyed by the AC-No as given.
+router.post("/resolve-names", requirePermissions(["canProcessDTR"]), async (req, res) => {
+  try {
+    const list = Array.isArray(req.body?.acNos) ? req.body.acNos : [];
+    const wanted = [...new Set(list.map((v) => String(v ?? "").trim()).filter(Boolean))];
+    if (!wanted.length) return res.json({ success: true, data: {}, unmatched: [] });
+
+    const map = await buildAcNoNameMap();
+    const data = {};
+    const unmatched = [];
+    for (const raw of wanted) {
+      const hit = map.get(normalizeAcNo(raw));
+      if (hit) data[raw] = hit;
+      else unmatched.push(raw);
+    }
+    return res.json({ success: true, data, unmatched });
+  } catch (err) {
+    console.error("[resolve-names]", err);
+    return res.status(500).json({ success: false, message: "Failed to resolve AC-Nos" });
+  }
+});
 
 router.get(
   "/recent-daily-attendance",
@@ -37,6 +66,16 @@ router.post("/upload", requirePermissions(["canProcessDTR"]), async (req, res) =
       "Cache-Control": "no-cache",
       Connection: "keep-alive",
     });
+
+    // Complete blank Name cells from the employee list by AC-No. The preview
+    // already does this in the browser; repeating it here covers rows that
+    // were edited after the preview ran and any client that posts directly.
+    let nameFill = { autoNamed: 0, unresolved: [] };
+    try {
+      nameFill = fillMissingNames(rows, await buildAcNoNameMap());
+    } catch (e) {
+      console.warn("[dtr/upload] AC-No name resolution skipped:", e.message);
+    }
 
     // Create DTRData header record
     const dtrData = await DTRData.create({
@@ -95,7 +134,12 @@ router.post("/upload", requirePermissions(["canProcessDTR"]), async (req, res) =
 
     // Final completion event
     res.write(
-      `data: ${JSON.stringify({ done: true, message: "Upload completed" })}\n\n`
+      `data: ${JSON.stringify({
+        done: true,
+        message: "Upload completed",
+        autoNamed: nameFill.autoNamed,
+        unresolvedAcNos: nameFill.unresolved,
+      })}\n\n`
     );
     res.end();
   } catch (err) {

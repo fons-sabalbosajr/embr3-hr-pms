@@ -405,13 +405,45 @@ async function buildPayrollRows({
   /** Does a deduction configured for `when` apply to this payroll range? */
   const appliesToThisCutoff = (when) => periodCutoffSlots.has(when || "every");
 
+  // Deduction names are matched case- and space-insensitively so "Pag-IBIG",
+  // "PAG-IBIG" and "Pag-ibig " are one deduction, not three.
+  const dedKey = (name) => String(name || "").toLowerCase().replace(/[\s._-]+/g, "");
+
   const buildDeductionRules = (salary, emp) => {
+    // An employee-specific amount REPLACES the catalog default of the same name
+    // rather than stacking on it. Previously both were applied, so an employee
+    // with their own "Pag-IBIG" record on top of the default "Pag-IBIG" lost
+    // the deduction twice — a quiet 50 / 100 peso shortfall in net pay that
+    // never showed up as an error.
+    const employeeRules = [];
+    for (const d of empDeductionsByEmp.get(String(emp?._id)) || []) {
+      if (!appliesToThisCutoff(d.cutoffApplication)) continue;
+      employeeRules.push({
+        name: d.name,
+        category: d.category || "Employee",
+        method: d.calculationType === "percentage" ? "percentage" : "fixed",
+        amount: Number(d.amount) || 0,
+        percentage: Number(d.percentage) || 0,
+        cutoffApplication: d.cutoffApplication || "every",
+        source: "employee",
+      });
+    }
+    // Legacy simple per-salary deductions (name + amount) — only when the same
+    // deduction has not since been configured on the Deductions page.
+    for (const d of salary?.deductions || []) {
+      if (!d || !d.name) continue;
+      if (employeeRules.some((r) => dedKey(r.name) === dedKey(d.name))) continue;
+      employeeRules.push({ name: d.name, category: "Employee", method: "fixed", amount: Number(d.amount) || 0, source: "employee" });
+    }
+    const overriddenByEmployee = new Set(employeeRules.map((r) => dedKey(r.name)));
+
     const rules = [];
     for (const dt of deductionTypes) {
       if (dt.enabled === false) continue;
       if (!dt.isDefault) continue; // only mandatory/default deductions auto-apply
       if (dt.applicableTo && dt.applicableTo !== "Both" && salary?.salaryType && dt.applicableTo !== salary.salaryType) continue;
       if (!appliesToThisCutoff(dt.cutoffApplication)) continue;
+      if (overriddenByEmployee.has(dedKey(dt.name))) continue; // employee's own figure wins
       const method = dt.calculationType === "percentage" ? "percentage" : "fixed";
       rules.push({
         name: dt.name,
@@ -423,24 +455,7 @@ async function buildPayrollRows({
         source: "system",
       });
     }
-    // Per-employee configured deductions (individual SSS, cash advances, etc.).
-    for (const d of empDeductionsByEmp.get(String(emp?._id)) || []) {
-      if (!appliesToThisCutoff(d.cutoffApplication)) continue;
-      rules.push({
-        name: d.name,
-        category: d.category || "Employee",
-        method: d.calculationType === "percentage" ? "percentage" : "fixed",
-        amount: Number(d.amount) || 0,
-        percentage: Number(d.percentage) || 0,
-        cutoffApplication: d.cutoffApplication || "every",
-        source: "employee",
-      });
-    }
-    // Legacy simple per-salary deductions (name + amount).
-    for (const d of salary?.deductions || []) {
-      if (d && d.name) rules.push({ name: d.name, category: "Employee", method: "fixed", amount: Number(d.amount) || 0, source: "employee" });
-    }
-    return rules;
+    return [...rules, ...employeeRules];
   };
 
   // ── Approved leaves and offsets (CTO) ────────────────────────────────────

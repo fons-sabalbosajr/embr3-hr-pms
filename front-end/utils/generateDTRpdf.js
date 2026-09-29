@@ -293,15 +293,20 @@ function timeToMinutes(v, assumeAfternoon = false) {
 /**
  * Undertime for one day, in whole minutes.
  *
- * Sessions are clamped to the lunch break exactly as the payroll engine's
- * `computeDay()` does, so the figure printed on the form is the same shortfall
- * payroll deducts for. A day with no punches at all is NOT undertime — it is an
+ * Sessions are clamped to the lunch break AND to the creditable flexi window
+ * exactly as the payroll engine's `computeDay()` does (workbook DTR!F/G:
+ * MAX(in, 7:00) … MIN(out, 19:00)), so the figure printed on the form is the
+ * same shortfall payroll deducts for. Without the window clamp a 6:51 arrival
+ * was credited nine minutes the payroll never paid, and HR reconciling the
+ * printed form against the payroll register found the register "short" by a
+ * few pesos a day. A day with no punches at all is NOT undertime — it is an
  * absence, and the form's Undertime column is not where an absence belongs.
  */
 function computeUndertimeMinutes(
   { amIn, amOut, pmIn, pmOut },
   requiredMinutes,
-  lunch = { start: 12 * 60, end: 13 * 60 }
+  lunch = { start: 12 * 60, end: 13 * 60 },
+  window = { start: 7 * 60, end: 19 * 60 }
 ) {
   const tIn = timeToMinutes(amIn);
   const tOut = timeToMinutes(amOut, true);
@@ -309,15 +314,20 @@ function computeUndertimeMinutes(
   const tOut2 = timeToMinutes(pmOut, true);
   if (tIn === null && tOut === null && tIn2 === null && tOut2 === null) return 0;
 
-  const morning = tIn !== null ? Math.max(0, Math.min(tOut ?? lunch.start, lunch.start) - tIn) : 0;
+  const morning =
+    tIn !== null
+      ? Math.max(0, Math.min(tOut ?? lunch.start, lunch.start) - Math.max(tIn, window.start))
+      : 0;
   const afternoon =
-    tOut2 !== null ? Math.max(0, tOut2 - Math.max(tIn2 ?? lunch.end, lunch.end)) : 0;
+    tOut2 !== null
+      ? Math.max(0, Math.min(tOut2, window.end) - Math.max(tIn2 ?? lunch.end, lunch.end))
+      : 0;
 
   const rendered = morning + afternoon;
   return Math.max(0, Math.round(requiredMinutes - rendered));
 }
 
-/** Required minutes and the lunch window, from office settings. */
+/** Required minutes, the lunch break and the creditable window, from office settings. */
 function resolveUndertimeBasis(dtrFormSettings) {
   const hm = (v, fallback) => {
     const m = String(v || "").match(/^(\d{1,2}):(\d{2})$/);
@@ -330,6 +340,10 @@ function resolveUndertimeBasis(dtrFormSettings) {
     lunch: {
       start: hm(dtrFormSettings?.lunchStart, 12 * 60),
       end: hm(dtrFormSettings?.lunchEnd, 13 * 60),
+    },
+    window: {
+      start: hm(dtrFormSettings?.flexiWindowStart, 7 * 60),
+      end: hm(dtrFormSettings?.flexiWindowEnd, 19 * 60),
     },
   };
 }
@@ -565,7 +579,7 @@ async function buildForm48Data({ employee, dtrLogs, selectedRecord, dtrFormSetti
     fetchWfhDaySet(employee, start, end),
   ]);
 
-  const { requiredMinutes, lunch } = resolveUndertimeBasis(dtrFormSettings);
+  const { requiredMinutes, lunch, window: creditWindow } = resolveUndertimeBasis(dtrFormSettings);
 
   const startOfMonth = start.startOf("month");
   const endOfMonth = start.endOf("month");
@@ -690,7 +704,7 @@ async function buildForm48Data({ employee, dtrLogs, selectedRecord, dtrFormSetti
       dayOfWeek !== 0 &&
       dayOfWeek !== 6;
     const utMins = countsForUndertime
-      ? computeUndertimeMinutes({ amIn, amOut, pmIn, pmOut }, requiredMinutes, lunch)
+      ? computeUndertimeMinutes({ amIn, amOut, pmIn, pmOut }, requiredMinutes, lunch, creditWindow)
       : 0;
 
     const rowHasLogs = isInCutOff && hasLogs;

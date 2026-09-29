@@ -647,6 +647,13 @@ export default function PayrollPage({ embedded = false }) {
   // aligned with tabular figures so columns line up digit-for-digit, and the
   // numeric columns are sortable because "who was deducted the most?" is the
   // first question HR asks of this screen.
+  //
+  // No column is hidden by viewport breakpoint. The table scrolls sideways
+  // inside its own card, and the alternative — antd's `responsive` — silently
+  // dropped "Other" and "Total" deductions below 1200px (a 1366px laptop at
+  // 125% scaling is 1093px), so HR saw Late + Absence + Tax not add up to the
+  // net pay and reported the payroll as "missing" the 20–50 pesos of SSS /
+  // Pag-IBIG that were simply off-screen.
   const money = (v, { strong = false, danger = false } = {}) => (
     <span
       className="payroll-num"
@@ -726,7 +733,6 @@ export default function PayrollPage({ embedded = false }) {
           title: "Records",
           key: "records",
           width: 104,
-          responsive: ["lg"],
           render: (_, r) => {
             const parts = [
               ["biometric", r.biometricDays || 0],
@@ -766,7 +772,6 @@ export default function PayrollPage({ embedded = false }) {
           key: "paidNonWork",
           width: 104,
           align: "right",
-          responsive: ["xl"],
           sorter: numSorter("paidExcusedDays"),
           render: (_, r) => {
             const parts = PAID_NONWORK_PARTS.map(([key, label]) => [label, r[key] || 0]).filter(
@@ -867,7 +872,6 @@ export default function PayrollPage({ embedded = false }) {
           key: "otherDeductions",
           width: 106,
           align: "right",
-          responsive: ["xl"],
           sorter: numSorter("otherDeductions"),
           render: (v, r) => (r.disabled ? "—" : money(v || 0, { danger: !!v })),
         },
@@ -877,7 +881,6 @@ export default function PayrollPage({ embedded = false }) {
           key: "taxAmount",
           width: 100,
           align: "right",
-          responsive: ["md"],
           sorter: numSorter("taxAmount"),
           render: (v, r) =>
             r.disabled ? (
@@ -896,7 +899,6 @@ export default function PayrollPage({ embedded = false }) {
           key: "totalDeductions",
           width: 112,
           align: "right",
-          responsive: ["lg"],
           sorter: numSorter("totalDeductions"),
           render: (v, r) => (r.disabled ? "—" : money(v || 0, { danger: !!v })),
         },
@@ -914,7 +916,6 @@ export default function PayrollPage({ embedded = false }) {
           key: "monthlyRate",
           width: 110,
           align: "right",
-          responsive: ["lg"],
           sorter: numSorter("monthlyRate"),
           render: (v, r) =>
             r.disabled ? (
@@ -938,7 +939,6 @@ export default function PayrollPage({ embedded = false }) {
           key: "premium",
           width: 100,
           align: "right",
-          responsive: ["xl"],
           sorter: numSorter("premium"),
           render: (v, r) => (r.disabled ? "—" : money(v || 0)),
         },
@@ -948,7 +948,6 @@ export default function PayrollPage({ embedded = false }) {
           key: "grossPay",
           width: 112,
           align: "right",
-          responsive: ["lg"],
           sorter: numSorter("grossPay"),
           render: (v, r) => (r.disabled ? "—" : money(v)),
         },
@@ -978,7 +977,6 @@ export default function PayrollPage({ embedded = false }) {
       title: "Status",
       key: "status",
       width: 104,
-      responsive: ["md"],
       render: (_, r) => (
         <Space direction="vertical" size={2}>
           <Tag color={STATUS_COLORS[r.payrollStatus] || "default"} className="payroll-minitag">

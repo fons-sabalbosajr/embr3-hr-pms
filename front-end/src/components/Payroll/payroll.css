@@ -637,3 +637,14 @@
 .payroll-page-table .ant-table-column-sort .ant-table-column-sorter {
   opacity: 1;
 }
+
+/* Daily breakdown: the engine's per-day explanation wraps rather than
+   stretching the row, so a long "Rest day — Ninoy Aquino Day" stays readable. */
+.payroll-day-remarks {
+  font-size: 11px;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.3;
+  display: inline-block;
+  max-width: 220px;
+}
