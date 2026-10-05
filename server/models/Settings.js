@@ -387,6 +387,18 @@ const settingsSchema = new mongoose.Schema({
   dtrForm: {
     // Label under the immediate supervisor signature line.
     supervisorLabel: { type: String, default: "Section Incharge/Supervisor" },
+    // Which Undertime figures the form prints. The columns and the Total row
+    // are part of CS Form 48 and always drawn; a hidden figure leaves its cells
+    // blank for HR to fill in by hand. The value is still computed either way.
+    //   both   per-day hours/minutes and the period total
+    //   total  the period total only
+    //   daily  per-day figures only
+    //   none   nothing — every undertime cell blank
+    undertimeDisplay: {
+      type: String,
+      enum: ["both", "total", "daily", "none"],
+      default: "both",
+    },
   },
 
   // ── Organizational chart (Dashboard) ──

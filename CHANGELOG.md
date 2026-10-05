@@ -6,6 +6,17 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+- Settings › Payroll & Timekeeping › DTR Generation › "Undertime printed on
+  the form": per day and period total (default), period total only, per day
+  only, or hidden. Hidden figures leave their cells blank; the Undertime
+  columns and the Total row are still drawn, and payroll deductions are not
+  affected. Applies to single, batch and public-preview DTR forms.
+
+### Fixed
+- `PUT /api/settings/dtr-form` rewrote the whole `dtrForm` block from the
+  supervisor label alone; it now keeps the undertime choice when it isn't sent.
+
 ## [1.2.2] - 2026-09-29
 
 ### Changed

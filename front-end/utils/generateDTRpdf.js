@@ -781,8 +781,18 @@ async function buildForm48Data({ employee, dtrLogs, selectedRecord, dtrFormSetti
  * @param {jsPDF} doc
  * @param {number} x  left edge of the column (FORM48.columnOrigins[0|1])
  */
-function renderForm48Column(doc, x, { employee, data, supervisorName, supervisorLabel }) {
+function renderForm48Column(
+  doc,
+  x,
+  { employee, data, supervisorName, supervisorLabel, undertimeDisplay = "both" }
+) {
   const { cutOffText, rows, trainingBlocks, remarks, totalUtMins = 0 } = data;
+  // Settings > DTR Generation decides which undertime figures are printed. A
+  // hidden figure only blanks its cells — the grid and the Total row stay, as
+  // they are part of the official form.
+  const showDailyUt = undertimeDisplay === "both" || undertimeDisplay === "daily";
+  const showTotalUt = undertimeDisplay === "both" || undertimeDisplay === "total";
+  const isUtKey = (key) => key === "utHours" || key === "utMinutes";
   const W = FORM48.tableWidth;
   const centerX = x + W / 2;
   const right = x + W;
@@ -875,14 +885,18 @@ function renderForm48Column(doc, x, { employee, data, supervisorName, supervisor
     // Undertime (late + undertime) per day and for the period, in hours and
     // minutes. Each day's figure is the same clamped shortfall the payroll
     // engine deducts (see computeUndertimeMinutes), so the form reconciles with
-    // the payroll register. Days without a shortfall stay blank; the Total row
-    // always prints, so "0 / 0" certifies a period with no undertime.
+    // the payroll register. Days without a shortfall stay blank; when shown,
+    // the period total always prints, so "0 / 0" certifies no undertime.
     body: [
-      ...rows.map((row) => FORM48_COLUMNS.map((col) => row[col.dataKey])),
+      ...rows.map((row) =>
+        FORM48_COLUMNS.map((col) =>
+          !showDailyUt && isUtKey(col.dataKey) ? "" : row[col.dataKey]
+        )
+      ),
       [
         { content: "Total", colSpan: 5 },
-        String(Math.floor(totalUtMins / 60)),
-        String(totalUtMins % 60),
+        showTotalUt ? String(Math.floor(totalUtMins / 60)) : "",
+        showTotalUt ? String(totalUtMins % 60) : "",
       ],
     ],
     styles: {
@@ -1195,6 +1209,7 @@ export async function generateDTRPdf({
     data,
     supervisorName: resolveSupervisorName(signatories, employee),
     supervisorLabel: dtrFormSettings.supervisorLabel || "Section Incharge/Supervisor",
+    undertimeDisplay: dtrFormSettings.undertimeDisplay,
   });
 
   const pdfBlob = doc.output("blob");
@@ -1253,6 +1268,7 @@ export async function generateBatchDTRPdf(printerTray) {
       }),
       supervisorName: resolveSupervisorName(signatories, item.employee),
       supervisorLabel,
+      undertimeDisplay: dtrFormSettings.undertimeDisplay,
     });
   }
 

@@ -5,6 +5,10 @@ import AuditLog from "../models/AuditLog.js";
 import { validatePayrollSettings } from "../utils/payrollSettings.js";
 import dayjs from "dayjs";
 
+// Which Undertime figures the generated DTR form prints (Settings.dtrForm).
+const UNDERTIME_DISPLAY = ["both", "total", "daily", "none"];
+const normalizeUndertimeDisplay = (v) => (UNDERTIME_DISPLAY.includes(v) ? v : "both");
+
 // @desc    Get application settings
 // @route   GET /api/settings
 // @access  Private (Admin)
@@ -181,6 +185,7 @@ export const updateSettings = async (req, res) => {
     if (body.dtrForm) {
       const curDtrForm = oldSettings?.dtrForm || {};
       body.dtrForm = { ...curDtrForm, ...body.dtrForm };
+      body.dtrForm.undertimeDisplay = normalizeUndertimeDisplay(body.dtrForm.undertimeDisplay);
     }
 
     const settings = await Settings.findOneAndUpdate(
@@ -262,6 +267,10 @@ export const updateDtrFormSettings = async (req, res) => {
         b.supervisorLabel !== undefined
           ? String(b.supervisorLabel || "Section Incharge/Supervisor").trim()
           : cur.supervisorLabel || "Section Incharge/Supervisor",
+      // Carried over when not sent: this $set replaces the whole subdocument.
+      undertimeDisplay: normalizeUndertimeDisplay(
+        b.undertimeDisplay !== undefined ? b.undertimeDisplay : cur.undertimeDisplay
+      ),
     };
     const updated = await Settings.findOneAndUpdate(
       { singleton: "singleton" },
@@ -287,6 +296,7 @@ export const getPublicDtrFormSettings = async (req, res) => {
     const tk = s?.timekeeping || {};
     res.status(200).json({
       supervisorLabel: f.supervisorLabel || "Section Incharge/Supervisor",
+      undertimeDisplay: normalizeUndertimeDisplay(f.undertimeDisplay),
       // CS Form No. 48 has an Undertime column, and the shortfall printed there
       // has to be the same one payroll deducts for — so the form generator needs
       // the required hours and the lunch window it is measured against, not a
@@ -305,6 +315,7 @@ export const getPublicDtrFormSettings = async (req, res) => {
   } catch (error) {
     res.status(200).json({
       supervisorLabel: "Section Incharge/Supervisor",
+      undertimeDisplay: "both",
       requiredHoursPerDay: 10,
       lunchStart: "12:00",
       lunchEnd: "13:00",

@@ -120,7 +120,15 @@ const REPORT_DEFAULTS = {
 
 const DTR_FORM_DEFAULTS = {
   supervisorLabel: "Section Incharge/Supervisor",
+  undertimeDisplay: "both",
 };
+
+const UNDERTIME_DISPLAY_OPTIONS = [
+  { label: "Per day and period total", value: "both" },
+  { label: "Period total only", value: "total" },
+  { label: "Per day only (no total)", value: "daily" },
+  { label: "Hidden — leave blank to fill in by hand", value: "none" },
+];
 
 // Free-text DTR markers HR types in View DTR, and how payroll treats each.
 const DAY_STATUS_META = [
@@ -204,6 +212,7 @@ export default function TimekeepingSettings() {
       ...Object.fromEntries(Object.keys(REPORT_DEFAULTS).map((k) => [`report_${k}`, rep[k]])),
       // DTR form
       supervisorLabel: df.supervisorLabel,
+      undertimeDisplay: df.undertimeDisplay,
     });
   };
 
@@ -283,6 +292,7 @@ export default function TimekeepingSettings() {
       },
       dtrForm: {
         supervisorLabel: (values.supervisorLabel || "Section Incharge/Supervisor").trim(),
+        undertimeDisplay: values.undertimeDisplay || "both",
       },
     };
 
@@ -859,6 +869,24 @@ export default function TimekeepingSettings() {
             tooltip="Text printed under the supervisor signature line."
           >
             <Input placeholder="Section Incharge/Supervisor" allowClear />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Divider orientation="left">Undertime Column</Divider>
+      <Text type="secondary">
+        Choose which undertime figures (hours and minutes) are printed on the generated DTR form.
+        The Undertime columns and the Total row are part of CS Form 48 and are always drawn — a
+        hidden figure is simply left blank. Payroll deductions are not affected.
+      </Text>
+      <Row gutter={16} style={{ marginTop: 12 }}>
+        <Col xs={24} md={12}>
+          <Form.Item
+            name="undertimeDisplay"
+            label="Undertime printed on the form"
+            tooltip="Applies to single and batch DTR printing, including the employee DTR preview."
+          >
+            <Select options={UNDERTIME_DISPLAY_OPTIONS} />
           </Form.Item>
         </Col>
       </Row>
