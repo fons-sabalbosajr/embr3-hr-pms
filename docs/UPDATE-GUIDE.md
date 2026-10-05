@@ -39,6 +39,12 @@ git tag.
 
 ## Standard Update Workflow
 
+For the new normal path, use the one-command release guide:
+[APP-UPDATE-RELEASE.md](APP-UPDATE-RELEASE.md).
+
+The detailed manual workflow remains below for troubleshooting, emergency
+deploys and cases where you need to understand each step.
+
 ### Step 1 — Work on UAT, then merge into main (local, VS Code)
 
 ```bash
@@ -53,6 +59,14 @@ git merge --ff-only UAT        # or: git merge --no-ff UAT
 ```
 
 ### Step 2 — Cut a release (local)
+
+Preferred:
+
+```powershell
+.\scripts\release.ps1 -Version 1.1.1 -Summary "Short release summary"
+```
+
+Manual equivalent:
 
 ```bash
 V=1.1.1                                   # pick the next version (table above)

@@ -111,6 +111,7 @@ See the `.env.example` files in each sub-project:
 - [Server README](server/README.md) — API endpoints, storage, email, avatar flow
 - [Front-End README](front-end/README.md) — Components, secure storage, conventions
 - [Landing README](landing/README.md) — Public landing page
+- [docs/APP-UPDATE-RELEASE.md](docs/APP-UPDATE-RELEASE.md) — One-command release workflow
 - [docs/UPDATE-GUIDE.md](docs/UPDATE-GUIDE.md) — Day-to-day VPS update workflow
 - [docs/DEPLOYMENT-PRODUCTION.md](docs/DEPLOYMENT-PRODUCTION.md) — Generic production checklist
 

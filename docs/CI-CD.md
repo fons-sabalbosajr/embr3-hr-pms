@@ -16,8 +16,13 @@ release shows as a red run instead of a silent 502.
 
 ## Day-to-day: shipping a release
 
-Steps 1 and 2 of [UPDATE-GUIDE.md](UPDATE-GUIDE.md) are unchanged. The
-final push is what deploys:
+Use [APP-UPDATE-RELEASE.md](APP-UPDATE-RELEASE.md) for the one-command release:
+
+```powershell
+.\scripts\release.ps1 -Version 1.2.3 -Summary "Short release summary"
+```
+
+The final push from that script is what deploys:
 
 ```bash
 git push origin main --follow-tags

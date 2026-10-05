@@ -8,14 +8,16 @@ system — so start here.
 
 | If you are… | Read | Environment |
 |---|---|---|
-| Updating the **live system** | **[UPDATE-GUIDE.md](UPDATE-GUIDE.md)** | Hostinger VPS · `embr3-onlinesystems.cloud` |
+| Releasing the already-updated app | **[APP-UPDATE-RELEASE.md](APP-UPDATE-RELEASE.md)** | One local command → GitHub Actions → Hostinger VPS |
+| Updating the **live system** manually | [UPDATE-GUIDE.md](UPDATE-GUIDE.md) | Hostinger VPS · `embr3-onlinesystems.cloud` |
 | Setting up that VPS **from scratch** | [DEPLOYMENT-VPS.md](DEPLOYMENT-VPS.md) | Hostinger VPS · Ubuntu 24.04, Nginx + PM2 |
 | Setting up or debugging **automatic deploys** | [CI-CD.md](CI-CD.md) | GitHub Actions → the same VPS |
 | Working on the **Render UAT** site | [DEPLOYMENT-UAT.md](DEPLOYMENT-UAT.md) | Render.com · `*.onrender.com` |
 | Wanting a generic pre-release checklist | [DEPLOYMENT-PRODUCTION.md](DEPLOYMENT-PRODUCTION.md) | Any VPS |
 
-> **Day to day, you want `UPDATE-GUIDE.md`.** It is the one that matches the live
-> server: branch `UAT`, `/var/www/embr3-hr-pms`, PM2 process `embr3-hr-api`.
+> **Day to day, use `APP-UPDATE-RELEASE.md`.** It is the new release approach:
+> finish the app update, commit it, then run one command from VS Code.
+> `UPDATE-GUIDE.md` remains the detailed manual/VPS operations guide.
 >
 > `DEPLOYMENT-UAT.md` is **not** about the VPS despite covering "UAT" — it
 > describes a separate Render deployment.
