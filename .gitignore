@@ -33,3 +33,7 @@ feature/*
 # Python bytecode
 __pycache__/
 *.pyc
+
+# CI/CD deploy key pair (docs/CI-CD.md) — never commit the private key
+embr3-deploy
+embr3-deploy.pub
