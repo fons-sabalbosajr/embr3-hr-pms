@@ -1,0 +1,77 @@
+# Production deploy — replaces "ssh into the VPS and run bash deploy.sh".
+#
+# Runs when a release tag (vX.Y.Z) is pushed, i.e. at the end of cutting a
+# release:  git push origin main --follow-tags
+# It can also be started by hand: Actions → Deploy → Run workflow (redeploys
+# whatever main is at, e.g. after changing server/.env on the VPS).
+#
+# CI must pass first. The deploy itself is the same deploy.sh as before, run
+# over SSH with a key that the VPS only allows to run deploy.sh.
+# One-time setup: docs/CI-CD.md.
+name: Deploy
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two deploys against the VPS at once; a newer one waits.
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy to VPS
+    needs: ci
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://embr3-onlinesystems.cloud/hrpms/
+    timeout-minutes: 30
+    steps:
+      - name: Load the deploy key
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # Pinned host key: the connection fails rather than trusting an
+          # unknown server.
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Run deploy.sh on the VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+        run: |
+          set -o pipefail
+          # The key is restricted on the VPS to run deploy.sh and nothing else,
+          # so no remote command is sent.
+          ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" \
+              -o StrictHostKeyChecking=yes -o BatchMode=yes -o IdentitiesOnly=yes \
+              -o ServerAliveInterval=30 \
+              "$VPS_USER@$VPS_HOST" | tee deploy.log
+
+      - name: Confirm the released tag is what went live
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          deployed="$(sed -n 's/^DEPLOYED_VERSION=//p' deploy.log | tail -n1 | tr -d '\r')"
+          echo "Tag pushed: $GITHUB_REF_NAME   Deployed: $deployed"
+          if [ "$deployed" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The VPS deployed '$deployed', not '$GITHUB_REF_NAME'. deploy.sh deploys the tip of main — push main together with the tag (git push origin main --follow-tags)."
+            exit 1
+          fi
+
+      - name: Remove the deploy key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

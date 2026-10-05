@@ -10,6 +10,7 @@ system — so start here.
 |---|---|---|
 | Updating the **live system** | **[UPDATE-GUIDE.md](UPDATE-GUIDE.md)** | Hostinger VPS · `embr3-onlinesystems.cloud` |
 | Setting up that VPS **from scratch** | [DEPLOYMENT-VPS.md](DEPLOYMENT-VPS.md) | Hostinger VPS · Ubuntu 24.04, Nginx + PM2 |
+| Setting up or debugging **automatic deploys** | [CI-CD.md](CI-CD.md) | GitHub Actions → the same VPS |
 | Working on the **Render UAT** site | [DEPLOYMENT-UAT.md](DEPLOYMENT-UAT.md) | Render.com · `*.onrender.com` |
 | Wanting a generic pre-release checklist | [DEPLOYMENT-PRODUCTION.md](DEPLOYMENT-PRODUCTION.md) | Any VPS |
 

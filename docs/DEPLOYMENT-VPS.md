@@ -292,6 +292,8 @@ pm2 restart embr3-hr-api
 
 Production runs the `main` branch; each release is a `vX.Y.Z` tag on it. See
 [UPDATE-GUIDE.md](UPDATE-GUIDE.md) for cutting a release and the full steps.
+Pushing the tag deploys automatically through GitHub Actions
+([CI-CD.md](CI-CD.md)). By hand:
 
 ```bash
 cd /var/www/embr3-hr-pms

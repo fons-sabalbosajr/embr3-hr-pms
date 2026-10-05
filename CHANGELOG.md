@@ -13,6 +13,14 @@ All notable changes to this project are documented here. Format follows
   columns and the Total row are still drawn, and payroll deductions are not
   affected. Applies to single, batch and public-preview DTR forms.
 
+- CI/CD with GitHub Actions. CI (server tests, front-end lint and build) runs
+  on every push and pull request to `main` and `UAT`. Pushing a `vX.Y.Z` tag
+  runs CI, then `deploy.sh` on the VPS over a key that may only run
+  `deploy.sh`. One-time setup in `docs/CI-CD.md`.
+- `deploy.sh` loads nvm itself (non-interactive SSH has no `~/.bashrc`), fails
+  if the API does not answer `/healthz` within 60 s of the restart, and prints
+  the deployed version.
+
 ### Fixed
 - `PUT /api/settings/dtr-form` rewrote the whole `dtrForm` block from the
   supervisor label alone; it now keeps the undertime choice when it isn't sent.

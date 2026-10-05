@@ -74,6 +74,13 @@ git checkout UAT && git merge --ff-only main && git push origin UAT
 
 ### Step 3 — Deploy on the VPS
 
+**Automatic.** The `git push origin main --follow-tags` in Step 2 starts
+**GitHub → Actions → Deploy**, which runs the tests and then `deploy.sh` on
+the VPS. Watch it there; green means the release is live. See
+[CI-CD.md](CI-CD.md) for the one-time setup and what a red run means.
+
+To deploy by hand instead (before CI/CD is set up, or if GitHub is down):
+
 ```bash
 ssh root@72.61.125.232
 cd /var/www/embr3-hr-pms
