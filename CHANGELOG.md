@@ -6,6 +6,15 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-10-22
+
+### Added
+- Account credentials email (`buildAccountCredentialsEmail` /
+  `sendAccountCredentialsEmail`) for accounts an administrator creates: login
+  link, username, password, what the account can and can't do, and a reminder
+  to change the password. `seedPismuAccount.js --send-credentials` emails it to
+  `PISMU_EMAIL`; `--preview=<file.html>` writes it to a file instead.
+
 ## [1.3.0] - 2026-10-22
 
 ### Added

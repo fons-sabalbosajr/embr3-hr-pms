@@ -2,7 +2,7 @@
 
 > Daily Time Record Management System with Payroll, Employee Management, and Messaging
 
-**Version 1.3.0** — see [CHANGELOG.md](CHANGELOG.md) for release history.
+**Version 1.3.1** — see [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## Overview
 
@@ -134,4 +134,4 @@ Proprietary — EMB Region III
 
 ---
 
-*Last updated: 2026-10-22 — v1.3.0*
+*Last updated: 2026-10-22 — v1.3.1*
