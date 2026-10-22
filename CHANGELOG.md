@@ -6,7 +6,13 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-10-22
+
 ### Added
+- PISMU (ORD) account: `server/scripts/seedPismuAccount.js` creates or
+  re-syncs it from the `PISMU_*` variables in `server/.env`. It has every HR
+  and payroll function (salaries, deductions, overrides) but no developer
+  tools, no time-record editing and no user management.
 - Settings › Payroll & Timekeeping › DTR Generation › "Undertime printed on
   the form": per day and period total (default), period total only, per day
   only, or hidden. Hidden figures leave their cells blank; the Undertime
@@ -20,6 +26,11 @@ All notable changes to this project are documented here. Format follows
 - `deploy.sh` loads nvm itself (non-interactive SSH has no `~/.bashrc`), fails
   if the API does not answer `/healthz` within 60 s of the restart, and prints
   the deployed version.
+
+### Security
+- `PUT /api/users/preferences` let any signed-in user grant themselves Edit
+  Time Records (`canManipulateBiometrics`). It no longer accepts that field;
+  the permission is set only through User Access.
 
 ### Fixed
 - `PUT /api/settings/dtr-form` rewrote the whole `dtrForm` block from the
