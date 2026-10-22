@@ -4,6 +4,10 @@
  *
  *   node scripts/seedPismuAccount.js                   # create, or re-apply flags
  *   node scripts/seedPismuAccount.js --reset-password  # also reset password to PISMU_PASSWORD
+ *   node scripts/seedPismuAccount.js --send-credentials        # also email the login details to PISMU_EMAIL
+ *   node scripts/seedPismuAccount.js --preview=<file.html>     # write that email to a file instead of sending
+ *
+ * The email's login link is PISMU_LOGIN_URL (default: the production site).
  *
  * Access: every HR function and full payroll (view, salaries, deductions,
  * overrides) — but NOT developer tools, NOT Edit Time Records, and NOT user
@@ -18,8 +22,22 @@ import mongoose from "mongoose";
 import bcrypt from "bcrypt";
 import User from "../models/User.js";
 import { validatePassword } from "../utils/validatePassword.js";
+import { buildAccountCredentialsEmail } from "../utils/emailTemplates.js";
+import { sendAccountCredentialsEmail, closeEmailTransport } from "../utils/email.js";
 
 dotenv.config();
+
+const DEFAULT_LOGIN_URL = "https://embr3-onlinesystems.cloud/hrpms/";
+
+const CAN_DO = [
+  "View employee records, payroll computations and payslips",
+  "Update salaries, deductions and other payroll amounts",
+  "Generate DTRs and use the other HR functions",
+];
+const CANNOT_DO = [
+  "Add, edit or delete time records (biometric logs) - please coordinate with HR for corrections",
+  "Manage user accounts or open developer tools",
+];
 
 const PISMU_FLAGS = {
   userType: "co-admin",
@@ -102,6 +120,33 @@ const run = async () => {
         ...PISMU_FLAGS,
       });
       console.log(`Created "${username}"`);
+    }
+
+    const previewArg = process.argv.find((a) => a.startsWith("--preview="));
+    if (previewArg || process.argv.includes("--send-credentials")) {
+      const { html, text } = buildAccountCredentialsEmail({
+        name,
+        username,
+        email,
+        password,
+        loginLink: process.env.PISMU_LOGIN_URL?.trim() || DEFAULT_LOGIN_URL,
+        canDo: CAN_DO,
+        cannotDo: CANNOT_DO,
+      });
+      if (previewArg) {
+        const { writeFile } = await import("fs/promises");
+        const file = previewArg.slice("--preview=".length);
+        await writeFile(file, html, "utf8");
+        console.log(`Credentials email written to ${file} (not sent)`);
+      } else {
+        const result = await sendAccountCredentialsEmail({ to: email, html, text });
+        if (result?.skipped) {
+          console.error(`Credentials email NOT sent (${result.reason || "DISABLE_EMAIL=true"})`);
+          process.exit(1);
+        }
+        console.log(`Credentials email sent to ${email} (${result?.messageId || "no message id"})`);
+        closeEmailTransport();
+      }
     }
     process.exit(0);
   } catch (err) {

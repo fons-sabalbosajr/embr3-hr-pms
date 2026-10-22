@@ -561,6 +561,16 @@ export const sendSignupApprovedEmail = async (to, name, loginLink) => {
   }, "signup-approval");
 };
 
+export const sendAccountCredentialsEmail = async ({ to, subject, html, text }) => {
+  return sendWithRetry({
+    from: `"EMB Region III Payroll Management System" <${process.env.EMAIL_USER}>`,
+    to,
+    subject: subject || "Your EMBR3 DTRMS Account",
+    html,
+    text,
+  }, "account-credentials");
+};
+
 export const sendSignupRejectedEmail = async (to, name, reason) => {
   return sendWithRetry({
     from: `"EMB Region III Payroll Management System" <${process.env.EMAIL_USER}>`,

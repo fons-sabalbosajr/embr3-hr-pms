@@ -240,6 +240,60 @@ export function buildDTREmail({ startDate, endDate, employee, customMessage }) {
 </html>`;
 }
 
+// Credentials for an account created by an administrator (no self-signup).
+// `canDo` / `cannotDo` are plain-text bullet lists describing the account's access.
+export function buildAccountCredentialsEmail({ name, username, email, password, loginLink, canDo = [], cannotDo = [] }) {
+  const year = new Date().getFullYear();
+  const list = (items) => items.map((i) => `<li style="margin:2px 0;">${escapeHtml(i)}</li>`).join('');
+  const row = (label, value, mono) =>
+    `<tr><td style="padding:8px 12px;font-weight:bold;width:110px;color:#555;">${label}</td>` +
+    `<td style="padding:8px 12px;${mono ? "font-family:Consolas,'Courier New',monospace;font-size:15px;" : ''}">${escapeHtml(value)}</td></tr>`;
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; border: 1px solid #e6e6e6; padding: 20px; border-radius: 8px;">
+      <h2 style="color: #1890ff;">Your EMBR3 DTRMS Account</h2>
+      <p>Hi <strong>${escapeHtml(name)}</strong>,</p>
+      <p>An account has been created for you in the <strong>EMBR3 DTR and Payroll Management System</strong>. Your login details are below.</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0;background:#f7f9fc;border:1px solid #e6ecf5;border-radius:6px;">
+        ${row('Username', username, true)}
+        ${row('Password', password, true)}
+        ${email ? row('Email', email) : ''}
+      </table>
+      <p style="font-size:13px;color:#666;">You can sign in with either the username or the email address.</p>
+      <div style="text-align: center; margin: 20px 0;">
+        <a href="${escapeHtml(loginLink)}" style="padding: 12px 24px; background-color: #1890ff; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">Log In</a>
+      </div>
+      ${canDo.length ? `<p style="margin-bottom:4px;"><strong>What you can do</strong></p><ul style="margin-top:0;padding-left:20px;">${list(canDo)}</ul>` : ''}
+      ${cannotDo.length ? `<p style="margin-bottom:4px;"><strong>What you can't do</strong></p><ul style="margin-top:0;padding-left:20px;">${list(cannotDo)}</ul>` : ''}
+      <div style="background:#fffbe6;border:1px solid #ffe58f;border-radius:6px;padding:10px 14px;margin:16px 0;font-size:13px;">
+        <strong>Please change your password after your first login</strong> (Settings &rarr; Account Preferences &rarr; Change Password), then delete this email.
+      </div>
+      <p style="font-size: 13px; color: #666;">If you have trouble signing in, reply to this email.</p>
+      <hr style="border: none; border-top: 1px solid #ddd;" />
+      <p style="font-size: 12px; color: #999; text-align: center;">&copy; ${year} EMB Region III. All rights reserved.</p>
+    </div>`;
+
+  const bullets = (items) => items.map((i) => `  - ${i}`).join('\n');
+  const text = [
+    `Hi ${name},`,
+    '',
+    'An account has been created for you in the EMBR3 DTR and Payroll Management System.',
+    '',
+    `Login page: ${loginLink}`,
+    `Username:   ${username}`,
+    `Password:   ${password}`,
+    ...(email ? [`Email:      ${email} (can be used in place of the username)`] : []),
+    ...(canDo.length ? ['', 'What you can do:', bullets(canDo)] : []),
+    ...(cannotDo.length ? ['', "What you can't do:", bullets(cannotDo)] : []),
+    '',
+    'Please change your password after your first login (Settings > Account Preferences > Change Password), then delete this email.',
+    '',
+    'If you have trouble signing in, reply to this email.',
+  ].join('\n');
+
+  return { html, text };
+}
+
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;')
