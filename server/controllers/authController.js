@@ -1196,7 +1196,9 @@ export const uploadAvatar = async (req, res) => {
 
 export const updateUserPreferences = async (req, res) => {
   try {
-    const { showSalaryAmounts, canManipulateBiometrics, theme } = req.body;
+    // canManipulateBiometrics ("Edit Time Records") is an access permission, not a
+    // preference — it is granted only through updateUserAccess.
+    const { showSalaryAmounts, theme } = req.body;
     const userId = req.user.id;
 
     const user = await User.findById(userId);
@@ -1206,9 +1208,6 @@ export const updateUserPreferences = async (req, res) => {
 
     if (showSalaryAmounts !== undefined) {
       user.showSalaryAmounts = showSalaryAmounts;
-    }
-    if (canManipulateBiometrics !== undefined) {
-      user.canManipulateBiometrics = canManipulateBiometrics;
     }
     if (theme !== undefined) {
       user.theme = theme;
