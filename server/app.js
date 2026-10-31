@@ -167,6 +167,14 @@ app.get("/healthz", (req, res) => {
 // future/overlooked code path that calls next(err). Kept as one place
 // instead of adding bug-report calls to every controller.
 app.use((err, req, res, next) => {
+  // Multer rejects oversized/malformed uploads with a MulterError that carries
+  // no HTTP status — without this it would surface as a 500 and be logged as a
+  // server bug. It is the client's upload that is at fault, so say so.
+  if (err?.name === "MulterError") {
+    const status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+    if (res.headersSent) return next(err);
+    return res.status(status).json({ success: false, message: err.message });
+  }
   const status = err?.status || err?.statusCode || 500;
   if (!isExpectedStatus(status)) {
     recordAppError({

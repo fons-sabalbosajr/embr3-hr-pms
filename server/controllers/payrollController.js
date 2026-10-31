@@ -235,7 +235,7 @@ async function buildPayrollRows({
     expandRange(s.date, s.endDate, (dk) => { if (inRange(dk)) setSpecial(globalSpecial, dk, "suspension", refLabel, s.title); });
   }
 
-  // National holidays — provided by the client's PH holiday calendar (date-holidays).
+  // National holidays — provided by the client's PH holiday calendar (Nager.Date API).
   const nationalHolidays = Array.isArray(filters.nationalHolidays) ? filters.nationalHolidays : [];
   for (const nh of nationalHolidays) {
     const raw = typeof nh === "string" ? nh : nh?.date;

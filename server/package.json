@@ -13,7 +13,7 @@
   "description": "",
   "dependencies": {
     "bcrypt": "^6.0.0",
-    "compression": "^1.8.1",
+    "compression": "^1.8.2",
     "cors": "^2.8.5",
     "csv-parser": "^3.2.0",
     "dayjs": "^1.11.13",
@@ -23,24 +23,24 @@
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.17.0",
-    "multer": "^2.0.2",
-    "nodemailer": "^9.0.2",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.3.1",
     "open": "^10.2.0",
     "pdf-parse": "^2.4.5",
-    "sharp": "^0.35.4",
+    "sharp": "^0.35.5",
     "socket.io": "^4.8.1",
     "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "jest": "^29.0.0",
     "mongodb-memory-server": "^11.2.0",
-    "nodemon": "^3.1.11",
+    "nodemon": "^3.1.14",
     "supertest": "^6.3.3"
   },
   "allowScripts": {
     "bcrypt@6.0.0": true,
     "mongodb-memory-server@11.2.0": true,
-    "sharp@0.35.4": true,
+    "sharp@0.35.5": true,
     "tesseract.js": false
   }
 }
