@@ -313,8 +313,17 @@ export async function report({ route = [], roles = {}, keys = {}, days = 14, inf
   };
 }
 
-/** For tests: forget everything counted in memory. */
+/**
+ * For tests: forget everything counted in memory and cancel the pending flush
+ * and notice. A notice left scheduled fires after Jest tears the test file down,
+ * and its `import("../socket.js")` then fails the whole run.
+ */
 export function _reset() {
   pending.clear();
   live.clear();
+  clearTimeout(timer);
+  clearTimeout(noticeTimer);
+  timer = null;
+  noticeTimer = null;
+  lastNotice = 0;
 }

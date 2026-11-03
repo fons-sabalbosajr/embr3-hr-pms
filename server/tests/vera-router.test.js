@@ -52,6 +52,9 @@ beforeEach(() => {
 afterEach(() => {
   global.fetch = realFetch;
   process.env = { ...OLD_ENV };
+  // Cancels the usage notice a model call scheduled; left pending, it fires
+  // after this file is torn down and fails the run (seen on CI).
+  usage._reset();
 });
 
 describe("Groq adapter", () => {

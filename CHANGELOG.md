@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+- CI: the server test run exited with code 1 although every test passed. A
+  VERA usage notice scheduled by the router tests fired after Jest had torn the
+  file down; the tests now cancel it. 1.4.0 was never deployed because of this,
+  so 1.4.1 is the first release that carries the 1.4.0 changes.
+
 ## [1.4.0] - 2026-11-03
 
 ### Added
