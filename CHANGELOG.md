@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-11-03
+
 ### Fixed
 - CI: the server test run exited with code 1 although every test passed. A
   VERA usage notice scheduled by the router tests fired after Jest had torn the
@@ -413,7 +415,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.2...v1.3.0
