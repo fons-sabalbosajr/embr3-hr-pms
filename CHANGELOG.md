@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-03
+
 ### Added
 - Settings › Payroll & Timekeeping › Work Schedule › "Compressed Work Week":
   a fixed schedule (default Mon–Thu, 7:00 AM–6:00 PM, Friday off). When on,
@@ -405,7 +407,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.1...v1.2.2
