@@ -24,7 +24,15 @@ function Run {
   )
 
   Write-Host ">> $Command $($Arguments -join ' ')"
-  & $Command @Arguments
+  # Success is the exit code. Under 'Stop', Windows PowerShell turns any stderr
+  # line from git/npm (e.g. a CRLF warning) into a terminating error.
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    & $Command @Arguments
+  } finally {
+    $ErrorActionPreference = $previous
+  }
   if ($LASTEXITCODE -ne 0) {
     throw "Command failed: $Command $($Arguments -join ' ')"
   }
