@@ -15,13 +15,10 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Run {
-  param(
-    [Parameter(Mandatory = $true)]
-    [string]$Command,
-
-    [Parameter(ValueFromRemainingArguments = $true)]
-    [string[]]$Arguments
-  )
+  # No param() block on purpose: a declared parameter would capture any flag
+  # that abbreviates its name (`git tag -a` bound `-a` to -Arguments).
+  $Command = $args[0]
+  $Arguments = @($args | Select-Object -Skip 1)
 
   Write-Host ">> $Command $($Arguments -join ' ')"
   # Success is the exit code. Under 'Stop', Windows PowerShell turns any stderr
