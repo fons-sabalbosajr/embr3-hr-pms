@@ -61,7 +61,8 @@ if ($status) {
 
 $tag = "v$Version"
 Run git fetch origin --tags
-if ((git tag --list $tag).Trim()) {
+# No output (the normal case: the tag is new) is $null, so test it as a string.
+if ("$(git tag --list $tag)".Trim()) {
   throw "Tag $tag already exists."
 }
 
