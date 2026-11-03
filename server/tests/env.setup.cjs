@@ -23,3 +23,11 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || "test-secret";
 
 // Keep tests off the network for integrations that would otherwise dial out.
 process.env.DISABLE_GOOGLE_DRIVE = process.env.DISABLE_GOOGLE_DRIVE || "true";
+
+// Never call a real AI vendor from a test. server/.env holds live model keys
+// and VERA_ENABLED=true; an empty value here wins over it (dotenv never
+// overwrites a variable that is already set). A test that needs a key sets a
+// fake one itself.
+for (const k of ["GROQ_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "VERA_ENABLED"]) {
+  process.env[k] = "";
+}

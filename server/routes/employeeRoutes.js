@@ -17,6 +17,7 @@ import {
   getEmployeeByEmpId,
   resignEmployee,
   undoResignEmployee,
+  setAttendanceExemption,
   getEmployeeRecords,
   deleteEmployeeCascade,
   purgeResignedEmployeesCascade,
@@ -94,6 +95,17 @@ router.get(
   verifyToken,
   requireAnyPermission(["canViewEmployees", "canViewDTR", "canViewPayroll"]),
   searchEmployeesByEmpId
+);
+// Waives late/undertime deductions. Only a designated HR approver: no admin or
+// developer bypass, so neither role can grant exemptions by itself.
+router.put(
+  "/:id/attendance-exemption",
+  verifyToken,
+  requirePermissions(["canApproveAttendanceExemptions"], {
+    allowAdmin: false,
+    allowDeveloper: false,
+  }),
+  setAttendanceExemption
 );
 router.put(
   "/:id/resign",

@@ -396,7 +396,9 @@ export const checkEmpIdUnique = async (req, res) => {
 export const updateEmployeeById = async (req, res) => {
   try {
     const { id } = req.params;
-    let updateData = req.body;
+    let updateData = { ...req.body };
+    // Only settable through setAttendanceExemption, which audit-logs the change.
+    delete updateData.attendanceExemption;
 
     if (typeof updateData.emails === "string") {
       updateData.emails = updateData.emails
@@ -435,7 +437,8 @@ export const updateEmployeeById = async (req, res) => {
 
 export const addEmployee = async (req, res) => {
   try {
-    let data = req.body;
+    let data = { ...req.body };
+    delete data.attendanceExemption; // see setAttendanceExemption
 
     if (typeof data.emails === "string") {
       data.emails = data.emails
@@ -599,6 +602,104 @@ export const getEmployeeByEmpId = async (req, res) => {
   } catch (err) {
     console.error("Error in getEmployeeByEmpId:", err);
     res.status(500).json({ success: false, message: "Server Error" });
+  }
+};
+
+/**
+ * Turn an HR-approved attendance exemption on or off for one employee.
+ *
+ * The exemption waives late / undertime deductions only; recorded punches are
+ * never altered (see utils/attendanceExemption.js). Because it moves money, it
+ * is gated three ways:
+ *   - the caller must hold canApproveAttendanceExemptions, with no admin or
+ *     developer bypass (route),
+ *   - enabling it requires an HR reference (memo / approval no.) and a start date,
+ *   - nobody may grant or change their OWN exemption — the caller's account is
+ *     matched to the employee record by email. This is what stops the
+ *     developer account (or any admin) from exempting itself; HR has to do it.
+ * Every change is written to the audit log with the before/after values.
+ */
+export const setAttendanceExemption = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const body = req.body || {};
+    const enabled = body.enabled === true;
+
+    const employee = await Employee.findById(id);
+    if (!employee) return res.status(404).json({ success: false, message: "Employee not found" });
+
+    const callerId = req.user?.id || req.user?._id;
+    const caller = callerId ? await User.findById(callerId).lean() : null;
+    if (!caller) return res.status(401).json({ success: false, message: "Unauthorized" });
+
+    const callerEmail = String(caller.email || "").trim().toLowerCase();
+    const empEmails = (employee.emails || []).map((e) => String(e).trim().toLowerCase());
+    if (callerEmail && empEmails.includes(callerEmail)) {
+      return res.status(403).json({
+        success: false,
+        message:
+          "You cannot set an attendance exemption on your own employee record. Ask HR to apply it.",
+      });
+    }
+
+    const reference = String(body.reference || "").trim();
+    const effectiveFrom = body.effectiveFrom ? dayjs(body.effectiveFrom) : null;
+    const effectiveTo = body.effectiveTo ? dayjs(body.effectiveTo) : null;
+
+    if (enabled) {
+      if (!reference) {
+        return res.status(400).json({
+          success: false,
+          message: "An HR reference (memo or approval number) is required.",
+        });
+      }
+      if (!effectiveFrom?.isValid()) {
+        return res.status(400).json({ success: false, message: "An effective start date is required." });
+      }
+      if (effectiveTo && (!effectiveTo.isValid() || effectiveTo.isBefore(effectiveFrom, "day"))) {
+        return res.status(400).json({
+          success: false,
+          message: "The end date must be on or after the start date.",
+        });
+      }
+    }
+
+    const before = employee.attendanceExemption?.toObject?.() || employee.attendanceExemption || null;
+    const prev = before || {};
+
+    employee.attendanceExemption = {
+      enabled,
+      // Turning it off keeps the last approval details for the record.
+      reference: enabled ? reference : prev.reference || "",
+      reason: enabled ? String(body.reason || "").trim() : prev.reason || "",
+      approvedByName: enabled ? String(body.approvedByName || "").trim() : prev.approvedByName || "",
+      effectiveFrom: enabled ? effectiveFrom.toDate() : prev.effectiveFrom,
+      effectiveTo: enabled ? (effectiveTo ? effectiveTo.toDate() : undefined) : prev.effectiveTo,
+      updatedBy: caller._id,
+      updatedByName: caller.name || caller.email,
+      updatedAt: new Date(),
+    };
+    await employee.save();
+
+    try {
+      await AuditLog.create({
+        action: enabled ? "employee:attendance-exemption:set" : "employee:attendance-exemption:cleared",
+        performedBy: caller._id,
+        performedByName: caller.name || caller.email,
+        details: {
+          employeeId: employee._id,
+          empId: employee.empId,
+          name: employee.name,
+          before,
+          after: employee.attendanceExemption,
+        },
+      });
+    } catch (e) { /* non-fatal */ }
+
+    res.json({ success: true, data: employee });
+  } catch (err) {
+    console.error("setAttendanceExemption error", err);
+    res.status(500).json({ success: false, message: "Server error" });
   }
 };
 

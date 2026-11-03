@@ -26,6 +26,8 @@ import AuditLog from "../models/AuditLog.js";
 import { setSettings } from "../utils/settingsCache.js";
 import { recordAudit } from "../utils/auditHelper.js";
 import * as provider from "../utils/veraProvider.js";
+import * as modelUsage from "../utils/veraModelUsage.js";
+import * as semanticCache from "../utils/veraSemanticCache.js";
 import * as vera from "../utils/veraAssistant.js";
 import { resolveTimekeepingSettings } from "../utils/payrollEngine.js";
 import { resolvePayrollSettings } from "../utils/payrollSettings.js";
@@ -64,6 +66,106 @@ function roleFor(user, cfg) {
   if (user.userType === "developer" && cfg?.developerMode !== false) return "developer";
   if (hasAdminBypass(user) || user.userType === "administrator" || user.canAccessSettings) return "admin";
   return "hr_user";
+}
+
+const PROVIDER_IDS = Object.keys(provider.PROVIDERS);
+
+/**
+ * Choosing which model answers is the developer's alone: the route can hold a
+ * paid model, and HR has no reason to pick one. Everyone else gets VERA's own
+ * choice ("Auto").
+ */
+const chatChoiceOpen = (cfg, role) =>
+  cfg?.chatModelChoice !== false && role === "developer" && provider.isOperational(cfg);
+
+/** "4h12m30s" / "38m" / "950ms" (Groq's reset wording) as milliseconds. */
+function durationMs(text) {
+  const s = String(text || "");
+  const part = (re) => Number((re.exec(s) || [0, 0])[1]) || 0;
+  return Math.round((part(/(\d+)h/) * 3600 + part(/(\d+)m(?!s)/) * 60 + part(/([\d.]+)s/)) * 1000 + part(/(\d+)ms/));
+}
+
+/**
+ * Until when a model's allowance for the day is used up, or null while some
+ * is left. Ends when the provider said its count resets, at midnight Pacific
+ * for Gemini's daily quota, and at midnight in Manila for what VERA counts.
+ */
+function usedUpUntil(m, now = Date.now()) {
+  const req = m.available?.requests;
+  const tokens = m.available?.tokensPerDay;
+  const nextManila = new Date(modelUsage.dayBounds("Asia/Manila", now).next);
+  let until = null;
+  if (req && req.left === 0) {
+    if (req.at && req.resetIn) until = new Date(new Date(req.at).getTime() + durationMs(req.resetIn));
+    else until = m.quotaWindow?.resetsAt ? new Date(m.quotaWindow.resetsAt) : nextManila;
+  } else if (tokens && tokens.left === 0) {
+    until = nextManila;
+  }
+  return until && until.getTime() > now ? until : null;
+}
+
+const routeMaps = (cfg) => {
+  const status = provider.routerStatus(cfg);
+  const ids = status.route.map((c) => `${c.provider}|${c.model}`);
+  return {
+    status,
+    ids,
+    roles: Object.fromEntries(status.route.map((c) => [`${c.provider}|${c.model}`, c.role])),
+    keys: Object.fromEntries(PROVIDER_IDS.map((p) => [p, Boolean(provider.ENV.key(p))])),
+    caps: Object.fromEntries(ids.map((k) => [k, provider.capabilitiesOf(...k.split("|"))])),
+  };
+};
+
+// The chat's model list is shared by everyone with the chat open for 15 s:
+// the counts move slowly, and resting and resetting are timed on the screen.
+let standingCache = { until: 0, value: null };
+async function chatStanding(cfg) {
+  if (standingCache.value && standingCache.until > Date.now()) return standingCache.value;
+  const { status, roles, keys, caps } = routeMaps(cfg);
+  const r = await modelUsage.report({ route: status.route, roles, keys, days: 1, caps });
+  const value = r.models
+    .filter((m) => m.position && m.keyPresent)
+    .map((m) => ({
+      id: `${m.provider}|${m.model}`,
+      provider: m.provider,
+      providerLabel: provider.PROVIDERS[m.provider]?.label || m.provider,
+      model: m.model,
+      role: m.role,
+      status: m.status,
+      restingUntil: m.restingUntil,
+      reason: m.reason || "",
+      today: { calls: m.today.calls, ok: m.today.ok, failed: m.today.failed },
+      left: m.available?.requests?.pct ?? null,
+      limit: m.available?.requests?.of ?? m.quotaWindow?.limit ?? null,
+      resetsAt: m.quotaWindow?.resetsAt || null,
+      resetIn: m.available?.requests?.resetIn || null,
+      usedUpUntil: usedUpUntil(m),
+      paid: Boolean(m.capabilities?.paid),
+      light: Boolean(m.capabilities?.light),
+    }));
+  standingCache = { until: Date.now() + 15 * 1000, value };
+  return value;
+}
+
+/**
+ * The model chosen in the chat, if it is in the route and has some of its
+ * allowance left: `{prefer}`, or `{usedUp}` naming the model refused, or {}.
+ */
+async function chosenModel(cfg, id) {
+  const [p, ...rest] = String(id || "").split("|");
+  const m = rest.join("|");
+  if (!p || !m) return {};
+  if (!provider.routerStatus(cfg).route.some((c) => c.provider === p && c.model === m)) return {};
+  let standing = null;
+  try {
+    standing = (await chatStanding(cfg)).find((s) => s.id === `${p}|${m}`);
+  } catch {
+    standing = null; // counts unreadable: the router still stands in if the model refuses
+  }
+  if (standing?.usedUpUntil && new Date(standing.usedUpUntil).getTime() > Date.now()) {
+    return { usedUp: { model: m, until: standing.usedUpUntil } };
+  }
+  return { prefer: { provider: p, model: m } };
 }
 
 const startOfToday = () => {
@@ -158,6 +260,25 @@ export const chat = async (req, res) => {
       /* ignore count errors */
     }
   }
+  // ── Office-wide daily cap (0 = none), across the staff and public chats.
+  const officeLimit = provider.resolveDailyLimit(cfg);
+  if (officeLimit > 0) {
+    try {
+      const count = await AuditLog.countDocuments({
+        action: { $in: ["vera:chat", "vera:public-chat"] },
+        createdAt: { $gte: startOfToday() },
+      });
+      if (count >= officeLimit) {
+        return res.status(429).json({
+          success: false,
+          code: "daily_limit",
+          message: `${ASSISTANT_NAME} has reached today's limit for the office. Please try again tomorrow.`,
+        });
+      }
+    } catch {
+      /* ignore count errors */
+    }
+  }
 
   // ── Duplicate-request guard: the same user sending the same message within a
   // few seconds is a double-submit, not a second question.
@@ -191,12 +312,18 @@ export const chat = async (req, res) => {
   const started = Date.now();
 
   try {
+    // A model chosen in the chat (developer only): one of VERA's route, with
+    // some of its allowance left. Otherwise VERA chooses.
+    const { prefer = null, usedUp = null } = chatChoiceOpen(cfg, role)
+      ? await chosenModel(cfg, req.body?.model)
+      : {};
     const result = await vera.answer({
       message,
       history,
       page,
       config: cfg,
       role,
+      prefer,
       signal: controller.signal,
       // Lets VERA work a payroll figure out with THIS deployment's configured
       // divisors and rates. The arithmetic is done by the payroll engine, not
@@ -218,6 +345,11 @@ export const chat = async (req, res) => {
       computed: !!result.computed,
       inputTokens: result.inputTokens || 0,
       outputTokens: result.outputTokens || 0,
+      // Which model the router chose, the tier, and whether it came from the cache.
+      model: result.model || null,
+      tier: result.tier || null,
+      cached: !!result.cached,
+      chosen: prefer ? prefer.model : null,
       durationMs: Date.now() - started,
     });
 
@@ -229,11 +361,21 @@ export const chat = async (req, res) => {
       ).catch(() => {});
     }
 
+    // Which model wrote the answer, and when it was not the one chosen, why.
+    const stoodIn = prefer && result.usedModel && result.model && result.model !== prefer.model;
     return res.json({
       success: true,
       answer: result.answer,
       source: result.source,
       usedModel: result.usedModel,
+      model: result.usedModel ? result.model || null : null,
+      ...(stoodIn ? { modelNote: `${prefer.model} could not answer just now, so ${result.model} did.` } : {}),
+      ...(prefer && !result.usedModel && result.source === "fallback"
+        ? { modelNote: `${prefer.model} could not answer just now; this is from the help library.` }
+        : {}),
+      ...(usedUp
+        ? { modelNote: `${usedUp.model} has used up its allowance until it resets, so ${ASSISTANT_NAME} chose.` }
+        : {}),
     });
   } catch (error) {
     const safe = provider.sanitizeError(error, error?.status);
@@ -250,10 +392,62 @@ export const chat = async (req, res) => {
       answer: vera.fallbackFor(message, role, { tk, rules: payrollRules }),
       source: "fallback",
       usedModel: false,
-      notice: safe.message,
+      // The reason (a quota, a rejected key) is for the developer — it is on
+      // the VERA settings screen — not for everyone who asks a question.
+      notice: "The AI model is unavailable right now, so this answer is from the help library.",
     });
   } finally {
     clearTimeout(timer);
+  }
+};
+
+// ── GET /api/vera/chat-models ────────────────────────────────────────────────
+// The models the developer may choose in the chat, and how each stands. Every
+// other account is told there is no choice (VERA picks).
+export const chatModels = async (req, res) => {
+  try {
+    const { cfg } = await loadConfig();
+    if (!chatChoiceOpen(cfg, roleFor(req.user, cfg))) {
+      return res.json({ success: true, choice: false, models: [] });
+    }
+    return res.json({ success: true, choice: true, models: await chatStanding(cfg) });
+  } catch (error) {
+    console.error("vera chatModels error:", error?.message);
+    return res.json({ success: true, choice: false, models: [] });
+  }
+};
+
+// ── GET /api/vera/models ─────────────────────────────────────────────────────
+// The Models tab: each model in VERA's route, whether it is ready or resting,
+// what is left of its allowance, and today's and 14 days' use. Names and
+// counts only — never a key, a question or an answer.
+export const getModels = async (req, res) => {
+  try {
+    const { cfg } = await loadConfig();
+    const { status, ids, roles, keys, caps } = routeMaps(cfg);
+    const info = Object.fromEntries(
+      await Promise.all(ids.map(async (k) => [k, await provider.modelInfo(...k.split("|"))]))
+    );
+    const data = await modelUsage.report({ route: status.route, roles, keys, days: 14, info, caps });
+    return res.json({
+      success: true,
+      data: {
+        ...data,
+        router: { routing: status.routing, crossProvider: status.crossProvider, lightModel: status.lightModel },
+        masterEnabled: provider.ENV.masterEnabled(),
+        providers: Object.values(provider.PROVIDERS).map((p) => ({
+          id: p.id,
+          label: p.label,
+          envKey: p.envKey,
+          keyPresent: keys[p.id],
+          defaultModel: p.defaultModel(),
+        })),
+        cache: semanticCache.stats(),
+      },
+    });
+  } catch (error) {
+    console.error("vera getModels error:", error);
+    return res.status(500).json({ success: false, message: "Failed to load the model usage" });
   }
 };
 
@@ -265,13 +459,20 @@ export const getConfig = async (req, res) => {
     return res.json({
       success: true,
       config: {
-        enabled: !!cfg?.enabled,
-        provider: provider.resolveProvider(cfg),
+        enabled: cfg?.enabled !== false,
+        // The provider SAVED in settings; status.provider is the one in use
+        // (it differs when the saved provider has no key on this server).
+        provider: PROVIDER_IDS.includes(cfg?.provider) ? cfg.provider : "groq",
         model: cfg?.model || "",
         maxTokens: cfg?.maxTokens ?? 1024,
         temperature: cfg?.temperature ?? 0.2,
-        requestTimeoutMs: cfg?.requestTimeoutMs ?? 30000,
+        requestTimeoutMs: cfg?.requestTimeoutMs ?? 45000,
         perUserDailyLimit: cfg?.perUserDailyLimit ?? 100,
+        dailyLimit: cfg?.dailyLimit ?? 0,
+        modelRouting: cfg?.modelRouting !== false,
+        crossProviderFallback: cfg?.crossProviderFallback !== false,
+        chatModelChoice: cfg?.chatModelChoice !== false,
+        semanticCache: cfg?.semanticCache !== false,
         showLauncher: cfg?.showLauncher !== false,
         sendPageContext: cfg?.sendPageContext !== false,
         developerMode: cfg?.developerMode !== false,
@@ -318,14 +519,19 @@ export const updateConfig = async (req, res) => {
     bool("sendPageContext");
     bool("developerMode");
     bool("publicEnabled");
+    bool("modelRouting");
+    bool("crossProviderFallback");
+    bool("chatModelChoice");
+    bool("semanticCache");
     num("maxTokens", 64, 8192);
     num("temperature", 0, 1);
     num("requestTimeoutMs", 5000, 120000);
     num("perUserDailyLimit", 0, 10000);
+    num("dailyLimit", 0, 100000);
 
     if (b.provider !== undefined) {
       if (!provider.PROVIDERS[b.provider]) {
-        errors.push("vera.provider must be one of: anthropic, gemini");
+        errors.push(`vera.provider must be one of: ${PROVIDER_IDS.join(", ")}`);
       } else {
         next.provider = b.provider;
       }
@@ -371,6 +577,8 @@ export const updateConfig = async (req, res) => {
       enabledBefore: !!before?.enabled,
       enabledAfter: !!updated?.vera?.enabled,
     });
+    // A settings change (model, welcome text, routing) starts the cache afresh.
+    semanticCache.clear();
 
     const cfg = updated?.vera?.toObject ? updated.vera.toObject() : updated?.vera || {};
     return res.json({ success: true, status: provider.safeStatus(cfg) });
@@ -455,6 +663,7 @@ export const getUsage = async (req, res) => {
           inputTokens: { $sum: "$details.inputTokens" },
           outputTokens: { $sum: "$details.outputTokens" },
           modelAnswers: { $sum: { $cond: ["$details.usedModel", 1, 0] } },
+          cacheAnswers: { $sum: { $cond: ["$details.cached", 1, 0] } },
         },
       },
     ]);
@@ -466,6 +675,8 @@ export const getUsage = async (req, res) => {
         messagesTotal: total,
         byRole: byRole.reduce((m, r) => ({ ...m, [r._id || "unknown"]: r.count }), {}),
         modelAnswersToday: tokens[0]?.modelAnswers || 0,
+        // Answered from the semantic cache: no request, no tokens.
+        cacheAnswersToday: tokens[0]?.cacheAnswers || 0,
         inputTokensToday: tokens[0]?.inputTokens || 0,
         outputTokensToday: tokens[0]?.outputTokens || 0,
         recentFailures: lastErrors.map((e) => ({

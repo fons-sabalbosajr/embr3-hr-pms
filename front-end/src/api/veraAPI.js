@@ -19,8 +19,21 @@ export const getVeraStatus = async () => {
  * Ask VERA a question.
  * @param {{message: string, history?: Array<{role:"user"|"assistant", content:string}>, page?: string}} payload
  */
-export const askVera = async ({ message, history = [], page = "" }) => {
-  const res = await axiosInstance.post("/vera/chat", { message, history, page });
+export const askVera = async ({ message, history = [], page = "", model }) => {
+  // `model`: "provider|model" chosen in the chat (developer only); absent for
+  // VERA's own choice. The server ignores it for anyone else.
+  const res = await axiosInstance.post("/vera/chat", {
+    message,
+    history,
+    page,
+    ...(model ? { model } : {}),
+  });
+  return res.data;
+};
+
+/** The models the developer may choose in the chat, with how each stands. */
+export const getVeraChatModels = async () => {
+  const res = await axiosInstance.get("/vera/chat-models");
   return res.data;
 };
 
@@ -67,6 +80,12 @@ export const testVeraConnection = async () => {
 export const getVeraUsage = async () => {
   const res = await axiosInstance.get("/vera/usage");
   return res.data;
+};
+
+/** Each model VERA may use: status, rest, today's and 14 days' use (the Models tab). */
+export const getVeraModels = async () => {
+  const res = await axiosInstance.get("/vera/models");
+  return res.data.data;
 };
 
 /**

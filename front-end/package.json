@@ -17,6 +17,7 @@
     "@fullcalendar/react": "^6.1.19",
     "antd": "^5.26.7",
     "axios": "^1.21.0",
+    "border-beam": "1.4.1",
     "crypto-js": "^4.2.0",
     "dayjs": "^1.11.18",
     "framer-motion": "^12.23.22",

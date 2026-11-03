@@ -3,6 +3,7 @@ import { setSettings } from "../utils/settingsCache.js";
 import bcrypt from "bcrypt";
 import AuditLog from "../models/AuditLog.js";
 import { validatePayrollSettings } from "../utils/payrollSettings.js";
+import { resolveTimekeepingSettings } from "../utils/payrollEngine.js";
 import dayjs from "dayjs";
 
 // Which Undertime figures the generated DTR form prints (Settings.dtrForm).
@@ -41,6 +42,8 @@ export const updateSettings = async (req, res) => {
 
     // Sanitize and enrich demo settings
     const body = { ...(req.body || {}) };
+    // Developer-only switch — see setAttendanceExemptionsSwitch.
+    delete body.attendanceExemptions;
     if (body.demo) {
       const demo = body.demo;
       // Enforce maximum end date of Nov 30, 2025
@@ -130,6 +133,32 @@ export const updateSettings = async (req, res) => {
       }
       if (isHM(tk.lunchStart) && isHM(tk.lunchEnd) && toMin(tk.lunchStart) >= toMin(tk.lunchEnd)) {
         return res.status(400).json({ message: "Lunch start must be earlier than lunch end." });
+      }
+
+      // Compressed Work Week (fixed schedule). This block is saved as part of
+      // `timekeeping`, which is replaced wholesale, so an absent block is kept.
+      if (tk.compressedWorkWeek != null) {
+        const c = tk.compressedWorkWeek;
+        for (const key of ["start", "end"]) {
+          if (c[key] != null && !isHM(c[key])) {
+            return res.status(400).json({ message: `Invalid time format for compressedWorkWeek.${key} (expected HH:mm)` });
+          }
+        }
+        const start = isHM(c.start) ? c.start.trim() : "07:00";
+        const end = isHM(c.end) ? c.end.trim() : "18:00";
+        if (toMin(start) >= toMin(end)) {
+          return res.status(400).json({ message: "Compressed Work Week start must be earlier than the end time." });
+        }
+        const workDays = Array.isArray(c.workDays)
+          ? [...new Set(c.workDays.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))]
+          : [1, 2, 3, 4];
+        if (c.enabled && !workDays.length) {
+          return res.status(400).json({ message: "Select at least one Compressed Work Week day." });
+        }
+        tk.compressedWorkWeek = { enabled: Boolean(c.enabled), workDays, start, end };
+      } else if (oldSettings?.timekeeping?.compressedWorkWeek) {
+        const prev = oldSettings.timekeeping.compressedWorkWeek;
+        tk.compressedWorkWeek = typeof prev.toObject === "function" ? prev.toObject() : prev;
       }
 
       // Working days: keep valid weekday numbers only
@@ -285,6 +314,62 @@ export const updateDtrFormSettings = async (req, res) => {
   }
 };
 
+// @desc    Read / set the attendance-exemption master switch
+// @route   GET|PUT /api/dev/attendance-exemptions
+// @access  Developer account only (requireDeveloperOnly). Per-employee grants
+//          are made separately by a designated HR approver.
+export const getAttendanceExemptionsSwitch = async (req, res) => {
+  try {
+    const s = await Settings.getSingleton();
+    const a = s?.attendanceExemptions || {};
+    res.status(200).json({
+      enabled: a.enabled === true,
+      updatedByName: a.updatedByName || null,
+      updatedAt: a.updatedAt || null,
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Error reading attendance exemption setting" });
+  }
+};
+
+export const setAttendanceExemptionsSwitch = async (req, res) => {
+  try {
+    const enabled = req.body?.enabled === true;
+    const before = (await Settings.getSingleton())?.attendanceExemptions?.enabled === true;
+    const settings = await Settings.findOneAndUpdate(
+      { singleton: "singleton" },
+      {
+        $set: {
+          attendanceExemptions: {
+            enabled,
+            updatedBy: req.user?._id || req.user?.id || null,
+            updatedByName: req.user?.name || req.user?.username || null,
+            updatedAt: new Date(),
+          },
+        },
+      },
+      { new: true, upsert: true, runValidators: true }
+    );
+    try { setSettings(settings); } catch (_) {}
+    try {
+      await AuditLog.create({
+        action: enabled ? "settings:attendance-exemptions:on" : "settings:attendance-exemptions:off",
+        performedBy: req.user?._id || req.user?.id || null,
+        performedByName: req.user?.name || req.user?.username || null,
+        details: { before, after: enabled },
+      });
+    } catch (_) {}
+    const a = settings.attendanceExemptions || {};
+    res.status(200).json({
+      enabled: a.enabled === true,
+      updatedByName: a.updatedByName || null,
+      updatedAt: a.updatedAt || null,
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Error updating attendance exemption setting" });
+  }
+};
+
 // @desc    Public DTR-form signatory config (used by generated DTR forms,
 //          including the public employee preview). Names are not sensitive.
 // @route   GET /api/public/dtr-form-settings
@@ -293,7 +378,9 @@ export const getPublicDtrFormSettings = async (req, res) => {
   try {
     const s = await Settings.getSingleton();
     const f = s?.dtrForm || {};
-    const tk = s?.timekeeping || {};
+    // The EFFECTIVE schedule: with Compressed Work Week on, the window, the
+    // required hours and the working days all come from the fixed schedule.
+    const tk = resolveTimekeepingSettings(s);
     res.status(200).json({
       supervisorLabel: f.supervisorLabel || "Section Incharge/Supervisor",
       undertimeDisplay: normalizeUndertimeDisplay(f.undertimeDisplay),
@@ -311,6 +398,9 @@ export const getPublicDtrFormSettings = async (req, res) => {
       // less than the shortfall payroll actually deducts for.
       flexiWindowStart: tk.flexiWindowStart || "07:00",
       flexiWindowEnd: tk.flexiWindowEnd || "19:00",
+      // Rest days (Friday under a Compressed Work Week) carry no undertime.
+      workingDays: tk.workingDays,
+      compressedWorkWeek: tk.compressedWorkWeek.enabled,
     });
   } catch (error) {
     res.status(200).json({
@@ -321,6 +411,8 @@ export const getPublicDtrFormSettings = async (req, res) => {
       lunchEnd: "13:00",
       flexiWindowStart: "07:00",
       flexiWindowEnd: "19:00",
+      workingDays: [1, 2, 3, 4, 5],
+      compressedWorkWeek: false,
     });
   }
 };

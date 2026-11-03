@@ -139,6 +139,8 @@ const ViewDTR = ({
   const [findBreakIn, setFindBreakIn] = React.useState(null);
   const [findTimeOut, setFindTimeOut] = React.useState(null);
   const [findWorkStatus, setFindWorkStatus] = React.useState("");
+  // A save in flight: blocks a second click from posting the day twice.
+  const [findSaving, setFindSaving] = React.useState(false);
 
   // Biometric search state
   const [biometricResults, setBiometricResults] = React.useState({}); // grouped by date from API
@@ -1339,7 +1341,7 @@ const ViewDTR = ({
     if (!result?.isConfirmed) return;
 
     try {
-      await axiosInstance.post("/dtr-resolutions", {
+      const res = await axiosInstance.post("/dtr-resolutions", {
         empId: employee.empId,
         recordId: selectedRecord._id,
         dateKey,
@@ -1361,6 +1363,9 @@ const ViewDTR = ({
           workStatus: trainingLabel,
           blank: true,
           source: "training",
+          // Kept so "Revert Replace" in this same session can delete it on the
+          // server; without it the revert only cleared the screen.
+          _id: res.data?.data?._id,
         },
       }));
       // If the Find Time Record modal has this same date open, reflect the
@@ -1381,13 +1386,34 @@ const ViewDTR = ({
   };
 
   const handleSaveFindTime = async () => {
-    if (!findSelectedDate) return;
+    if (!findSelectedDate || findSaving) return;
     const entry = {};
     if (findTimeIn?.isValid()) entry.timeIn = findTimeIn.format("h:mm A");
     if (findBreakOut?.isValid()) entry.breakOut = findBreakOut.format("h:mm A");
     if (findBreakIn?.isValid()) entry.breakIn = findBreakIn.format("h:mm A");
     if (findTimeOut?.isValid()) entry.timeOut = findTimeOut.format("h:mm A");
     const workStatusVal = findWorkStatus?.trim() || "";
+
+    // The punches entered must run forward through the day. A slip such as a
+    // Time Out of 5:00 AM used to save silently and turn the whole day into a
+    // shortfall (or an absence) on the DTR and in payroll.
+    const order = [
+      ["Time In", findTimeIn],
+      ["Break Out", findBreakOut],
+      ["Break In", findBreakIn],
+      ["Time Out", findTimeOut],
+    ].filter(([, v]) => v?.isValid());
+    for (let i = 1; i < order.length; i++) {
+      const [prevLabel, prev] = order[i - 1];
+      const [label, cur] = order[i];
+      const mins = (d) => d.hour() * 60 + d.minute();
+      if (mins(cur) <= mins(prev)) {
+        swalWarning(
+          `${label} (${cur.format("h:mm A")}) must be later than ${prevLabel} (${prev.format("h:mm A")}). Check AM / PM.`
+        );
+        return;
+      }
+    }
 
     // Nothing entered: offer to intentionally leave the day BLANK so the
     // employee can hand-write their time on the printed DTR form. This is a
@@ -1407,13 +1433,21 @@ const ViewDTR = ({
       blank = true;
     }
 
-    // Determine source: biometric if punches were found from DTR Data search
-    const hasBiometric = (biometricResults[findSelectedDate] || []).length > 0;
-    const source = blank ? "manual" : hasBiometric ? "biometric" : "manual";
+    // Source: "biometric" only when the saved times are exactly the punches
+    // found in the uploaded DTR Data. Any time HR typed or changed is a manual
+    // correction — payroll reports the two apart, so labelling an edit
+    // "biometric" (as it used to whenever punches merely existed that day)
+    // hid it as a Flash Fill.
+    const bio = resolvePunchesForDate(biometricResults[findSelectedDate] || []);
+    const matchesBiometric =
+      !!bio &&
+      ["timeIn", "breakOut", "breakIn", "timeOut"].every((k) => (bio[k] || "") === (entry[k] || ""));
+    const source = !blank && matchesBiometric ? "biometric" : "manual";
 
     // Save to backend
+    setFindSaving(true);
     try {
-      await axiosInstance.post("/dtr-resolutions", {
+      const res = await axiosInstance.post("/dtr-resolutions", {
         empId: employee.empId,
         recordId: selectedRecord._id,
         dateKey: findSelectedDate,
@@ -1424,7 +1458,8 @@ const ViewDTR = ({
       });
       setManualEntries((prev) => ({
         ...prev,
-        [findSelectedDate]: { ...entry, workStatus: workStatusVal, blank, source },
+        // `_id` is what "Remove" needs to delete it on the server later.
+        [findSelectedDate]: { ...entry, workStatus: workStatusVal, blank, source, _id: res.data?.data?._id },
       }));
       swalSuccess(
         blank
@@ -1434,18 +1469,36 @@ const ViewDTR = ({
           : `Time record saved for ${dayjs(findSelectedDate).format("MM/DD/YYYY")}`
       );
       setFindTimeModalOpen(false);
-    } catch {
-      swalError("Failed to save time record");
+    } catch (err) {
+      swalError(err?.response?.data?.message || "Failed to save time record");
+    } finally {
+      setFindSaving(false);
     }
   };
 
+  /**
+   * Delete a saved entry on the server, then from the screen. Returns whether
+   * it was removed. The entry is only dropped locally once the server has
+   * deleted it — removing it from the screen after a failed delete made it
+   * look gone while it still applied to the DTR and payroll, and it came back
+   * the next time the modal opened.
+   */
   const handleRemoveManualEntry = async (dateKey) => {
-    const entry = manualEntries[dateKey];
-    if (entry?._id) {
-      try {
-        await axiosInstance.delete(`/dtr-resolutions/${entry._id}`);
-      } catch {
-        // continue removing locally
+    let id = manualEntries[dateKey]?._id;
+    try {
+      if (!id) {
+        // Saved before its id was kept: look it up rather than skip the delete.
+        const res = await axiosInstance.get("/dtr-resolutions", {
+          params: { empId: employee.empId, recordId: selectedRecord._id },
+        });
+        id = res.data?.data?.[dateKey]?._id;
+      }
+      if (id) await axiosInstance.delete(`/dtr-resolutions/${id}`);
+    } catch (err) {
+      // 404: already gone on the server, so dropping it here is correct.
+      if (err?.response?.status !== 404) {
+        swalError(err?.response?.data?.message || "Failed to remove the time record. It is still saved.");
+        return false;
       }
     }
     setManualEntries((prev) => {
@@ -1453,6 +1506,7 @@ const ViewDTR = ({
       delete next[dateKey];
       return next;
     });
+    return true;
   };
 
   // Undo a "Replace with Training" override for exactly one employee + one
@@ -1475,7 +1529,7 @@ const ViewDTR = ({
     });
     if (!result?.isConfirmed) return;
 
-    await handleRemoveManualEntry(dateKey);
+    if (!(await handleRemoveManualEntry(dateKey))) return;
     if (dateKey === findSelectedDate) {
       populateFindFieldsFromSource(dateKey);
     }
@@ -1566,15 +1620,21 @@ const ViewDTR = ({
           return next;
         });
         const totalMissing = missingRows.length;
-        const filled = entriesToSave.length;
-        const notFound = totalMissing - filled;
-        swalSuccess(
+        // What the server actually wrote: a day whose scan was out of order
+        // is skipped there and named here, to be fixed by hand.
+        const skipped = saveRes.data.skipped || [];
+        const filled = saveRes.data.count ?? entriesToSave.length;
+        const notFound = totalMissing - entriesToSave.length;
+        const message =
           `Filled ${filled} time record${filled !== 1 ? "s" : ""} from DTR Data.` +
-            (notFound > 0 ? ` ${notFound} date${notFound !== 1 ? "s" : ""} had no biometric data.` : "")
-        );
+          (notFound > 0 ? ` ${notFound} date${notFound !== 1 ? "s" : ""} had no biometric data.` : "") +
+          (skipped.length
+            ? ` Skipped ${skipped.map((s) => dayjs(s.dateKey).format("MM/DD")).join(", ")}: the scan's times are out of order — use Find Time Record to enter them.`
+            : "");
+        (skipped.length ? swalWarning : swalSuccess)(message);
       }
-    } catch {
-      swalError("Failed to fill time records.");
+    } catch (err) {
+      swalError(err?.response?.data?.message || "Failed to fill time records.");
     } finally {
       setFillAllLoading(false);
     }
@@ -1822,7 +1882,8 @@ const ViewDTR = ({
               <Button
                 type="primary"
                 icon={<PlusOutlined />}
-                disabled={!findSelectedDate}
+                disabled={!findSelectedDate || (readOnly && isDemoActive && isDemoUser)}
+                loading={findSaving}
                 onClick={handleSaveFindTime}
               >
                 Save Time Record
@@ -2014,6 +2075,7 @@ const ViewDTR = ({
                         danger
                         size="small"
                         icon={<DeleteOutlined />}
+                        disabled={readOnly && isDemoActive && isDemoUser}
                         onClick={() => handleRemoveManualEntry(row.key)}
                       />
                     </Tooltip>

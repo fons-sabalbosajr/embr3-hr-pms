@@ -134,6 +134,9 @@ const payrollComputationSchema = new mongoose.Schema(
     flashFilledDays: { type: Number, default: 0 },
     manualDays: { type: Number, default: 0 },
     blankDays: { type: Number, default: 0 },
+    // Late/undertime waived under an HR-approved attendance exemption.
+    exemptDays: { type: Number, default: 0 },
+    exemptWaivedMinutes: { type: Number, default: 0 },
 
     // Salary computation
     salaryComputationMethod: { type: String },

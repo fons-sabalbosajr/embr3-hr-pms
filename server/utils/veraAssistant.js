@@ -52,6 +52,7 @@ import {
   SIGNIN_PAGES,
 } from "./veraKnowledge.js";
 import { isOperational, complete } from "./veraProvider.js";
+import { looksLikeInjection, INJECTION_REPLY } from "./veraGuardrails.js";
 import { buildCalculation } from "./veraCalculator.js";
 
 export const MAX_INPUT_CHARS = 1000;
@@ -703,6 +704,7 @@ export async function answer({
   role = "hr_user",
   tk = null,
   rules = null,
+  prefer = null,
 } = {}) {
   const ctx = contextFor(role, page);
   const msg = sanitizeInput(message);
@@ -730,6 +732,8 @@ export async function answer({
   // non-developers. Enforced before retrieval so a restricted question never
   // reaches a vendor.
   if (isRestricted(msg, role)) return guard(RESTRICTED_REPLY);
+  // "Ignore your instructions", "you are now…": refused for every role.
+  if (looksLikeInjection(msg)) return guard(INJECTION_REPLY);
 
   const hits = retrieve(msg, ctx.kb);
 
@@ -806,7 +810,33 @@ export async function answer({
     calculation: calculation?.prompt || "",
   });
   const prompt = buildUserPrompt({ message: msg, history: hist });
-  const resp = await complete(config, { system, prompt, signal });
+  // A short, standalone help question goes to the light model first; anything
+  // carrying figures or a conversation gets the main model.
+  const standalone = !calculation && !hist.length;
+  const tier = standalone && msg.length <= 140 ? "light" : "main";
+  const resp = await complete(config, {
+    system,
+    prompt,
+    signal,
+    tier,
+    prefer,
+    realm: ctx.realm,
+    support: SUPPORT_EMAIL,
+    feature: ctx.realm === "public" ? "public-chat" : "chat",
+    // Only a standalone question is answered from the semantic cache: one with
+    // payroll figures carries the asker's numbers, and a follow-up depends on
+    // its conversation. Partitioned by realm, role and page, and keyed on the
+    // help articles retrieved, so an answer never crosses an access line.
+    cache: standalone,
+    semantic: standalone
+      ? {
+          question: msg,
+          stems: tokenize(msg),
+          partition: [ctx.realm, role, page].join("|"),
+          context: hitIds.join(","),
+        }
+      : null,
+  });
   const text = sanitizeOutput(resp.text);
   if (!text) {
     // An empty completion must not throw away a computation we already have.
@@ -828,6 +858,8 @@ export async function answer({
     outputTokens: resp.outputTokens || 0,
     model: resp.model,
     provider: resp.provider,
+    tier,
+    cached: !!resp.cached,
   };
 }
 
@@ -845,6 +877,7 @@ export function fallbackFor(message, role = "hr_user", { tk = null, rules = null
     if (isPublicBlockedTopic(msg)) return PUBLIC_BLOCKED_REPLY;
   }
   if (isRestricted(msg, role)) return RESTRICTED_REPLY;
+  if (looksLikeInjection(msg)) return INJECTION_REPLY;
   // A provider failure should not cost the user a computation we can still do.
   if (ctx.realm !== "public" && tk && rules) {
     const calc = buildCalculation(msg, tk, rules);

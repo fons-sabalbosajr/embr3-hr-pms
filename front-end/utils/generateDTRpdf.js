@@ -305,6 +305,10 @@ function timeToMinutes(v) {
  * few pesos a day. A day with no punches at all is NOT undertime — it is an
  * absence, and the form's Undertime column is not where an absence belongs.
  *
+ * The form always prints the ACTUAL undertime. An HR-approved attendance
+ * exemption (Employee.attendanceExemption) waives the deduction in payroll
+ * only, where its memo reference is recorded; it never alters this column.
+ *
  * Takes 24-hour "HH:mm" times. The printed form drops AM/PM ("7:00"), and
  * reading those back had turned every 7:00–11:59 PM time-out into a morning
  * one: a full 8:00 AM–7:00 PM day came out as six hours of undertime.
@@ -335,13 +339,21 @@ function computeUndertimeMinutes(
   return Math.max(0, Math.round(requiredMinutes - rendered));
 }
 
-/** Required minutes, the lunch break and the creditable window, from office settings. */
+/**
+ * Required minutes, the lunch break, the creditable window and the working
+ * days, from office settings. With Compressed Work Week on, the server already
+ * sends the fixed schedule (e.g. 7:00-18:00, Mon-Thu) in these same fields.
+ */
 function resolveUndertimeBasis(dtrFormSettings) {
   const hm = (v, fallback) => {
     const m = String(v || "").match(/^(\d{1,2}):(\d{2})$/);
     return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : fallback;
   };
+  const days = Array.isArray(dtrFormSettings?.workingDays)
+    ? dtrFormSettings.workingDays.map(Number).filter((d) => d >= 0 && d <= 6)
+    : [];
   return {
+    workingDays: new Set(days.length ? days : [1, 2, 3, 4, 5]),
     // 10 h is the configured office standard, not 8 — assuming 8 here would
     // print an hour of undertime against everyone.
     requiredMinutes: Math.round((Number(dtrFormSettings?.requiredHoursPerDay) || 10) * 60),
@@ -587,7 +599,12 @@ async function buildForm48Data({ employee, dtrLogs, selectedRecord, dtrFormSetti
     fetchWfhDaySet(employee, start, end),
   ]);
 
-  const { requiredMinutes, lunch, window: creditWindow } = resolveUndertimeBasis(dtrFormSettings);
+  const {
+    requiredMinutes,
+    lunch,
+    window: creditWindow,
+    workingDays,
+  } = resolveUndertimeBasis(dtrFormSettings);
 
   const startOfMonth = start.startOf("month");
   const endOfMonth = start.endOf("month");
@@ -703,15 +720,15 @@ async function buildForm48Data({ employee, dtrLogs, selectedRecord, dtrFormSetti
 
     // Undertime is only meaningful on a working day inside the cut-off that the
     // employee actually attended. A leave, holiday or training day is accounted
-    // for elsewhere and must not be printed as a shortfall.
+    // for elsewhere and must not be printed as a shortfall, and neither is a
+    // rest day (the Friday of a Compressed Work Week).
     const countsForUndertime =
       isInCutOff &&
       hasLogs &&
       !training &&
       !holiday &&
       !leaveMarker &&
-      dayOfWeek !== 0 &&
-      dayOfWeek !== 6;
+      workingDays.has(dayOfWeek);
     const utMins = countsForUndertime
       ? computeUndertimeMinutes(clock24, requiredMinutes, lunch, creditWindow)
       : 0;

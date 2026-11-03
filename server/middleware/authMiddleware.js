@@ -41,6 +41,7 @@ const verifyToken = async (req, res, next) => {
               "canAccessSettings",
               "canChangeDeductions",
               "canPerformBackup",
+              "canApproveAttendanceExemptions",
               "canAccessNotifications",
               "canManageNotifications",
               "canViewNotifications",

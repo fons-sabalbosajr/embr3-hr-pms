@@ -3,7 +3,12 @@ import verifyToken from "../middleware/authMiddleware.js";
 import {
 	requireAnyPermission,
 	requirePermissions,
+	requireDeveloperOnly,
 } from "../middleware/permissionMiddleware.js";
+import {
+	getAttendanceExemptionsSwitch,
+	setAttendanceExemptionsSwitch,
+} from "../controllers/settingsController.js";
 import {
 	getDevConfig,
 	listCollections,
@@ -81,5 +86,10 @@ router.get('/test-drive', requireDev, testDrive);
 router.get('/deployment-notes', requireDev, getDeploymentNotes);
 // One-time maintenance utility
 router.post('/normalize-avatars', requireDev, normalizeAvatarUrls);
+
+// Attendance-exemption master switch. Hard developer-only gate: neither isAdmin
+// nor canAccessDeveloper/canSeeDev reaches it.
+router.get('/attendance-exemptions', requireDeveloperOnly, getAttendanceExemptionsSwitch);
+router.put('/attendance-exemptions', requireDeveloperOnly, setAttendanceExemptionsSwitch);
 
 export default router;

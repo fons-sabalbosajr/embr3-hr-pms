@@ -704,6 +704,13 @@ const HomePage = () => {
             label: "Holidays & Suspensions",
             permissions: ["canViewDTR"],
           },
+          // Employees' DTR / payslip requests from the public portal. HR work,
+          // so it lives here rather than in the developer-only Administrator group.
+          {
+            key: "/notifications",
+            label: "Employee Requests",
+            permissions: ["canManageNotifications"],
+          },
         ],
       },
       {
@@ -759,37 +766,35 @@ const HomePage = () => {
           },
         ],
       },
-      // ── Administrator group (notices, developer tools, accounts & access) ──
+      // ── Administrator group (system notices, accounts, VERA, developer tools) ──
+      // Developer account only — no isAdmin / permission-flag bypass. The routes
+      // below carry the same developerOnly gate, so typing the URL is refused too.
       {
         key: "administrator",
         icon: <ControlOutlined />,
         label: "Administrator",
+        developerOnly: true,
         children: [
           {
             key: "/settings/announcements",
             label: "Announcements",
-            permissions: ["canManageNotifications"],
+            developerOnly: true,
           },
           {
             key: "/settings/access",
             label: "User Accounts",
-            permissions: ["canManageUsers"],
-          },
-          {
-            key: "/notifications",
-            label: "Notifications",
-            permissions: ["canManageNotifications"],
+            developerOnly: true,
           },
           {
             key: "/settings/vera",
             label: "VERA Assistant",
-            permissions: ["canAccessSettings"],
+            developerOnly: true,
           },
           {
             key: "/settings/developer-settings",
             label: "Developer Settings",
             className: "developer-menu-item", // 👈 custom class
-            permissions: ["canAccessDeveloper"],
+            developerOnly: true,
           },
         ],
       },
@@ -2558,7 +2563,7 @@ const HomePage = () => {
                 <Route
                   path="/settings/access"
                   element={
-                    <ProtectedRoute requiredPermissions={["canManageUsers"]}>
+                    <ProtectedRoute developerOnly>
                       <UserAccess />
                     </ProtectedRoute>
                   }
@@ -2608,7 +2613,7 @@ const HomePage = () => {
                 <Route
                   path="/settings/vera"
                   element={
-                    <ProtectedRoute requiredPermissions={["canAccessSettings"]}>
+                    <ProtectedRoute developerOnly>
                       <VeraSettings />
                     </ProtectedRoute>
                   }
@@ -2616,9 +2621,7 @@ const HomePage = () => {
                 <Route
                   path="/settings/developer-settings"
                   element={
-                    <ProtectedRoute
-                      requiredPermissions={["canAccessDeveloper"]}
-                    >
+                    <ProtectedRoute developerOnly>
                       <DeveloperSettings />
                     </ProtectedRoute>
                   }
@@ -2636,9 +2639,7 @@ const HomePage = () => {
                 <Route
                   path="/settings/announcements"
                   element={
-                    <ProtectedRoute
-                      requiredPermissions={["canManageNotifications"]}
-                    >
+                    <ProtectedRoute developerOnly>
                       <AnnouncementManager />
                     </ProtectedRoute>
                   }

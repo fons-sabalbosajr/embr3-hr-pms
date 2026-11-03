@@ -73,6 +73,7 @@ const permIcons = {
   canProcessDTR: <ToolOutlined />,
   canViewPayroll: <DollarOutlined />,
   canProcessPayroll: <SaveOutlined />,
+  canApproveAttendanceExemptions: <SafetyOutlined />,
   canViewTrainings: <ReadOutlined />,
   canEditTrainings: <EditOutlined />,
   canChangeDeductions: <SettingOutlined />,
@@ -159,6 +160,12 @@ const accessGroups = [
         key: "canProcessPayroll",
         label: "Can Process Payroll",
         description: "Allows user to process payroll runs.",
+      },
+      {
+        key: "canApproveAttendanceExemptions",
+        label: "Can Approve Attendance Exemptions",
+        description:
+          "Designated HR approver: grants or revokes an employee's HR-approved late/undertime exemption. Not covered by the admin bypass, and nobody can set it on their own record.",
       },
     ],
   },

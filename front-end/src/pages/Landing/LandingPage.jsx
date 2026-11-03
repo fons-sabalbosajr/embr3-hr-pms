@@ -13,7 +13,7 @@ import emblogo from "../../assets/emblogo.svg";
 // original would have been the heaviest asset on the page by a wide margin.
 import bagongPilipinas from "../../assets/bagongpilipinas.webp";
 import heroBg from "../../assets/bgemb.webp";
-import VeraFlameIcon from "../../components/Vera/VeraFlameIcon";
+import { VeraFlame } from "../../components/Vera/VeraMark";
 // The flame mark's own styles live with the component; the landing page is the
 // only VERA surface that doesn't already pull them in via VeraChat.
 import "../../components/Vera/vera.css";
@@ -416,7 +416,8 @@ const LandingPage = () => {
               <span className="land-vera-ring" aria-hidden="true" />
               <span className="land-vera-ring land-vera-ring-2" aria-hidden="true" />
               <span className="land-vera-avatar-orb">
-                <VeraFlameIcon size={64} hero title="VERA" />
+                {/* The section is dark navy whatever the app theme. */}
+                <VeraFlame size={64} state="burning" theme="dark" label="VERA" />
               </span>
             </div>
             <div className="land-section-tag land-vera-tag">Meet VERA</div>

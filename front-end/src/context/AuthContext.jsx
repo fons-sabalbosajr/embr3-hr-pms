@@ -108,6 +108,7 @@ export const AuthProvider = ({ children }) => {
             'canViewDTR', 'canProcessDTR', 'canViewPayroll', 'canProcessPayroll',
             'canViewTrainings', 'canEditTrainings', 'canAccessSettings',
             'canChangeDeductions', 'canPerformBackup', 'canManipulateBiometrics',
+            'canApproveAttendanceExemptions',
             'canViewMessages', 'canManageMessages', 'canAccessConfigSettings',
             'showSalaryAmounts',
           ];

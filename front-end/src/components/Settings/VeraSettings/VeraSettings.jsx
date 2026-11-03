@@ -30,8 +30,12 @@ import {
   CloseCircleTwoTone,
   WarningOutlined,
   FileSearchOutlined,
+  DashboardOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
+import { VeraFlame } from "../../Vera/VeraMark";
+import { useTheme } from "../../../context/ThemeContext";
+import VeraModels from "./VeraModels";
 
 import {
   getVeraConfig,
@@ -55,6 +59,8 @@ const { Paragraph, Text } = Typography;
 export default function VeraSettings() {
   const { message } = useNotify();
   const [form] = Form.useForm();
+  const providerChoice = Form.useWatch("provider", form);
+  const mode = useTheme()?.theme === "dark" ? "dark" : "light";
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -125,14 +131,15 @@ export default function VeraSettings() {
     }
   };
 
-  const selectedProvider = providers.find((p) => p.value === (status?.provider || "anthropic"));
+  const selectedProvider = providers.find((p) => p.value === (providerChoice || status?.provider || "groq"));
 
   const configurationTab = (
     <Spin spinning={loading}>
       <Card
+        className="vera-settings"
         title={
           <Space>
-            <RobotOutlined />
+            <VeraFlame size={24} state={status?.operational ? "burning" : "breathing"} theme={mode} glow={false} label="" />
             <span>VERA Assistant</span>
             {status ? (
               <Tag color={status.operational ? "green" : status.enabled ? "gold" : "default"}>
@@ -211,6 +218,12 @@ export default function VeraSettings() {
                     <div>
                       • Using <Text strong>{status.providerLabel}</Text> with model{" "}
                       <Text code>{status.model}</Text>.
+                    </div>
+                  ) : null}
+                  {status.configuredProvider && status.configuredProvider !== status.provider ? (
+                    <div>
+                      • The saved provider has no key on this server, so VERA is using{" "}
+                      <Text strong>{status.providerLabel}</Text>, which does.
                     </div>
                   ) : null}
                 </div>
@@ -449,13 +462,57 @@ export default function VeraSettings() {
               <span style={{ fontSize: 12 }}>
                 The key is <Text strong>not</Text> configurable on this page by design. Put it in{" "}
                 <Text code>server/.env</Text> as{" "}
-                <Text code>{selectedProvider?.envKey || "ANTHROPIC_API_KEY"}</Text>, add{" "}
+                <Text code>{selectedProvider?.envKey || "GROQ_API_KEY"}</Text>, add{" "}
                 <Text code>VERA_ENABLED=true</Text>, and restart the server. Keeping it in the
                 environment means it can never be read back through the API, shown in the browser,
                 or copied out with a database backup.
               </span>
             }
           />
+
+          <Divider orientation="left">Model Router</Divider>
+          <Row gutter={16}>
+            <Col xs={24} sm={12} md={6}>
+              <Form.Item
+                name="modelRouting"
+                label="Light model for short questions"
+                valuePropName="checked"
+                tooltip="A short standalone question goes to the provider's light model first — faster, and it spares the main model's quota."
+              >
+                <Switch />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12} md={6}>
+              <Form.Item
+                name="crossProviderFallback"
+                label="Fall over to other providers"
+                valuePropName="checked"
+                tooltip="When every model of the selected provider is resting (quota used up, overloaded, slow), try another provider that has a key — free before paid."
+              >
+                <Switch />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12} md={6}>
+              <Form.Item
+                name="semanticCache"
+                label="Answer repeats from memory"
+                valuePropName="checked"
+                tooltip="A standalone question close to one already answered — for the same kind of account and page — is answered without a model call. Never one with payroll figures, never a follow-up."
+              >
+                <Switch />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12} md={6}>
+              <Form.Item
+                name="chatModelChoice"
+                label="Developer picks the model in chat"
+                valuePropName="checked"
+                tooltip="Shows a model menu in the chat for the developer account only. Everyone else always gets VERA's choice."
+              >
+                <Switch />
+              </Form.Item>
+            </Col>
+          </Row>
 
           <Divider orientation="left">Limits &amp; Behaviour</Divider>
           <Row gutter={16}>
@@ -588,6 +645,17 @@ export default function VeraSettings() {
             </span>
           ),
           children: configurationTab,
+        },
+        {
+          key: "models",
+          label: (
+            <span>
+              <DashboardOutlined /> Models &amp; usage
+            </span>
+          ),
+          // Mounted only while open: it polls and listens for usage notices.
+          children: <VeraModels />,
+          destroyOnHidden: true,
         },
         {
           key: "logs",

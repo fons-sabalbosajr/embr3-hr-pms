@@ -8,6 +8,7 @@ import {
   normalizeDayStatus,
   OVERRIDABLE_FIELDS,
 } from "./payrollSettings.js";
+import { isAttendanceExemptOn, attendanceExemptionLabel } from "./attendanceExemption.js";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -51,10 +52,19 @@ export const DEFAULT_TIMEKEEPING = Object.freeze({
   cutoffsPerMonth: 2,
   taxRatePercent: 3,
   incompletePunchAsAbsent: true,
+  attendanceExemptionsEnabled: false,
   holidayHandling: "excused",
   trainingHandling: "excused",
   suspensionHandling: "excused",
   wfhHandling: "rendered",
+});
+
+/** Compressed Work Week defaults: Mon-Thu, 7:00 AM-6:00 PM, Friday off. */
+export const DEFAULT_COMPRESSED_WORK_WEEK = Object.freeze({
+  enabled: false,
+  workDays: [1, 2, 3, 4],
+  start: "07:00",
+  end: "18:00",
 });
 
 /** Map a cut-off scheme to the number of cut-offs per month. */
@@ -75,7 +85,58 @@ export function resolveTimekeepingSettings(settings) {
   if (!Array.isArray(merged.workingDays) || merged.workingDays.length === 0) {
     merged.workingDays = [...DEFAULT_TIMEKEEPING.workingDays];
   }
-  return merged;
+  // The exemption master switch lives outside `timekeeping` (developer-only,
+  // see Settings.attendanceExemptions), so a stored timekeeping value is ignored.
+  merged.attendanceExemptionsEnabled = settings?.attendanceExemptions?.enabled === true;
+  return applyCompressedWorkWeek(merged, tk.compressedWorkWeek);
+}
+
+/**
+ * Compressed Work Week: replace the flexi rules with the fixed schedule.
+ *
+ * Under the flexi window (workbook DTR!F: 7:00-19:00) a 7:36 arrival is made
+ * up by staying until 6:36 PM. Under CWW the day is fixed at start-end, so the
+ * same day is 36 minutes late: nothing before `start` or after `end` is
+ * credited, and late arrival, early departure and an overlong break are all
+ * measured against that schedule. Days outside `workDays` (Friday) are rest
+ * days. Required hours follow from the schedule (7-18 less a 12-13 break = 10)
+ * so a stale "required hours" value can never invent a daily shortfall.
+ */
+export function applyCompressedWorkWeek(tk, cwwInput) {
+  const cww = resolveCompressedWorkWeek(cwwInput);
+  const out = { ...tk, compressedWorkWeek: cww };
+  if (!cww.enabled) return out;
+
+  const start = hmToMinutes(cww.start);
+  const end = hmToMinutes(cww.end);
+  const lunchStart = hmToMinutes(tk.lunchStart) ?? 720;
+  const lunchEnd = hmToMinutes(tk.lunchEnd) ?? 780;
+  const breakInside = Math.max(0, Math.min(end, lunchEnd) - Math.max(start, lunchStart));
+
+  out.flexiEnabled = false;
+  out.flexiWindowStart = cww.start;
+  out.flexiWindowEnd = cww.end;
+  out.standardStart = cww.start;
+  out.standardEnd = cww.end;
+  out.workingDays = [...cww.workDays];
+  out.requiredHoursPerDay = (end - start - breakInside) / 60;
+  return out;
+}
+
+/** Stored CWW block merged over the defaults; invalid times disable it. */
+export function resolveCompressedWorkWeek(input) {
+  const src = input && typeof input.toObject === "function" ? input.toObject() : input || {};
+  const days = Array.isArray(src.workDays)
+    ? [...new Set(src.workDays.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))]
+    : [];
+  const cww = {
+    enabled: src.enabled === true,
+    workDays: days.length ? days.sort((a, b) => a - b) : [...DEFAULT_COMPRESSED_WORK_WEEK.workDays],
+    start: hmToMinutes(src.start) !== null ? src.start.trim() : DEFAULT_COMPRESSED_WORK_WEEK.start,
+    end: hmToMinutes(src.end) !== null ? src.end.trim() : DEFAULT_COMPRESSED_WORK_WEEK.end,
+  };
+  if (hmToMinutes(cww.start) >= hmToMinutes(cww.end)) cww.enabled = false;
+  return cww;
 }
 
 export { resolvePayrollSettings, DEFAULT_PAYROLL, normalizeDayStatus, OVERRIDABLE_FIELDS };
@@ -371,6 +432,9 @@ export function computeEmployeePayroll({
   let flashFilledDays = 0;
   let manualDays = 0;
   let blankDays = 0;
+  // Late / undertime waived under an HR-approved attendance exemption.
+  let exemptDays = 0;
+  let exemptWaivedMinutes = 0;
 
   for (let d = start; d.isBefore(end) || d.isSame(end, "day"); d = d.add(1, "day")) {
     const dateKey = d.format("YYYY-MM-DD");
@@ -518,6 +582,25 @@ export function computeEmployeePayroll({
       type = "regular";
     }
 
+    // HR-approved attendance exemption: a day the employee reported for keeps
+    // its actual punches and rendered minutes, but the shortfall is waived.
+    // Absent / incomplete days are untouched — the exemption covers lateness,
+    // not days with no time record. Settings > Timekeeping holds the master switch.
+    let exempted = false;
+    if (
+      tk.attendanceExemptionsEnabled === true &&
+      type === "regular" &&
+      counted &&
+      deduction > 0 &&
+      isAttendanceExemptOn(employee, dateKey)
+    ) {
+      exempted = true;
+      exemptDays += 1;
+      exemptWaivedMinutes += deduction;
+      deduction = 0;
+      remarks = attendanceExemptionLabel(employee);
+    }
+
     const isAbsentLike = type === "absent" || type === "incomplete";
 
     if (counted) {
@@ -525,7 +608,7 @@ export function computeEmployeePayroll({
       totalDeductionMinutes += deduction;
       totalRenderedMinutes += rendered;
       tardinessMinutes += day.tardinessMinutes;
-      undertimeMinutes += day.undertimeMinutes;
+      if (!exempted) undertimeMinutes += day.undertimeMinutes;
       overtimeMinutes += day.overtimeMinutes;
       if (isAbsentLike) {
         if (type === "absent") absentDays += 1;
@@ -582,6 +665,7 @@ export function computeEmployeePayroll({
       incomplete: day.incomplete,
       lateMinutes: counted && !isAbsentLike ? deduction : 0,
       tardinessMinutes: counted ? day.tardinessMinutes : 0,
+      exempted,
     });
   }
 
@@ -644,6 +728,8 @@ export function computeEmployeePayroll({
     flashFilledDays,
     manualDays,
     blankDays,
+    exemptDays,
+    exemptWaivedMinutes,
   };
 
   const base = {
@@ -653,6 +739,20 @@ export function computeEmployeePayroll({
     salaryComputationMethod: rules.salaryComputationMethod,
     days,
   };
+
+  // Stated on every payroll run so a waived shortfall is never invisible to
+  // whoever approves the register.
+  if (exemptDays > 0) {
+    const ref = employee?.attendanceExemption?.reference?.trim();
+    exceptions.push({
+      code: "ATTENDANCE_EXEMPTION_APPLIED",
+      severity: "info",
+      message:
+        `${employee.name || employee.empId}: ${exemptWaivedMinutes} minute(s) of late/undertime ` +
+        `on ${exemptDays} day(s) waived under an HR-approved attendance exemption` +
+        `${ref ? ` (${ref})` : ""}. Recorded times are unchanged.`,
+    });
+  }
 
   if (!cutoffUnits.aligned) {
     exceptions.push({

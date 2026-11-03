@@ -61,6 +61,10 @@ const userSchema = new mongoose.Schema(
     canAccessSettings: { type: Boolean, default: false },
     canChangeDeductions: { type: Boolean, default: false },
     canPerformBackup: { type: Boolean, default: false },
+    // Designated HR approver for per-employee attendance exemptions. Never
+    // granted by the developer/admin bootstrap or resync — it must be assigned
+    // to a named HR officer through User Access.
+    canApproveAttendanceExemptions: { type: Boolean, default: false },
 
     // Notifications Access
     canAccessNotifications: { type: Boolean, default: false },

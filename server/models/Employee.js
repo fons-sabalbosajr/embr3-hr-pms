@@ -70,6 +70,24 @@ const employeeSchema = new mongoose.Schema(
     alternateDateOfEffectivityEnd: { type: Date }, // New field
     iisTransactionNo: { type: String },
     remarks: { type: String },
+
+    // HR-approved attendance exemption: late / undertime on days the employee
+    // reported for work is waived in PAYROLL (no peso deduction), with the
+    // memo `reference` recorded there. The recorded times are NEVER altered and
+    // the printed DTR form is untouched — it shows the actual punches and the
+    // actual undertime. Days with no record at all stay absences. Set only through PUT /employees/:id/attendance-exemption
+    // so every change is audit-logged; the generic employee update strips it.
+    attendanceExemption: {
+      enabled: { type: Boolean, default: false },
+      reference: { type: String, trim: true, default: "" }, // HR memo / approval no.
+      reason: { type: String, trim: true, default: "" },
+      approvedByName: { type: String, trim: true, default: "" },
+      effectiveFrom: { type: Date },
+      effectiveTo: { type: Date }, // blank = open-ended
+      updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+      updatedByName: { type: String },
+      updatedAt: { type: Date },
+    },
   },
   { timestamps: true }
 );

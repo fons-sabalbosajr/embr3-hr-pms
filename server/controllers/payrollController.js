@@ -887,6 +887,8 @@ export const savePayroll = async (req, res) => {
             flashFilledDays: row.flashFilledDays,
             manualDays: row.manualDays,
             blankDays: row.blankDays,
+            exemptDays: row.exemptDays,
+            exemptWaivedMinutes: row.exemptWaivedMinutes,
             salaryComputationMethod: row.salaryComputationMethod,
             monthlyRate: row.monthlyRate,
             annualRate: row.annualRate,

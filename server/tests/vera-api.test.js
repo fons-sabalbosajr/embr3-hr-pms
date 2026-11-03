@@ -360,7 +360,8 @@ describe("connection test endpoint", () => {
       .set("Authorization", `Bearer ${devToken}`);
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("not_configured");
-    expect(res.body.message).toMatch(/ANTHROPIC_API_KEY/);
+    // No key anywhere: the message names the default provider's variable.
+    expect(res.body.message).toMatch(/GROQ_API_KEY/);
   });
 });
 

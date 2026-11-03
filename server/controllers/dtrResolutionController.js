@@ -23,6 +23,56 @@ const parseInLocalTz = (value) => {
 
 const normalizeDigits = (v) => (v ? String(v).replace(/\D/g, "").replace(/^0+/, "") : "");
 
+const PUNCH_FIELDS = [
+  ["timeIn", "Time In"],
+  ["breakOut", "Break Out"],
+  ["breakIn", "Break In"],
+  ["timeOut", "Time Out"],
+];
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+// "h:mm A" — the format the View DTR modal writes and payroll reads back
+// (payrollController.parseResolutionTime). Anything else silently became a
+// missing punch there, and the day was deducted as incomplete.
+const TIME_RE = /^(1[0-2]|0?[1-9]):([0-5]\d)\s*([AaPp][Mm])$/;
+
+/**
+ * Validate one day's entry and normalise its times to "h:mm A".
+ * @returns {{error: string} | {value: {timeIn, breakOut, breakIn, timeOut}}}
+ */
+export function validateDayEntry(dateKey, e) {
+  if (!DATE_KEY_RE.test(String(dateKey || "")) || !dayjs(dateKey, "YYYY-MM-DD").isValid()) {
+    return { error: `Invalid date "${dateKey}". Expected YYYY-MM-DD.` };
+  }
+  const value = {};
+  const present = [];
+  for (const [key, label] of PUNCH_FIELDS) {
+    const raw = e?.[key] == null ? "" : String(e[key]).trim();
+    if (!raw) {
+      value[key] = "";
+      continue;
+    }
+    const m = TIME_RE.exec(raw);
+    if (!m) return { error: `${label} "${raw}" is not a valid time. Use the form 8:05 AM.` };
+    let h = Number(m[1]) % 12;
+    if (m[3].toUpperCase() === "PM") h += 12;
+    const minutes = h * 60 + Number(m[2]);
+    value[key] = `${Number(m[1])}:${m[2]} ${m[3].toUpperCase()}`;
+    present.push({ label, minutes, text: value[key] });
+  }
+  // The punches must run forward through the day (Time In → Break Out →
+  // Break In → Time Out); a wrong AM/PM otherwise passes as a valid time.
+  for (let i = 1; i < present.length; i++) {
+    if (present[i].minutes <= present[i - 1].minutes) {
+      return {
+        error: `${present[i].label} (${present[i].text}) must be later than ${present[i - 1].label} (${present[i - 1].text}) on ${dateKey}.`,
+      };
+    }
+  }
+  return { value };
+}
+
+const SOURCES = new Set(["biometric", "manual", "training"]);
+
 /**
  * GET /dtr-resolutions/search-biometric
  * Search across all uploaded DTR Data for an employee's biometric punches on specific dates.
@@ -152,15 +202,18 @@ export const saveResolution = async (req, res) => {
     const callerId = req.user?.id || req.user?._id;
     const isBlank = !!blank;
 
+    const checked = validateDayEntry(dateKey, isBlank ? {} : { timeIn, breakOut, breakIn, timeOut });
+    if (checked.error) return res.status(400).json({ success: false, message: checked.error });
+    if (source && !SOURCES.has(source)) {
+      return res.status(400).json({ success: false, message: `Unknown source "${source}".` });
+    }
+
     const resolution = await DTRResolution.findOneAndUpdate(
       { empId, recordId, dateKey },
       {
         // A blank override never carries time values.
-        timeIn: isBlank ? "" : timeIn || "",
-        breakOut: isBlank ? "" : breakOut || "",
-        breakIn: isBlank ? "" : breakIn || "",
-        timeOut: isBlank ? "" : timeOut || "",
-        workStatus: workStatus || "",
+        ...checked.value,
+        workStatus: String(workStatus || "").trim().slice(0, 200),
         blank: isBlank,
         source: source || "manual",
         createdBy: callerId,
@@ -189,14 +242,31 @@ export const bulkSaveResolutions = async (req, res) => {
     }
 
     const callerId = req.user?.id || req.user?._id;
-    const ops = entries.map((e) => ({
+    // Fill All works from raw scans, where a device glitch can put a Break In
+    // before its Break Out. Such a day is skipped and named in the answer
+    // rather than written — and rather than refusing every other, valid day.
+    const checkedEntries = [];
+    const skipped = [];
+    for (const e of entries) {
+      const checked = validateDayEntry(e?.dateKey, e);
+      const badSource = e?.source && !SOURCES.has(e.source);
+      if (checked.error || badSource) {
+        skipped.push({ dateKey: e?.dateKey || "", reason: checked.error || `Unknown source "${e.source}".` });
+        continue;
+      }
+      checkedEntries.push({ dateKey: e.dateKey, source: e.source, ...checked.value });
+    }
+    if (!checkedEntries.length) {
+      return res.status(400).json({ success: false, message: skipped[0]?.reason || "No valid entries.", skipped });
+    }
+    const ops = checkedEntries.map((e) => ({
       updateOne: {
         filter: { empId, recordId, dateKey: e.dateKey },
         update: {
-          timeIn: e.timeIn || "",
-          breakOut: e.breakOut || "",
-          breakIn: e.breakIn || "",
-          timeOut: e.timeOut || "",
+          timeIn: e.timeIn,
+          breakOut: e.breakOut,
+          breakIn: e.breakIn,
+          timeOut: e.timeOut,
           source: e.source || "biometric",
           createdBy: callerId,
         },
@@ -216,12 +286,15 @@ export const bulkSaveResolutions = async (req, res) => {
         breakOut: r.breakOut || "",
         breakIn: r.breakIn || "",
         timeOut: r.timeOut || "",
+        // Echoed so the modal's merge keeps every day's full state.
+        workStatus: r.workStatus || "",
+        blank: !!r.blank,
         source: r.source,
       };
     }
 
     invalidateAttendanceSummary();
-    res.json({ success: true, data: map, count: entries.length });
+    res.json({ success: true, data: map, count: checkedEntries.length, skipped });
   } catch (err) {
     console.error("bulkSaveResolutions error:", err);
     res.status(500).json({ success: false, message: "Server error" });
@@ -235,7 +308,12 @@ export const bulkSaveResolutions = async (req, res) => {
 export const deleteResolution = async (req, res) => {
   try {
     const { id } = req.params;
-    await DTRResolution.findByIdAndDelete(id);
+    if (!/^[0-9a-f]{24}$/i.test(String(id))) {
+      return res.status(400).json({ success: false, message: "Invalid time record id" });
+    }
+    const removed = await DTRResolution.findByIdAndDelete(id);
+    // Said plainly, so the modal never reports a removal that did not happen.
+    if (!removed) return res.status(404).json({ success: false, message: "Time record not found — it may already have been removed." });
     invalidateAttendanceSummary();
     res.json({ success: true, message: "Resolution removed" });
   } catch (err) {

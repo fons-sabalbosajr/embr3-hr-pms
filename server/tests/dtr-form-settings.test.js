@@ -104,3 +104,51 @@ describe("DTR form undertime display", () => {
     expect(res.body.undertimeDisplay).toBe("none");
   });
 });
+
+describe("DTR form schedule under a Compressed Work Week", () => {
+  const saveTimekeeping = (timekeeping) =>
+    request(app)
+      .put("/api/settings")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ timekeeping });
+
+  it("serves the flexi window and Mon-Fri when it is off", async () => {
+    const res = await request(app).get(PUBLIC_URL);
+    expect(res.body.compressedWorkWeek).toBe(false);
+    expect(res.body.flexiWindowEnd).toBe("19:00");
+    expect(res.body.workingDays).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("serves the fixed schedule, so the form measures undertime against it", async () => {
+    const put = await saveTimekeeping({
+      requiredHoursPerDay: 8,
+      compressedWorkWeek: { enabled: true, workDays: [1, 2, 3, 4], start: "07:00", end: "18:00" },
+    });
+    expect(put.status).toBe(200);
+
+    const res = await request(app).get(PUBLIC_URL);
+    expect(res.body.compressedWorkWeek).toBe(true);
+    expect(res.body.flexiWindowStart).toBe("07:00");
+    expect(res.body.flexiWindowEnd).toBe("18:00");
+    expect(res.body.workingDays).toEqual([1, 2, 3, 4]);
+    // From the schedule, not the stale stored 8.
+    expect(res.body.requiredHoursPerDay).toBe(10);
+  });
+
+  it("keeps the schedule when a timekeeping save does not send it", async () => {
+    await saveTimekeeping({
+      compressedWorkWeek: { enabled: true, workDays: [1, 2, 3, 4], start: "07:00", end: "18:00" },
+    });
+    await saveTimekeeping({ gracePeriodMinutes: 5 });
+
+    const res = await request(app).get(PUBLIC_URL);
+    expect(res.body.compressedWorkWeek).toBe(true);
+  });
+
+  it("rejects a schedule that ends before it starts", async () => {
+    const put = await saveTimekeeping({
+      compressedWorkWeek: { enabled: true, workDays: [1, 2, 3, 4], start: "18:00", end: "07:00" },
+    });
+    expect(put.status).toBe(400);
+  });
+});

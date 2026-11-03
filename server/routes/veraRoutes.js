@@ -1,9 +1,11 @@
 import express from "express";
 import verifyToken from "../middleware/authMiddleware.js";
-import { requirePermissions } from "../middleware/permissionMiddleware.js";
+import { requireDeveloperOnly } from "../middleware/permissionMiddleware.js";
 import {
   getStatus,
   chat,
+  chatModels,
+  getModels,
   getConfig,
   updateConfig,
   testConnection,
@@ -34,16 +36,18 @@ router.use(verifyToken);
 // developer articles.
 router.get("/status", getStatus);
 router.post("/chat", chat);
+// The model picker in the chat. Answers `choice: false` to everyone but the
+// developer account (checked inside the controller).
+router.get("/chat-models", chatModels);
 
 // ── Administration ───────────────────────────────────────────────────────────
-// Configuration, usage and logs require settings access. `requirePermissions`
-// also admits admin and developer accounts.
-const requireSettings = requirePermissions(["canAccessSettings"]);
-
-router.get("/config", requireSettings, getConfig);
-router.put("/config", requireSettings, updateConfig);
-router.post("/test", requireSettings, testConnection);
-router.get("/usage", requireSettings, getUsage);
-router.get("/logs", requireSettings, getLogs);
+// VERA's configuration, model usage and logs are the developer account's only
+// (Administrator › VERA Assistant). No isAdmin / permission-flag bypass.
+router.get("/config", requireDeveloperOnly, getConfig);
+router.put("/config", requireDeveloperOnly, updateConfig);
+router.post("/test", requireDeveloperOnly, testConnection);
+router.get("/usage", requireDeveloperOnly, getUsage);
+router.get("/models", requireDeveloperOnly, getModels);
+router.get("/logs", requireDeveloperOnly, getLogs);
 
 export default router;

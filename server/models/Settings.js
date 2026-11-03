@@ -184,6 +184,21 @@ const settingsSchema = new mongoose.Schema({
     updatedAt: { type: Date },
   },
 
+  // Master switch for HR-approved per-employee attendance exemptions
+  // (Employee.attendanceExemption). Off = no exemption is honoured anywhere,
+  // whatever individual records say; on, it applies to every payroll computed
+  // from the biometric logs, including newly uploaded ones. It never changes
+  // the printed DTR form, which always shows the actual undertime.
+  // Deliberately NOT inside `timekeeping`: that block is replaced wholesale on
+  // every Timekeeping save, and this may only be changed by the developer
+  // account through PUT /api/dev/attendance-exemptions (updateSettings strips it).
+  attendanceExemptions: {
+    enabled: { type: Boolean, default: false },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    updatedByName: { type: String },
+    updatedAt: { type: Date },
+  },
+
   // Timekeeping & Payroll standards (used by payroll computation engine)
   timekeeping: {
     // Total required rendered hours per working day (Excel: 600 minutes = 10 hours)
@@ -202,6 +217,16 @@ const settingsSchema = new mongoose.Schema({
     gracePeriodMinutes: { type: Number, default: 0, min: 0, max: 240 },
     // Working days of the week (0=Sun ... 6=Sat). Default Mon-Fri.
     workingDays: { type: [Number], default: [1, 2, 3, 4, 5] },
+    // Compressed Work Week: a FIXED schedule (e.g. Mon-Thu 7:00 AM-6:00 PM,
+    // Friday off as "Suspension: Flexible Work Arrangement"). When enabled it
+    // replaces the flexi window, the working days and the required hours —
+    // see resolveTimekeepingSettings() in utils/payrollEngine.js.
+    compressedWorkWeek: {
+      enabled: { type: Boolean, default: false },
+      workDays: { type: [Number], default: [1, 2, 3, 4] },
+      start: { type: String, default: "07:00" },
+      end: { type: String, default: "18:00" },
+    },
     // Number of paid working days per month (used to derive daily/hourly rate)
     workingDaysPerMonth: { type: Number, default: 22, min: 1, max: 31 },
     // Payroll cut-off scheme (drives how monthly salary is split per cut-off)
@@ -348,14 +373,27 @@ const settingsSchema = new mongoose.Schema({
     // this to true cannot incur cost; it just means HR gets the help library
     // without an administrator having to find a toggle first.
     enabled: { type: Boolean, default: true },
-    provider: { type: String, enum: ["anthropic", "gemini"], default: "anthropic" },
-    // Blank falls back to the provider's env model (ANTHROPIC_MODEL / GEMINI_MODEL).
+    // The provider VERA prefers. When the server has no key for it, VERA uses the
+    // first provider that does (groq → gemini → anthropic) — see veraProvider.
+    provider: { type: String, enum: ["groq", "gemini", "anthropic"], default: "groq" },
+    // Blank falls back to the provider's env model (GROQ_MODEL / GEMINI_MODEL / ANTHROPIC_MODEL).
     model: { type: String, default: "" },
     maxTokens: { type: Number, default: 1024, min: 64, max: 8192 },
     temperature: { type: Number, default: 0.2, min: 0, max: 1 },
-    requestTimeoutMs: { type: Number, default: 30000, min: 5000, max: 120000 },
+    requestTimeoutMs: { type: Number, default: 45000, min: 5000, max: 120000 },
     // Per-user daily message cap. 0 = unlimited.
     perUserDailyLimit: { type: Number, default: 100, min: 0, max: 10000 },
+    // Office-wide daily message cap across both chats. 0 = none.
+    dailyLimit: { type: Number, default: 0, min: 0, max: 100000 },
+    // Model router (ported from embr3-ucds): short questions to the light
+    // model, and over to another provider's models when the selected ones are
+    // resting (quota used up, overloaded, slow).
+    modelRouting: { type: Boolean, default: true },
+    crossProviderFallback: { type: Boolean, default: true },
+    // The developer may pick which model answers in the chat.
+    chatModelChoice: { type: Boolean, default: true },
+    // Repeated standalone questions answered from memory (no model call).
+    semanticCache: { type: Boolean, default: true },
     // Show the floating assistant launcher to HR users.
     showLauncher: { type: Boolean, default: true },
     // ── Public employee request portal ──

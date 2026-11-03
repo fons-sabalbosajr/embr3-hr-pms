@@ -33,6 +33,7 @@ import { NotificationsContext } from "../../../context/NotificationsContext";
 import SecureStorageDiagnostics from "./SecureStorageDiagnostics";
 import axiosInstance from "../../../api/axiosInstance";
 import DemoModeSettings from "./DemoModeSettings";
+import AttendanceExemptionSwitch from "./AttendanceExemptionSwitch";
 import { secureStore, secureSessionGet, secureSessionStore, secureRetrieve } from "../../../../utils/secureStorage";
 import socket from "../../../../utils/socket";
 import { swalSuccess, swalError, swalInfo, swalWarning, swalConfirm } from "../../../utils/swalHelper";
@@ -3728,6 +3729,13 @@ const DevSettings = () => {
           </Button>
         </Space>
       </Form>
+
+      {/* Developer account only — the endpoint is requireDeveloperOnly too. */}
+      {user?.userType === "developer" ? (
+        <Section title="Attendance Exemptions">
+          <AttendanceExemptionSwitch />
+        </Section>
+      ) : null}
     </>
   );
 

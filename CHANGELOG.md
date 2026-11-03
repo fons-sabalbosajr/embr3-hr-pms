@@ -6,6 +6,41 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+- Settings › Payroll & Timekeeping › Work Schedule › "Compressed Work Week":
+  a fixed schedule (default Mon–Thu, 7:00 AM–6:00 PM, Friday off). When on,
+  late / undertime minutes in payroll and on the printed DTR are measured
+  against that schedule: nothing before the start or after the end is
+  credited, so staying past 6:00 PM no longer cancels a late arrival. Days
+  outside the schedule (Friday) are rest days, and required hours follow from
+  the schedule. Off by default; the flexi 7:00–7:00 window is unchanged.
+- HR-approved attendance exemptions: a designated HR approver (new
+  "Can Approve Attendance Exemptions" permission, no admin or developer
+  bypass, nobody can exempt themselves) can waive an employee's late /
+  undertime deductions in payroll with a memo reference and an effective
+  period. Recorded times and the printed DTR are never changed; payroll records
+  the waived minutes and raises an info exception. A developer-only master
+  switch (Administrator › Developer Settings) turns the feature on.
+- VERA: model router with fallback across Groq, Gemini and Anthropic, input /
+  output guardrails (prompt injection, secret and credential redaction), a
+  semantic answer cache, per-model usage tracking (new Models tab) and a
+  developer-only model picker. Redesigned chat and VERA mark.
+
+### Changed
+- VERA configuration, usage, models and logs are developer-account only.
+- Portal DTR / payslip requests moved out of the developer-only Administrator
+  group on the home page.
+- Dependency updates: axios 1.21, vite 7.3, multer 2.5, nodemailer 10,
+  sharp 0.35.5; `date-holidays` removed (holidays come from the Nager.Date API).
+
+### Fixed
+- View DTR time-record edits: times are validated and must run forward
+  through the day (a wrong AM/PM no longer saves and turns into a shortfall),
+  a hand-typed correction is labelled manual rather than biometric, "Remove"
+  only drops an entry once the server has deleted it, and "Fill All" skips and
+  names days whose scan is out of order instead of rejecting the whole batch.
+- Oversized or malformed uploads return 413 / 400 instead of a logged 500.
+
 ## [1.3.1] - 2026-10-22
 
 ### Added
@@ -370,7 +405,9 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.3.0...v1.3.1
+[1.3.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.1.3...v1.2.0

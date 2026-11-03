@@ -1419,7 +1419,7 @@ export default function PayrollPage({ embedded = false }) {
                       dataIndex: "severity",
                       width: 90,
                       render: (v) => (
-                        <Tag color={v === "error" ? "red" : "gold"} style={{ fontSize: 10 }}>
+                        <Tag color={v === "error" ? "red" : v === "info" ? "blue" : "gold"} style={{ fontSize: 10 }}>
                           {v || "warning"}
                         </Tag>
                       ),

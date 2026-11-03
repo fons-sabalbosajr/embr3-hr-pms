@@ -994,3 +994,80 @@ describe("holidays and suspensions", () => {
     expect(r.exceptions.some((e) => e.code === "NO_PAID_WORKING_DAYS")).toBe(false);
   });
 });
+
+// ───────────────────────────────────────────────────────────────────────────────
+// Compressed Work Week — fixed Mon-Thu 7:00 AM-6:00 PM, Friday off
+// ───────────────────────────────────────────────────────────────────────────────
+describe("Compressed Work Week", () => {
+  const cww = resolveTimekeepingSettings({
+    timekeeping: {
+      ...tk,
+      compressedWorkWeek: { enabled: true, workDays: [1, 2, 3, 4], start: "07:00", end: "18:00" },
+    },
+  });
+
+  test("replaces the flexi window, working days and required hours", () => {
+    expect(cww.flexiWindowStart).toBe("07:00");
+    expect(cww.flexiWindowEnd).toBe("18:00");
+    expect(cww.standardStart).toBe("07:00");
+    expect(cww.workingDays).toEqual([1, 2, 3, 4]);
+    // 7:00-18:00 less the 12:00-13:00 break.
+    expect(cww.requiredHoursPerDay).toBe(10);
+  });
+
+  test("is off by default and leaves the workbook flexi rules untouched", () => {
+    expect(tk.compressedWorkWeek.enabled).toBe(false);
+    expect(tk.flexiWindowEnd).toBe("19:00");
+    expect(tk.workingDays).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  // Real October 2026 time records, scored both ways.
+  test.each([
+    // in,     out,     flexi, cww, late
+    ["7:00", "18:00", 0, 0, 0],
+    ["7:36", "18:36", 0, 36, 36], // staying late no longer offsets a late arrival
+    ["8:21", "19:00", 21, 81, 81],
+    ["7:00", "17:30", 30, 30, 0], // early departure is undertime either way
+    ["6:45", "18:30", 0, 0, 0], // nothing before 7:00 or after 18:00 is credited
+  ])("in %s out %s -> flexi %i min, CWW %i min (late %i)", (tIn, tOut, flexi, fixed, late) => {
+    const p = punches("2026-10-22", tIn, "12:00", "13:00", tOut);
+    expect(computeDay(p, tk).deductionMinutes).toBe(flexi);
+    expect(computeDay(p, cww).deductionMinutes).toBe(fixed);
+    expect(computeDay(p, cww).tardinessMinutes).toBe(late);
+  });
+
+  test("an overlong break is deducted", () => {
+    const d = computeDay(punches("2026-10-22", "7:00", "12:00", "13:20", "18:00"), cww);
+    expect(d.deductionMinutes).toBe(20);
+  });
+
+  test("Friday is a rest day, with or without the FWA suspension", () => {
+    const run = (specialByDate) =>
+      computeEmployeePayroll({
+        employee: { _id: "e1", empId: "1", name: "Test, Employee" },
+        punchesByDate: new Map(),
+        salary: { salaryType: "Contract of Service", ratePerMonth: 30000 },
+        specialByDate,
+        tk: cww,
+        pr,
+        cutoff: { start: "2026-10-23", end: "2026-10-23" }, // a Friday
+      });
+    const bare = run(new Map());
+    expect(bare.days[0].type).toBe("restDay");
+    expect(bare.absentDays).toBe(0);
+
+    const fwa = run(
+      new Map([["2026-10-23", { type: "suspension", label: "Suspension: Flexible Work Arrangement" }]])
+    );
+    expect(fwa.days[0].type).toBe("restDay");
+    expect(fwa.days[0].deductionMinutes).toBe(0);
+  });
+
+  test("an invalid schedule disables it rather than zeroing the day", () => {
+    const bad = resolveTimekeepingSettings({
+      timekeeping: { ...tk, compressedWorkWeek: { enabled: true, start: "18:00", end: "07:00" } },
+    });
+    expect(bad.compressedWorkWeek.enabled).toBe(false);
+    expect(bad.flexiWindowEnd).toBe("19:00");
+  });
+});

@@ -11,6 +11,8 @@ import {
 import { PlusOutlined } from "@ant-design/icons";
 import { swalSuccess, swalError } from "../../../../utils/swalHelper";
 import axios from "../../../../api/axiosInstance";
+import AttendanceExemptionPanel from "./AttendanceExemptionPanel";
+import useAuth from "../../../../hooks/useAuth";
 
 const { Option } = Select;
 
@@ -31,6 +33,7 @@ const toArray = (val) => {
 
 const EditEmployee = ({ employee, onClose, onUpdated }) => {
   const [form] = Form.useForm();
+  const { hasAccess } = useAuth();
   const [loading, setLoading] = useState(false);
   const [sectionOptions, setSectionOptions] = useState([]);
   const [divisionOptions, setDivisionOptions] = useState([]);
@@ -169,6 +172,7 @@ const EditEmployee = ({ employee, onClose, onUpdated }) => {
   };
 
   return (
+    <>
     <Form form={form} layout="vertical" onFinish={handleSubmit}>
       <Form.Item name="name" label="Full Name" rules={[{ required: true }]}>
         <Input />
@@ -444,6 +448,26 @@ const EditEmployee = ({ employee, onClose, onUpdated }) => {
         </Button>
       </Form.Item>
     </Form>
+
+    {/* Only the designated HR approver can change it (no admin bypass, same as
+        the server). Everyone else sees, read-only, that an exemption applies. */}
+    {hasAccess("canApproveAttendanceExemptions") ? (
+      <>
+        <Divider orientation="left" style={{ fontSize: 13 }}>
+          Attendance Exemption
+        </Divider>
+        <AttendanceExemptionPanel
+          employee={employee}
+          onSaved={(attendanceExemption) => onUpdated?.({ ...employee, attendanceExemption })}
+        />
+      </>
+    ) : employee?.attendanceExemption?.enabled ? (
+      <Tag color="blue" style={{ marginTop: 4, whiteSpace: "normal" }}>
+        Attendance exemption in effect
+        {employee.attendanceExemption.reference ? ` per ${employee.attendanceExemption.reference}` : ""}
+      </Tag>
+    ) : null}
+    </>
   );
 };
 

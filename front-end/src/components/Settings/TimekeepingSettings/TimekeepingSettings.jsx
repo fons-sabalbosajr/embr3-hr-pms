@@ -73,6 +73,14 @@ const TK_DEFAULTS = {
   wfhHandling: "rendered",
 };
 
+// Compressed Work Week (Settings.timekeeping.compressedWorkWeek).
+const CWW_DEFAULTS = {
+  enabled: false,
+  workDays: [1, 2, 3, 4],
+  start: "07:00",
+  end: "18:00",
+};
+
 // Payroll rules (Settings.payroll). Must mirror DEFAULT_PAYROLL on the server.
 const PR_DEFAULTS = {
   salaryComputationMethod: "fixed-cutoff",
@@ -150,6 +158,22 @@ const PAID_OPTIONS = [
 const toDayjs = (hm) => (hm ? dayjs(hm, TIME_STORAGE) : null);
 // Convert a dayjs object back to "HH:mm".
 const toHM = (d) => (d && dayjs(d).isValid() ? dayjs(d).format(TIME_STORAGE) : null);
+const hmToMin = (hm) => {
+  if (!hm) return null;
+  const [h, m] = hm.split(":").map(Number);
+  return h * 60 + m;
+};
+
+// Hours a fixed schedule requires: start to end, less the break inside it.
+// Mirrors applyCompressedWorkWeek() on the server.
+const scheduleHours = (start, end, lunchStart, lunchEnd) => {
+  const s = hmToMin(toHM(start));
+  const e = hmToMin(toHM(end));
+  if (s === null || e === null || s >= e) return null;
+  const ls = hmToMin(toHM(lunchStart)) ?? 12 * 60;
+  const le = hmToMin(toHM(lunchEnd)) ?? 13 * 60;
+  return (e - s - Math.max(0, Math.min(e, le) - Math.max(s, ls))) / 60;
+};
 
 export default function TimekeepingSettings() {
   const { message } = useNotify();
@@ -157,8 +181,17 @@ export default function TimekeepingSettings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  const cwwEnabled = Form.useWatch("cwwEnabled", form);
+  const cwwHours = scheduleHours(
+    Form.useWatch("cwwStart", form),
+    Form.useWatch("cwwEnd", form),
+    Form.useWatch("lunchStart", form),
+    Form.useWatch("lunchEnd", form)
+  );
+
   const applyToForm = (tk, payroll, dtrForm) => {
     const t = { ...TK_DEFAULTS, ...(tk || {}) };
+    const cww = { ...CWW_DEFAULTS, ...(tk?.compressedWorkWeek || {}) };
     const p = { ...PR_DEFAULTS, ...(payroll || {}) };
     const dsh = { ...DAY_STATUS_DEFAULTS, ...(payroll?.dayStatusHandling || {}) };
     const rep = { ...REPORT_DEFAULTS, ...(payroll?.report || {}) };
@@ -176,6 +209,11 @@ export default function TimekeepingSettings() {
       flexiWindowEnd: toDayjs(t.flexiWindowEnd),
       lunchStart: toDayjs(t.lunchStart),
       lunchEnd: toDayjs(t.lunchEnd),
+      // Compressed Work Week
+      cwwEnabled: !!cww.enabled,
+      cwwWorkDays: cww.workDays,
+      cwwStart: toDayjs(cww.start),
+      cwwEnd: toDayjs(cww.end),
       // Period
       cutoffType: t.cutoffType,
       cutoffsPerMonth: t.cutoffsPerMonth,
@@ -237,7 +275,9 @@ export default function TimekeepingSettings() {
   const onSave = async () => {
     let values;
     try {
-      values = await form.validateFields();
+      await form.validateFields();
+      // The whole store, so fields locked by Compressed Work Week still save.
+      values = form.getFieldsValue(true);
     } catch {
       return; // validation errors already shown inline
     }
@@ -265,6 +305,12 @@ export default function TimekeepingSettings() {
         flexiWindowEnd: toHM(values.flexiWindowEnd),
         lunchStart: toHM(values.lunchStart),
         lunchEnd: toHM(values.lunchEnd),
+        compressedWorkWeek: {
+          enabled: !!values.cwwEnabled,
+          workDays: values.cwwWorkDays || [],
+          start: toHM(values.cwwStart),
+          end: toHM(values.cwwEnd),
+        },
       },
       payroll: {
         salaryComputationMethod: values.salaryComputationMethod,
@@ -297,11 +343,26 @@ export default function TimekeepingSettings() {
     };
 
     // Client-side consistency checks (the backend repeats all of these).
-    const toMin = (hm) => {
-      if (!hm) return null;
-      const [h, m] = hm.split(":").map(Number);
-      return h * 60 + m;
-    };
+    const toMin = hmToMin;
+    const cww = payload.timekeeping.compressedWorkWeek;
+    if (cww.enabled) {
+      if (!cww.workDays.length) {
+        message.error("Select at least one Compressed Work Week day.");
+        return;
+      }
+      const hours = scheduleHours(values.cwwStart, values.cwwEnd, values.lunchStart, values.lunchEnd);
+      if (hours === null) {
+        message.error("Compressed Work Week start must be earlier than the end time.");
+        return;
+      }
+      if (toMin(payload.timekeeping.lunchStart) < toMin(cww.start) || toMin(payload.timekeeping.lunchEnd) > toMin(cww.end)) {
+        message.error("The break period must fall inside the Compressed Work Week schedule.");
+        return;
+      }
+      // The payslip screens read the stored required hours directly, so keep
+      // it equal to the hours the schedule actually requires.
+      payload.timekeeping.requiredHoursPerDay = hours;
+    }
     if (toMin(payload.timekeeping.flexiWindowStart) >= toMin(payload.timekeeping.flexiWindowEnd)) {
       message.error("Creditable window start must be earlier than the end time.");
       return;
@@ -331,8 +392,51 @@ export default function TimekeepingSettings() {
   };
 
   // ── Tab: B. Work Schedule ──────────────────────────────────────────────────
+  const cwwNote = cwwEnabled ? "Set by the Compressed Work Week schedule above." : undefined;
+
   const workScheduleTab = (
     <>
+      <Divider orientation="left">
+        Compressed Work Week
+        <Form.Item name="cwwEnabled" valuePropName="checked" noStyle>
+          <Switch style={{ marginLeft: 12 }} checkedChildren="On" unCheckedChildren="Off" />
+        </Form.Item>
+      </Divider>
+      <Text type="secondary">
+        A fixed schedule, e.g. Monday–Thursday 7:00 AM–6:00 PM with Friday off (encoded as
+        “Suspension: Flexible Work Arrangement”). When on, it replaces the creditable window, the
+        working days and the required hours below.
+      </Text>
+      <Row gutter={16} style={{ marginTop: 12 }}>
+        <Col xs={24} sm={12} md={8}>
+          <Form.Item
+            name="cwwWorkDays"
+            label="Compressed work days"
+            rules={[{ required: !!cwwEnabled, message: "Select at least one day" }]}
+          >
+            <Checkbox.Group options={WEEKDAYS} disabled={!cwwEnabled} />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={6} md={4}>
+          <Form.Item name="cwwStart" label="Schedule start" rules={[{ required: !!cwwEnabled, message: "Required" }]}>
+            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} disabled={!cwwEnabled} />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={6} md={4}>
+          <Form.Item name="cwwEnd" label="Schedule end" rules={[{ required: !!cwwEnabled, message: "Required" }]}>
+            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} disabled={!cwwEnabled} />
+          </Form.Item>
+        </Col>
+      </Row>
+      {cwwEnabled && (
+        <Alert
+          type="info"
+          showIcon
+          message={`Fixed schedule — ${cwwHours ?? "?"} required hours per day`}
+          description="Late = minutes after the schedule start; undertime = minutes before the schedule end; a break taken past the break period is also deducted. Time before the start or after the end is not credited, so staying late does not offset a late arrival. Days not ticked above are rest days and are never deducted. The grace period below still applies to the tardiness report only."
+        />
+      )}
+
       <Divider orientation="left">Standard Day</Divider>
       <Row gutter={16}>
         <Col xs={24} sm={12} md={8}>
@@ -341,8 +445,9 @@ export default function TimekeepingSettings() {
             label="Required rendered hours / day"
             tooltip="Total creditable hours per working day. A 7 AM–7 PM compressed schedule is 10 hours; the flexible 8 AM–5 PM / 7 AM–4 PM / 9 AM–6 PM schedules are 8."
             rules={[{ required: true, message: "Required" }]}
+            extra={cwwNote}
           >
-            <InputNumber min={0} max={24} step={0.5} style={{ width: "100%" }} addonAfter="hrs" />
+            <InputNumber min={0} max={24} step={0.5} style={{ width: "100%" }} addonAfter="hrs" disabled={cwwEnabled} />
           </Form.Item>
         </Col>
         <Col xs={24} sm={12} md={8}>
@@ -360,8 +465,9 @@ export default function TimekeepingSettings() {
             name="workingDays"
             label="Working days of the week"
             rules={[{ required: true, message: "Select at least one day" }]}
+            extra={cwwNote}
           >
-            <Checkbox.Group options={WEEKDAYS} />
+            <Checkbox.Group options={WEEKDAYS} disabled={cwwEnabled} />
           </Form.Item>
         </Col>
       </Row>
@@ -374,12 +480,12 @@ export default function TimekeepingSettings() {
       <Row gutter={16} style={{ marginTop: 12 }}>
         <Col xs={12} sm={8} md={6}>
           <Form.Item name="standardStart" label="Work start" rules={[{ required: true, message: "Required" }]}>
-            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
+            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} disabled={cwwEnabled} />
           </Form.Item>
         </Col>
         <Col xs={12} sm={8} md={6}>
           <Form.Item name="standardEnd" label="Work end" rules={[{ required: true, message: "Required" }]}>
-            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
+            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} disabled={cwwEnabled} />
           </Form.Item>
         </Col>
       </Row>
@@ -387,23 +493,23 @@ export default function TimekeepingSettings() {
       <Divider orientation="left">
         Creditable Window &amp; Break
         <Form.Item name="flexiEnabled" valuePropName="checked" noStyle>
-          <Switch style={{ marginLeft: 12 }} checkedChildren="Flexi on" unCheckedChildren="Flexi off" />
+          <Switch style={{ marginLeft: 12 }} checkedChildren="Flexi on" unCheckedChildren="Flexi off" disabled={cwwEnabled} />
         </Form.Item>
       </Divider>
       <Text type="secondary">
         Rendered hours = (break-out or window end, whichever is earlier − time-in or window start,
         whichever is later) + (time-out or window end − break-in or break end). Nothing outside the
-        window is credited.
+        window is credited.{cwwEnabled && " With Compressed Work Week on, the window is the schedule start and end above."}
       </Text>
       <Row gutter={16} style={{ marginTop: 12 }}>
         <Col xs={12} sm={8} md={6}>
           <Form.Item name="flexiWindowStart" label="Window start" rules={[{ required: true, message: "Required" }]}>
-            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
+            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} disabled={cwwEnabled} />
           </Form.Item>
         </Col>
         <Col xs={12} sm={8} md={6}>
           <Form.Item name="flexiWindowEnd" label="Window end" rules={[{ required: true, message: "Required" }]}>
-            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} />
+            <TimePicker use12Hours format={TIME_DISPLAY} minuteStep={5} style={{ width: "100%" }} disabled={cwwEnabled} />
           </Form.Item>
         </Col>
         <Col xs={12} sm={8} md={6}>

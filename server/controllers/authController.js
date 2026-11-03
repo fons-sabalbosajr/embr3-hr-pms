@@ -1301,6 +1301,7 @@ export const updateUserAccess = async (req, res) => {
       "canAccessSettings",
       "canChangeDeductions",
       "canPerformBackup",
+      "canApproveAttendanceExemptions",
       "canViewMessages", // Added
       "canManageMessages", // Added
       "canAccessConfigSettings", // Added
