@@ -928,8 +928,7 @@ const ViewDTR = ({
       width: 120,
       render: (_, record) => {
         // A partial suspension keeps its Work Status cell: the PM label says
-        // "from when", this says WHICH suspension — the same information the
-        // printed form carries down to its Remarks line.
+        // "from when", this says WHICH suspension.
         if (record.isPartialSuspension) {
           return (
             <Tooltip title={record.holidayLabel}>

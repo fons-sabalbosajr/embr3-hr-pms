@@ -240,7 +240,6 @@ const FS = {
   headDay: 7,
   cell: 9, // day numbers and time values
   cert: 7, // BodyText, italic
-  remarks: 6.5,
   footer: 5.5,
 };
 
@@ -250,9 +249,9 @@ const FS = {
  * The form has no Work Status column. A day that is fully accounted for by a
  * weekend, holiday, suspension, training, leave or offset prints its label
  * across the six time columns, which is how the paper form is filled in by
- * hand. A status that COEXISTS with punches (a WFH day, an RSO authority typed
- * by HR) has nowhere to go inside the grid, so it is listed in a Remarks line
- * under the table rather than being dropped.
+ * hand. A status that coexists with punches (a WFH day, an RSO authority typed
+ * by HR) is labelled inside the table itself, so no Remarks line is printed
+ * under it.
  */
 const FORM48_COLUMNS = [
   { header: "Day", dataKey: "day" },
@@ -612,7 +611,6 @@ async function buildForm48Data({ employee, dtrLogs, selectedRecord, dtrFormSetti
   const cutOffEnd = end.startOf("day");
 
   const rows = [];
-  const remarks = [];
   let currentDate = startOfMonth.clone();
 
   while (currentDate.isSameOrBefore(endOfMonth, "day")) {
@@ -734,11 +732,6 @@ async function buildForm48Data({ employee, dtrLogs, selectedRecord, dtrFormSetti
       : 0;
 
     const rowHasLogs = isInCutOff && hasLogs;
-    // A status that shares the day with real punches has no cell in the
-    // official grid, so it is carried to the Remarks line instead of being lost.
-    if (rowHasLogs && status && !(dayOfWeek === 0 || dayOfWeek === 6)) {
-      remarks.push(`${dayNum} — ${status}`);
-    }
 
     rows.push({
       day: dayNum,
@@ -789,7 +782,7 @@ async function buildForm48Data({ employee, dtrLogs, selectedRecord, dtrFormSetti
 
   const totalUtMins = rows.reduce((s, r) => s + (r.utMins || 0), 0);
 
-  return { start, end, cutOffText, rows, trainingBlocks, totalUtMins, remarks };
+  return { start, end, cutOffText, rows, trainingBlocks, totalUtMins };
 }
 
 /**
@@ -803,7 +796,7 @@ function renderForm48Column(
   x,
   { employee, data, supervisorName, supervisorLabel, undertimeDisplay = "both" }
 ) {
-  const { cutOffText, rows, trainingBlocks, remarks, totalUtMins = 0 } = data;
+  const { cutOffText, rows, trainingBlocks, totalUtMins = 0 } = data;
   // Settings > DTR Generation decides which undertime figures are printed. A
   // hidden figure only blanks its cells — the grid and the Total row stay, as
   // they are part of the official form.
@@ -878,7 +871,7 @@ function renderForm48Column(
   // The certification / signature block is a fixed height, so the row height is
   // chosen to guarantee the whole form lands in ONE column of ONE page — a
   // spill to page two would break the two-forms-per-sheet arrangement.
-  const footerAllowance = 46 + (remarks.length ? 6 : 0);
+  const footerAllowance = 46;
   const footerTop = FORM48.pageHeight - FORM48.marginY - footerAllowance;
   const totalRows = rows.length + 3; // + 2 header rows + Total
   const rowHeight = Math.max(3.4, Math.min(5, (footerTop - startY) / totalRows));
@@ -1104,14 +1097,6 @@ function renderForm48Column(
 
   // ── Certification and signatures (document tables 3 & 4) ────────────────
   let cy = doc.lastAutoTable.finalY + 4;
-
-  if (remarks.length) {
-    doc.setFont("helvetica", "italic");
-    doc.setFontSize(FS.remarks);
-    const remarkLines = doc.splitTextToSize(`Remarks: ${remarks.join("; ")}`, W);
-    doc.text(remarkLines, x, cy);
-    cy += remarkLines.length * 2.4 + 1.5;
-  }
 
   doc.setFont("helvetica", "italic");
   doc.setFontSize(FS.cert);
