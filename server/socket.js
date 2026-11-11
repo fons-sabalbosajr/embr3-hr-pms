@@ -2,23 +2,14 @@
 import { Server } from "socket.io";
 import mongoose from "mongoose";
 import User from "./models/User.js";
+import { getAllowedOrigins } from "./utils/clientUrl.js";
 
 let io;
 const userSockets = new Map();
 
 export const initSocket = (server) => {
-  // Build allowed origins from env (comma-separated)
-  const parseAllowedOrigins = (value) =>
-    String(value || "")
-      .split(",")
-      .map((s) => s.trim().replace(/\/$/, ""))
-      .filter(Boolean);
-
-  const allowedOrigins = parseAllowedOrigins(
-    process.env.CLIENT_ORIGIN ||
-      process.env.FRONTEND_URL ||
-      process.env.VITE_FRONTEND_URL
-  );
+  // Allowed origins from CLIENT_ORIGIN (comma-separated) + FRONTEND_URL
+  const allowedOrigins = getAllowedOrigins();
 
   io = new Server(server, {
     path: "/socket.io",
@@ -137,12 +128,10 @@ export const initSocket = (server) => {
   return io;
 };
 
-export const getSocketInstance = () => {
-  if (!io) {
-    throw new Error("Socket.IO not initialized!");
-  }
-  return io;
-};
+// Returns null (not a throw) before initSocket() has run — e.g. in tests or a
+// script. Callers already guard with `if (io)`; throwing here used to turn a
+// request whose record was ALREADY SAVED into a 500.
+export const getSocketInstance = () => io || null;
 
 // Emit an event to all sockets currently associated with a given userId.
 // Falls back to a no-op if socket has not been initialized.

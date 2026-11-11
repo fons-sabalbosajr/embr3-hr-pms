@@ -58,7 +58,7 @@ select:-webkit-autofill {
 	--app-text-muted: #595959;
 	/* Field tokens. The rules below force these with !important so the app's
 	   dark theme cannot leak into a public page — but they read from variables,
-	   so a page can still retint its own fields (see authpage.css) instead of
+	   so a page can still retint its own fields (see components/AuthShell/authShell.css) instead of
 	   fighting the !important and losing. */
 	--app-field-bg: #ffffff;
 	--app-field-border: #d9d9d9;

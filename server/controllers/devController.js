@@ -13,6 +13,7 @@ import User from '../models/User.js';
 import backupWorker from '../utils/backupWorker.js';
 import { storageGetStream } from '../utils/storageProvider.js';
 import Settings from '../models/Settings.js';
+import { getAllowedOrigins, getClientAppUrl } from '../utils/clientUrl.js';
 import { hasAdminBypass } from '../utils/permissions.js';
 
 dotenv.config();
@@ -32,11 +33,8 @@ export const getDevConfig = async (req, res) => {
       env: process.env.NODE_ENV || "development",
       serverHost: process.env.SERVER_HOST || "0.0.0.0",
       serverPort: process.env.SERVER_PORT || 5000,
-      clientOrigin:
-        process.env.CLIENT_ORIGIN ||
-        process.env.FRONTEND_URL ||
-        process.env.VITE_FRONTEND_URL ||
-        null,
+      clientOrigin: getAllowedOrigins().join(", ") || null,
+      clientAppUrl: getClientAppUrl(),
     };
 
     const email = {

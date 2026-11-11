@@ -418,6 +418,21 @@ const settingsSchema = new mongoose.Schema({
     updatedAt: { type: Date },
   },
 
+  // ── Payslip self-service (instant download from the public portal) ──
+  // OFF by default. When on, VERA checks each payslip request: if the
+  // employee's record is complete (salary rate, encoded deductions, the month's
+  // time records, and the request email already on file) the employee gets a
+  // one-time code at that email and can download the payslip at once —
+  // computed from their CURRENT deductions and incentives. Otherwise the request
+  // goes to HR as before, with VERA's list of what still has to be encoded.
+  payslipSelfService: {
+    enabled: { type: Boolean, default: false },
+    // Minutes a download code stays valid.
+    codeTtlMinutes: { type: Number, default: 15, min: 5, max: 60 },
+    updatedByName: { type: String },
+    updatedAt: { type: Date },
+  },
+
   // ── Generated DTR form configuration ──
   // The DTR form always shows the employee's immediate section supervisor,
   // resolved via Employee signatory assignment (unit/section or individual

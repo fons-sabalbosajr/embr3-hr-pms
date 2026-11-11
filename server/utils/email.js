@@ -212,35 +212,109 @@ export const sendVerificationEmail = async (to, name, verificationLink) => {
   }, "verification");
 };
 
-export const sendResetPasswordEmail = async (to, name, resetLink) => {
+const escapeHtml = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/**
+ * Password reset email: a 6-digit code (typed into the Forgot Password page)
+ * and a link (opens the reset page directly). Either one works; both expire
+ * after `ttlMinutes`. Palette matches the app: navy #001529, brand #003d6b.
+ */
+export const sendResetPasswordEmail = async (to, name, resetLink, otp = "", ttlMinutes = 15) => {
+  const safeName = escapeHtml(name);
+  const code = String(otp || "");
+  const codeBlock = code
+    ? `
+        <p style="margin:0 0 8px;color:#3a4a5c;font-size:14px;">Your verification code:</p>
+        <div style="font-family:'Consolas','Courier New',monospace;font-size:32px;font-weight:700;letter-spacing:10px;color:#001529;background:#f0f5fb;border:1px dashed #9fb7d1;border-radius:10px;padding:14px 0;text-align:center;margin:0 0 20px;">${escapeHtml(code)}</div>
+        <p style="margin:0 0 18px;color:#3a4a5c;font-size:14px;">Enter it on the <strong>Forgot Password</strong> page, or use the button below instead.</p>`
+    : `<p style="margin:0 0 18px;color:#3a4a5c;font-size:14px;">Click the button below to choose a new password.</p>`;
+
   return sendWithRetry({
     from: `"EMB Region III Payroll Management System" <${process.env.EMAIL_USER}>`,
     to,
-    subject: "Password Reset Request",
+    subject: code ? `${code} is your password reset code` : "Password Reset Request",
     html: `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; border: 1px solid #e6e6e6; padding: 20px; border-radius: 8px;">
-        <h2 style="color: #1890ff;">Reset Your Password</h2>
-        <p>Hi <strong>${name}</strong>,</p>
-        <p>We received a request to reset your password for your <strong>EMB Region III Payroll Management System</strong> account.</p>
-        <p>Click the button below to proceed:</p>
-        <div style="text-align: center; margin: 20px 0;">
-          <a href="${resetLink}" style="
-            padding: 12px 24px;
-            background-color: #1890ff;
-            color: #ffffff;
-            text-decoration: none;
-            border-radius: 6px;
-            font-weight: bold;
-            display: inline-block;
-          ">Reset Password</a>
+      <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #e3e9f1;border-radius:12px;overflow:hidden;">
+        <div style="background:linear-gradient(135deg,#001529 0%,#003d6b 60%,#00553a 100%);padding:22px 28px;color:#ffffff;">
+          <div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;opacity:.75;">DENR · EMB Region III</div>
+          <div style="font-size:20px;font-weight:700;margin-top:4px;">Reset your password</div>
         </div>
-        <p style="font-size: 13px; color: #666;">If you didn’t request this password reset, no action is required.</p>
-        <hr style="border: none; border-top: 1px solid #ddd;" />
-        <p style="font-size: 12px; color: #999; text-align: center;">© ${new Date().getFullYear()} EMB Region III. All rights reserved.</p>
+        <div style="padding:26px 28px;background:#ffffff;">
+          <p style="margin:0 0 14px;color:#141414;font-size:15px;">Hi <strong>${safeName}</strong>,</p>
+          <p style="margin:0 0 18px;color:#3a4a5c;font-size:14px;line-height:1.6;">We received a request to reset the password of your DTR Management System account.</p>
+          ${codeBlock}
+          <div style="text-align:center;margin:0 0 20px;">
+            <a href="${resetLink}" style="display:inline-block;padding:12px 28px;background:#003d6b;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;">Reset Password</a>
+          </div>
+          <p style="margin:0;color:#8c8c8c;font-size:12.5px;line-height:1.6;">This code and link expire in ${ttlMinutes} minutes. If you didn’t request a reset, ignore this email — your password stays the same. Never share this code with anyone, including HR staff or VERA.</p>
+        </div>
+        <div style="padding:12px 28px;background:#f5f7fa;color:#8c8c8c;font-size:11.5px;text-align:center;">© ${new Date().getFullYear()} EMB Region III. All rights reserved.</div>
       </div>
     `,
-    text: `Hi ${name},\n\nUse the link below to reset your password:\n${resetLink}\n\nIf you didn’t request this, you can ignore this email.`,
+    text:
+      `Hi ${name},\n\n` +
+      (code ? `Your password reset code is: ${code}\n\nOr open this link:\n` : `Use the link below to reset your password:\n`) +
+      `${resetLink}\n\nThis expires in ${ttlMinutes} minutes. If you didn’t request this, you can ignore this email.`,
   }, "password-reset");
+};
+
+/**
+ * Request portal: the code that confirms the requester owns this address.
+ * Nothing is filed until it is entered.
+ */
+export const sendPortalRequestCodeEmail = async ({ to, name, code, requestLabel, ttlMinutes = 10 }) => {
+  const safeName = escapeHtml(name || "Employee");
+  return sendWithRetry({
+    from: `"EMB Region III Payroll Management System" <${process.env.EMAIL_USER}>`,
+    to,
+    subject: `${code} is your ${requestLabel} request code`,
+    html: `
+      <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #e3e9f1;border-radius:12px;overflow:hidden;">
+        <div style="background:linear-gradient(135deg,#001529 0%,#003d6b 60%,#00553a 100%);padding:22px 28px;color:#ffffff;">
+          <div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;opacity:.75;">DENR · EMB Region III</div>
+          <div style="font-size:20px;font-weight:700;margin-top:4px;">Confirm your ${escapeHtml(requestLabel)} request</div>
+        </div>
+        <div style="padding:26px 28px;background:#ffffff;">
+          <p style="margin:0 0 14px;color:#141414;font-size:15px;">Hi <strong>${safeName}</strong>,</p>
+          <p style="margin:0 0 18px;color:#3a4a5c;font-size:14px;line-height:1.6;">Someone asked for your ${escapeHtml(requestLabel)} on the EMB Region III request portal and gave this email address. If that was you, enter this code on the request page:</p>
+          <div style="font-family:'Consolas','Courier New',monospace;font-size:32px;font-weight:700;letter-spacing:10px;color:#001529;background:#f0f5fb;border:1px dashed #9fb7d1;border-radius:10px;padding:14px 0;text-align:center;margin:0 0 20px;">${escapeHtml(code)}</div>
+          <p style="margin:0;color:#8c8c8c;font-size:12.5px;line-height:1.6;">The code expires in ${ttlMinutes} minutes. <strong>If you did not make this request, ignore this email</strong> — nothing is filed without the code. Never share it with anyone.</p>
+        </div>
+        <div style="padding:12px 28px;background:#f5f7fa;color:#8c8c8c;font-size:11.5px;text-align:center;">© ${new Date().getFullYear()} EMB Region III. All rights reserved.</div>
+      </div>
+    `,
+    text: `Hi ${name || "Employee"},\n\nYour ${requestLabel} request code is: ${code}\n\nIt expires in ${ttlMinutes} minutes. If you did not make this request, ignore this email.`,
+  }, "portal-request-code");
+};
+
+/**
+ * Self-service payslip: the one-time code that unlocks the instant download on
+ * the request portal. Sent only to an address already on the employee's record.
+ */
+export const sendPayslipDownloadCodeEmail = async ({ to, name, code, periodsLabel, ttlMinutes = 15 }) => {
+  const safeName = escapeHtml(name || "Employee");
+  return sendWithRetry({
+    from: `"EMB Region III Payroll Management System" <${process.env.EMAIL_USER}>`,
+    to,
+    subject: `${code} is your payslip download code`,
+    html: `
+      <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #e3e9f1;border-radius:12px;overflow:hidden;">
+        <div style="background:linear-gradient(135deg,#001529 0%,#003d6b 60%,#00553a 100%);padding:22px 28px;color:#ffffff;">
+          <div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;opacity:.75;">DENR · EMB Region III</div>
+          <div style="font-size:20px;font-weight:700;margin-top:4px;">Your payslip is ready</div>
+        </div>
+        <div style="padding:26px 28px;background:#ffffff;">
+          <p style="margin:0 0 14px;color:#141414;font-size:15px;">Hi <strong>${safeName}</strong>,</p>
+          <p style="margin:0 0 18px;color:#3a4a5c;font-size:14px;line-height:1.6;">VERA checked your record and your payslip for <strong>${escapeHtml(periodsLabel)}</strong> can be downloaded right away. Enter this code on the request page:</p>
+          <div style="font-family:'Consolas','Courier New',monospace;font-size:32px;font-weight:700;letter-spacing:10px;color:#001529;background:#f0f5fb;border:1px dashed #9fb7d1;border-radius:10px;padding:14px 0;text-align:center;margin:0 0 20px;">${escapeHtml(code)}</div>
+          <p style="margin:0;color:#8c8c8c;font-size:12.5px;line-height:1.6;">The code works once and expires in ${ttlMinutes} minutes. If you didn't request a payslip, ignore this email. Never share this code with anyone.</p>
+        </div>
+        <div style="padding:12px 28px;background:#f5f7fa;color:#8c8c8c;font-size:11.5px;text-align:center;">© ${new Date().getFullYear()} EMB Region III. All rights reserved.</div>
+      </div>
+    `,
+    text: `Hi ${name || "Employee"},\n\nYour payslip download code for ${periodsLabel} is: ${code}\n\nIt works once and expires in ${ttlMinutes} minutes.`,
+  }, "payslip-download-code");
 };
 
 export const sendPasswordChangeVerificationEmail = async (to, name, confirmLink, token) => {
@@ -493,22 +567,25 @@ export const sendPayslipDeliveryEmail = async ({ to, subject, html, pdfBuffer, f
  * @param {{ to: string, subject: string, html: string, pdfBuffer: Buffer, filename: string }} opts
  * @returns {Promise<object>} nodemailer info or { skipped: true }
  */
-export const sendDTRDeliveryEmail = async ({ to, subject, html, pdfBuffer, filename }) => {
+/**
+ * DTR delivery. One PDF (`pdfBuffer` + `filename`), or several via
+ * `attachments: [{ filename, content }]` for a multi-month request.
+ */
+export const sendDTRDeliveryEmail = async ({ to, subject, html, pdfBuffer, filename, attachments }) => {
   const fromName = process.env.EMAIL_FROM_NAME || "EMBR3 DTRMS Personnel";
   const fromAddress = process.env.EMAIL_USER || "no-reply@example.local";
+  const files = Array.isArray(attachments) && attachments.length ? attachments : [{ filename, content: pdfBuffer }];
   return sendWithRetry({
     from: `"${fromName} (No-Reply)" <${fromAddress}>`,
     to,
     subject,
     html,
-    attachments: [
-      {
-        filename,
-        content: pdfBuffer,
-        contentType: "application/pdf",
-        contentDisposition: "attachment",
-      },
-    ],
+    attachments: files.map((f) => ({
+      filename: f.filename,
+      content: f.content,
+      contentType: "application/pdf",
+      contentDisposition: "attachment",
+    })),
   }, "dtr-delivery");
 };
 

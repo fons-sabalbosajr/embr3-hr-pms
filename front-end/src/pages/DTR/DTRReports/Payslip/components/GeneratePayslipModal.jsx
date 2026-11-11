@@ -618,8 +618,10 @@ const GeneratePayslipModal = ({
             period: periodDisplay || dayjs().format("YYYY-MM"),
             email: sendEmail,
           });
-          if (!createRes.data?.data?._id) throw new Error("Failed to create payslip request record");
-          requestId = createRes.data.data._id;
+          // `data` is a list (one row per month); `request` is the single row.
+          const created = createRes.data?.request || (Array.isArray(createRes.data?.data) ? createRes.data.data[0] : createRes.data?.data);
+          if (!created?._id) throw new Error("Failed to create payslip request record");
+          requestId = created._id;
           setCreatedRequestId(requestId);
         }
 

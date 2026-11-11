@@ -6,6 +6,52 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+- Request Portal: DTR and payslip requests for more than one month at once.
+- Request Portal identity checks: the employee lookup only ever shows the
+  requester's own record (exact ID / name match, no list of other employees),
+  and every request is confirmed by a one-time code emailed to the address
+  entered. VERA rates the email against the employee's record and files
+  suspicious requests as "on hold" until HR releases them.
+- Settings › Payslip self-service: when on, VERA checks that the employee's
+  salary, deductions and time records are encoded, and an employee whose record
+  is complete can download the payslip right away with an emailed code.
+- HR notification modal: "Generate & send" builds the DTR (CS Form 48) for
+  every month of a request and sends them in one email, one PDF per month;
+  "Preview DTR" opens it without sending. Corrections from both cut-offs of a
+  month are merged.
+- HR notification modal: "Check deductions" window to review and edit an
+  employee's deductions, see the defaults and allowances that apply and VERA's
+  readiness, then preview and send the payslip.
+- Payroll Summary: daily breakdown, deductions, special days, overrides and
+  remarks are editable in the modal and update the employee's record.
+- Password recovery by one-time code emailed to the account address.
+- Admin header shows today's day and date and the signed-in user's name.
+- `server/scripts/seedAnnouncement_v1_5_0.js`: the release announcement.
+
+### Changed
+- Payslips issued from a request (HR send or self-service download) use the
+  official payslip format of the Generate Payslip page and draw from the same
+  Payslip No. series (`recordPayslipDoc`).
+- Redesigned sign-in, registration and recovery pages (shared `AuthShell`,
+  Bagong Pilipinas logo, aligned fields, smooth transitions) and the Request
+  Portal and landing page, which now link to the portal.
+- `CLIENT_ORIGIN` is only the CORS / Socket.IO allowlist; email links use
+  `FRONTEND_URL` (falls back to the first `CLIENT_ORIGIN`). `SERVER_PUBLIC_URL`
+  has no `/api` suffix.
+- Public create endpoints for DTR / payslip requests are HR-only; the portal
+  files requests through `/api/portal/verify`.
+
+### Fixed
+- The notification modal's "Send DTR" / "Send Payslip" never sent (they read a
+  PDF that was never generated).
+- HR "Send Payslip" from DTR Reports always failed with 400.
+- The public by-employee-ID route exposed employee emails; removed.
+- Editing only the times of a day erased its work-status marker.
+- Employees with 3-digit ID suffixes, accented names or a comma before a name
+  suffix could not be found on the portal.
+- Generated DTR form no longer prints the Remarks line.
+
 ## [1.4.1] - 2026-11-03
 
 ### Fixed

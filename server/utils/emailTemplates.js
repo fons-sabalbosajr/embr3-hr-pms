@@ -92,7 +92,7 @@ function normalizeCustomMessage(input) {
  * Build corporate HTML email for request acknowledgment (DTR or Payslip).
  * Sent immediately after a public portal submission.
  */
-export function buildRequestAcknowledgmentEmail({ requestType = 'DTR', employeeId, period, startDate, endDate, recipientEmail }) {
+export function buildRequestAcknowledgmentEmail({ requestType = 'DTR', employeeId, period, startDate, endDate, periodsLabel, recipientEmail }) {
   const brandPrimary = '#1890ff';
   const borderColor = '#E6ECF1';
   const textColor = '#1F2937';
@@ -100,7 +100,10 @@ export function buildRequestAcknowledgmentEmail({ requestType = 'DTR', employeeI
   const year = new Date().getFullYear();
 
   const typeLabel = requestType === 'Payslip' ? 'Payslip' : 'DTR';
-  const periodDisplay = requestType === 'Payslip'
+  // periodsLabel: a pre-formatted list for multi-month requests ("May 2026, June 2026").
+  const periodDisplay = periodsLabel
+    ? periodsLabel
+    : requestType === 'Payslip'
     ? (period || '')
     : (startDate && endDate
       ? `${new Date(startDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })} – ${new Date(endDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}`
@@ -172,7 +175,7 @@ export function buildRequestAcknowledgmentEmail({ requestType = 'DTR', employeeI
 /**
  * Build corporate HTML email for DTR delivery with PDF attachment.
  */
-export function buildDTREmail({ startDate, endDate, employee, customMessage }) {
+export function buildDTREmail({ startDate, endDate, employee, customMessage, periodsLabel, count = 1 }) {
   const name = employee?.name || 'Employee';
   const position = employee?.position || '';
   const designationLine = position ? `<div style="margin-top:4px;color:#5f6b7a;font-size:13px;">${escapeHtml(position)}</div>` : '';
@@ -183,16 +186,23 @@ export function buildDTREmail({ startDate, endDate, employee, customMessage }) {
   const muted = '#6B7280';
   const year = new Date().getFullYear();
 
-  const periodDisplay = startDate && endDate
+  // periodsLabel: a pre-formatted list for a multi-month request ("May 2026, June 2026").
+  const periodDisplay = periodsLabel
+    ? periodsLabel
+    : startDate && endDate
     ? `${new Date(startDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })} – ${new Date(endDate).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}`
     : '';
 
   const normalizedMessage = normalizeCustomMessage(customMessage);
 
+  const attachedLine = count > 1
+    ? `Attached are your Daily Time Records (DTR) — one PDF per month — for <strong>${escapeHtml(periodDisplay)}</strong>.`
+    : `Attached is your Daily Time Record (DTR) for the period <strong>${escapeHtml(periodDisplay)}</strong>.`;
+
   const defaultMessage = `
     <p style="margin:0 0 12px 0;">Dear ${escapeHtml(name)},</p>
     ${designationLine}
-    <p style="margin:0 0 12px 0;">Attached is your Daily Time Record (DTR) for the period <strong>${escapeHtml(periodDisplay)}</strong>.</p>
+    <p style="margin:0 0 12px 0;">${attachedLine}</p>
     <p style="margin:0 0 12px 0;">If you have questions or concerns, you may contact the HR Personnel Unit directly.</p>
     <p style="margin:16px 0 0 0;">Regards,<br/>HR Personnel Unit</p>
   `;

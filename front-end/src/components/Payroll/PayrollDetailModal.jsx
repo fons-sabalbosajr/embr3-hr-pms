@@ -3,12 +3,19 @@ import { FileExcelOutlined, WalletOutlined } from "@ant-design/icons";
 import PayrollDetailContent from "./PayrollDetailContent";
 import { exportEmployeePayrollToExcel } from "../../../utils/exportPayroll";
 
-export default function PayrollDetailModal({ open, onClose, row, meta, loading }) {
+/**
+ * Payroll Summary modal (Payroll Management).
+ *
+ * `editing` (optional) carries the save handlers that make the Daily Breakdown,
+ * Deductions, Special Days, Overrides and Remarks tabs editable. Omit it for a
+ * read-only view.
+ */
+export default function PayrollDetailModal({ open, onClose, row, meta, loading, editing = null }) {
   return (
     <Modal
       open={open}
       onCancel={onClose}
-      width={1200}
+      width={1500}
       style={{ top: 20 }}
       classNames={{ body: "payroll-modal-body" }}
       styles={{ body: { maxHeight: "calc(100vh - 170px)", overflowY: "auto", overflowX: "hidden", paddingRight: 4 } }}
@@ -36,7 +43,15 @@ export default function PayrollDetailModal({ open, onClose, row, meta, loading }
         </Button>,
       ]}
     >
-      <PayrollDetailContent row={row} meta={meta} />
+      <PayrollDetailContent
+        row={row}
+        meta={meta}
+        onEditDay={editing?.onEditDay}
+        onEditDeduction={editing?.onEditDeduction}
+        onSaveOverride={editing?.onSaveOverride}
+        onClearOverride={editing?.onClearOverride}
+        onSaveRemarks={editing?.onSaveRemarks}
+      />
     </Modal>
   );
 }

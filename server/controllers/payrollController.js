@@ -99,7 +99,9 @@ async function resolveCutoff({ cutoffStart, cutoffEnd, dtrDataId }) {
  *        instead of the persisted one — used when re-running the engine after an
  *        override is added or removed.
  */
-async function buildPayrollRows({
+// Exported for the payslip self-service (payslipSelfServiceController.js), which
+// must compute through this same path rather than a second implementation.
+export async function buildPayrollRows({
   cutoff,
   filters = {},
   applyOverrides = true,
@@ -517,7 +519,7 @@ async function buildPayrollRows({
       // salaryStale is part of this projection because the row renders it. A
       // field left out here reads as absent rather than as an error, which is
       // exactly how the "Salary changed" tag silently never appeared.
-      .select("employeeId overrides status lockedAt approvedAt salaryStale")
+      .select("employeeId overrides status lockedAt approvedAt salaryStale hrRemarks hrRemarksBy hrRemarksAt")
       .lean();
     for (const d of savedDocs) savedByEmp.set(String(d.employeeId), d);
   } catch (e) {
@@ -676,6 +678,9 @@ async function buildPayrollRows({
     row.payrollStatus = saved?.status || null;
     row.payrollId = saved?._id ? String(saved._id) : null;
     row.locked = isLockedState(saved?.status);
+    row.hrRemarks = saved?.hrRemarks || "";
+    row.hrRemarksBy = saved?.hrRemarksBy || "";
+    row.hrRemarksAt = saved?.hrRemarksAt || null;
     row.premiumAccrual = premiumInfo || null;
     // An approved or locked record whose salary changed afterwards. It is NOT
     // recomputed automatically, so the row has to say so — otherwise Payroll
@@ -713,6 +718,9 @@ async function buildPayrollRows({
         start: cutoff.start,
         end: cutoff.end,
         label: cutoff.label,
+        // Lets the Payroll Summary save a DTR correction against the same record
+        // and re-run exactly this period.
+        dtrDataId: cutoff.dtrDataId || null,
       },
       biometric: biometricMeta,
       specialDays: Array.from(globalSpecial.entries()).map(([date, v]) => ({ date, ...v })),
@@ -1117,6 +1125,122 @@ export const computeForEmployee = async (req, res) => {
   } catch (error) {
     console.error("computeForEmployee error:", error);
     return res.status(500).json({ success: false, message: "Failed to compute payroll", error: error.message });
+  }
+};
+
+// ────────────────────────────────────────────────────────────────────────────
+// PAYROLL SUMMARY EDITS (remarks, the employee's deductions)
+// ────────────────────────────────────────────────────────────────────────────
+
+// @desc   Set HR's remarks on a saved payroll computation
+// @route  PUT /api/payroll/computations/:id/remarks   { hrRemarks }
+// @access Private (canProcessPayroll)
+export const setPayrollRemarks = async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: "Invalid payroll record id." });
+    }
+    const doc = await PayrollComputation.findById(req.params.id);
+    if (!doc) return res.status(404).json({ success: false, message: "Computation not found" });
+    if (isLockedState(doc.status)) {
+      return res.status(409).json({ success: false, message: "This payroll is locked. Unlock it before editing remarks." });
+    }
+    const next = String(req.body?.hrRemarks ?? "").trim().slice(0, 2000);
+    const prev = doc.hrRemarks || "";
+    const who = req.user?.name || req.user?.username || "";
+    doc.hrRemarks = next;
+    doc.hrRemarksBy = who;
+    doc.hrRemarksAt = new Date();
+    doc.history.push({
+      action: "remarks",
+      fromValue: prev,
+      toValue: next,
+      performedBy: req.user?.id || req.user?._id || null,
+      performedByName: who || null,
+      at: new Date(),
+    });
+    await doc.save();
+    await recordAudit("payroll:remarks", req, { payrollId: String(doc._id), employee: doc.name });
+    return res.json({
+      success: true,
+      data: { hrRemarks: doc.hrRemarks, hrRemarksBy: doc.hrRemarksBy, hrRemarksAt: doc.hrRemarksAt },
+    });
+  } catch (error) {
+    console.error("setPayrollRemarks error:", error);
+    return res.status(500).json({ success: false, message: "Failed to save remarks" });
+  }
+};
+
+const dedNameKey = (name) => String(name || "").toLowerCase().replace(/[\s._-]+/g, "");
+
+// @desc   Set the amount of one deduction on the EMPLOYEE's own record
+// @route  PUT /api/payroll/employee/:employeeId/deduction
+//         { name, category?, method: "fixed"|"percentage", amount?, percentage?, cutoffApplication? }
+// @access Private (canChangeDeductions)
+//
+// Writes the employee's EmployeeDeduction (creating one when the figure came
+// from the catalog default — the engine lets an employee's own record replace
+// the default of the same name). This is the employee's standing record, so the
+// change applies to this and every later payroll; already approved/locked
+// records are untouched because they are never recomputed.
+export const setEmployeeDeduction = async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(employeeId)) {
+      return res.status(400).json({ success: false, message: "Invalid employee id" });
+    }
+    const name = String(req.body?.name || "").trim().slice(0, 100);
+    if (!name) return res.status(400).json({ success: false, message: "Deduction name is required." });
+    const method = req.body?.method === "percentage" ? "percentage" : "fixed";
+    const amount = Number(req.body?.amount);
+    const percentage = Number(req.body?.percentage);
+    if (method === "fixed" && !(Number.isFinite(amount) && amount >= 0)) {
+      return res.status(400).json({ success: false, message: "Amount must be zero or more." });
+    }
+    if (method === "percentage" && !(Number.isFinite(percentage) && percentage >= 0 && percentage <= 100)) {
+      return res.status(400).json({ success: false, message: "Percentage must be between 0 and 100." });
+    }
+    const when = ["every", "first", "second"].includes(req.body?.cutoffApplication)
+      ? req.body.cutoffApplication
+      : undefined;
+
+    const emp = await Employee.findById(employeeId).lean();
+    if (!emp) return res.status(404).json({ success: false, message: "Employee not found" });
+
+    const mine = await EmployeeDeduction.find({ employeeId, active: { $ne: false } });
+    const existing = mine.find((d) => dedNameKey(d.name) === dedNameKey(name));
+    const values = {
+      calculationType: method,
+      amount: method === "fixed" ? amount : 0,
+      percentage: method === "percentage" ? percentage : 0,
+      ...(when ? { cutoffApplication: when } : {}),
+    };
+
+    let doc;
+    if (existing) {
+      const before = { amount: existing.amount, percentage: existing.percentage, method: existing.calculationType };
+      existing.set(values);
+      doc = await existing.save();
+      await recordAudit("deduction:updated-from-payroll", req, { employee: emp.name, name, before, after: values });
+    } else {
+      doc = await EmployeeDeduction.create({
+        employeeId,
+        empId: emp.empId,
+        employeeName: emp.name,
+        employeeType: emp.empType,
+        name,
+        category: String(req.body?.category || "Other").slice(0, 50),
+        ...values,
+        cutoffApplication: when || "every",
+        active: true,
+        remarks: "Set from Payroll Summary",
+      });
+      await recordAudit("deduction:created-from-payroll", req, { employee: emp.name, name, after: values });
+    }
+    return res.json({ success: true, data: doc.toObject() });
+  } catch (error) {
+    console.error("setEmployeeDeduction error:", error);
+    return res.status(500).json({ success: false, message: "Failed to update the deduction" });
   }
 };
 

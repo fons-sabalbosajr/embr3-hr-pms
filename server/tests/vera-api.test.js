@@ -411,7 +411,7 @@ describe("public portal endpoints", () => {
   it("serves the portal knowledge base, not the staff one", async () => {
     await enablePortal();
     const res = await publicAsk("How do I request my Daily Time Record?");
-    expect(res.body.answer).toMatch(/employee ID or name/i);
+    expect(res.body.answer).toMatch(/complete employee ID/i);
     // Nothing from the internal payroll corpus.
     expect(res.body.answer).not.toMatch(/Payroll Management/);
   });

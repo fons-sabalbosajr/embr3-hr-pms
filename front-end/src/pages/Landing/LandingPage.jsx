@@ -1,12 +1,14 @@
 import { useState, useEffect } from "react";
 import { Button, Drawer, Modal, Tag, Typography } from "antd";
+import { Link } from "react-router-dom";
 import {
   PhoneOutlined, MailOutlined, EnvironmentOutlined, GlobalOutlined,
   FacebookOutlined, ClockCircleOutlined, FileTextOutlined, TeamOutlined,
-  BarChartOutlined, SafetyCertificateOutlined, CloudSyncOutlined,
+  BarChartOutlined, SafetyCertificateOutlined,
   CheckCircleOutlined, UpOutlined, IdcardOutlined,
   DashboardOutlined, SettingOutlined, BellOutlined, MenuOutlined,
-  MessageOutlined, BulbOutlined, LockOutlined, ThunderboltOutlined,
+  MessageOutlined, LockOutlined, CalculatorOutlined, AuditOutlined,
+  ArrowRightOutlined, CheckCircleFilled, SafetyOutlined, FileSearchOutlined,
 } from "@ant-design/icons";
 import emblogo from "../../assets/emblogo.svg";
 // Resized from the 2960px source PNG (2.6 MB) — it renders at ~34px, and the
@@ -29,29 +31,40 @@ const STATS = [
 ];
 
 const FEATURES = [
-  { icon: <ClockCircleOutlined />, title: "Attendance Tracking", desc: "Real-time digital time-in/out with daily summaries and late/absent detection.", color: "#1677ff" },
-  { icon: <FileTextOutlined />, title: "DTR Processing", desc: "Automated Daily Time Record generation with multi-level approvals and full audit trail.", color: "#003d6b" },
-  { icon: <TeamOutlined />, title: "Employee Records", desc: "Centralized profiles, position histories, and organizational structure management.", color: "#52c41a" },
-  { icon: <BarChartOutlined />, title: "Reports & Analytics", desc: "Payslips, compliance reports, and leave summaries generated in a single click.", color: "#fa8c16" },
-  { icon: <SafetyCertificateOutlined />, title: "Role-Based Access", desc: "Granular permissions ensure each user sees only what they are authorized to access.", color: "#722ed1" },
-  { icon: <CloudSyncOutlined />, title: "Secure & Cloud-Ready", desc: "Data encrypted in transit and at rest — accessible from any authorized device.", color: "#13c2c2" },
+  { icon: <ClockCircleOutlined />, title: "Attendance Tracking", desc: "Biometric time logs with daily summaries, late and absence detection, and leave and offset records.", color: "#1677ff" },
+  { icon: <FileTextOutlined />, title: "DTR Generation", desc: "CS Form 48 generated automatically for one month or several, with HR's corrections from both cut-offs merged in.", color: "#003d6b" },
+  { icon: <CalculatorOutlined />, title: "Payroll Management", desc: "Cut-off payroll computed from time records, with deductions, special days, overrides and remarks editable in one place.", color: "#fa8c16" },
+  { icon: <AuditOutlined />, title: "Official Payslips", desc: "Payslips in the official format, numbered in one series and emailed straight from an employee's request.", color: "#52c41a" },
+  { icon: <TeamOutlined />, title: "Employee Records", desc: "Centralized profiles, salary and deduction records, position histories and documents.", color: "#13c2c2" },
+  { icon: <SafetyCertificateOutlined />, title: "Secure Access", desc: "Role-based permissions, verified email sign-up and password recovery by one-time code.", color: "#722ed1" },
 ];
 
 const VERA_FEATURES = [
   { icon: <MessageOutlined />, title: "AI Assistance", desc: "Ask in plain language and get grounded, step-by-step guidance for any DTR or payroll workflow." },
-  { icon: <BellOutlined />, title: "Smart Notifications", desc: "Timely alerts for pending approvals, unresolved DTR entries, and upcoming payroll cut-offs." },
+  { icon: <SafetyOutlined />, title: "Request Screening", desc: "Checks that the email on a portal request belongs to the employee, and holds anything suspicious for HR to review." },
+  { icon: <FileSearchOutlined />, title: "Payslip Readiness", desc: "Confirms the salary, deductions and time records are encoded before a payslip goes out, and tells HR exactly what is missing." },
   { icon: <BarChartOutlined />, title: "Attendance Insights", desc: "Surfaces tardiness patterns and missing punches so corrections happen before payroll runs." },
-  { icon: <BulbOutlined />, title: "Guided Workflows", desc: "Page-aware help that walks staff through resolutions, requests, and payslip generation." },
-  { icon: <LockOutlined />, title: "Private by Design", desc: "Answers come from the system's own knowledge — never exposing credentials or employee records." },
-  { icon: <ThunderboltOutlined />, title: "Always Available", desc: "A persistent assistant across the dashboard and settings — ready whenever you are." },
+  { icon: <BellOutlined />, title: "Smart Notifications", desc: "Alerts HR to new requests, held requests and records that still need encoding." },
+  { icon: <LockOutlined />, title: "Private by Design", desc: "Answers come from the system's own knowledge, never exposing credentials or employee records." },
+];
+
+const PORTAL_POINTS = [
+  "DTR and payslip requests for one or more months at once",
+  "Only your own name appears when you type your ID or name",
+  "A one-time code sent to your email confirms it is really you",
+  "VERA holds requests sent to an unrecognized email for HR review",
+  "DTRs for every month you asked for arrive in one email",
+  "Instant payslip download once HR has your record complete",
 ];
 
 const NAV_SECTIONS = ["hero", "features", "request-portal", "vera", "about"];
 const NAV_LABELS   = ["Home", "Features", "Request Portal", "VERA", "About"];
 
+// The portal flow as it works today: choose, identify yourself (only your own
+// record is ever shown), pick one or more months, confirm by emailed code.
 const PORTAL_PHASES = [
   {
-    step: "01", heading: "Select Request Type",
+    step: "01", heading: "Choose a request",
     content: (
       <div className="pdemo-options">
         <div className="pdemo-opt pdemo-opt--active">
@@ -64,31 +77,45 @@ const PORTAL_PHASES = [
     ),
   },
   {
-    step: "02", heading: "Fill in Details",
+    step: "02", heading: "Your details",
     content: (
       <div className="pdemo-form">
-        <div className="pdemo-field"><label>Employee ID</label><div className="pdemo-input pdemo-type">EMB-2024-0051</div></div>
-        <div className="pdemo-field"><label>Period</label><div className="pdemo-input pdemo-type pdemo-type--delay">June 2026</div></div>
-        <div className="pdemo-field"><label>Remarks</label><div className="pdemo-input pdemo-type pdemo-type--long">DTR copy for June 1–15</div></div>
+        <div className="pdemo-field">
+          <label>Employee ID or name</label>
+          <div className="pdemo-input pdemo-type">03-0946</div>
+          <div className="pdemo-identity"><CheckCircleFilled /> Dela Cruz, Juan</div>
+        </div>
+        <div className="pdemo-field">
+          <label>Months</label>
+          <div className="pdemo-chips">
+            <span className="pdemo-chip">May 2026</span>
+            <span className="pdemo-chip pdemo-chip--late">June 2026</span>
+          </div>
+        </div>
       </div>
     ),
   },
   {
-    step: "03", heading: "Submit Request",
+    step: "03", heading: "Confirm your email",
     content: (
-      <div className="pdemo-submit-state">
-        <div className="pdemo-submit-btn">Submit Request</div>
+      <div className="pdemo-verify">
+        <div className="pdemo-hint"><MailOutlined /> Code sent to j••••@gmail.com</div>
+        <div className="pdemo-code">
+          {["4", "8", "1", "9", "2", "7"].map((d, i) => (
+            <span key={i} style={{ animationDelay: `${0.15 * i}s` }}>{d}</span>
+          ))}
+        </div>
         <div className="pdemo-submit-spinner"><span /><span /><span /></div>
       </div>
     ),
   },
   {
-    step: "04", heading: "Request Approved!",
+    step: "04", heading: "Request filed",
     content: (
       <div className="pdemo-approved">
         <CheckCircleOutlined className="pdemo-approved-icon" />
-        <div className="pdemo-approved-msg">Your DTR request has been approved.</div>
-        <div className="pdemo-approved-badge">Status: Approved</div>
+        <div className="pdemo-approved-msg">2 months requested. HR will email your DTRs, one PDF per month.</div>
+        <div className="pdemo-approved-badge">Verified by email</div>
       </div>
     ),
   },
@@ -281,6 +308,11 @@ const LandingPage = () => {
             </button>
           ))}
         </div>
+        <Link to="/requests" className="land-mobile-portal-link" onClick={() => setMobileNavOpen(false)}>
+          <Button icon={<FileTextOutlined />} block style={{ marginBottom: 10 }}>
+            Request DTR or Payslip
+          </Button>
+        </Link>
         <Button
           type="primary"
           icon={<PhoneOutlined />}
@@ -326,9 +358,11 @@ const LandingPage = () => {
               <Tag color="cyan">Cloud-Ready</Tag>
             </div>
             <div className="land-hero-actions">
-              <Button size="large" icon={<PhoneOutlined />} className="land-hero-btn-contact" onClick={() => setContactOpen(true)}>
-                Contact the Office
-              </Button>
+              <Link to="/requests" className="land-hero-btn-link">
+                <Button size="large" icon={<FileTextOutlined />} className="land-hero-btn-contact">
+                  Request DTR or Payslip
+                </Button>
+              </Link>
               <Button size="large" ghost className="land-hero-btn-ghost" onClick={() => scrollTo("features")}>
                 Explore Features
               </Button>
@@ -379,18 +413,17 @@ const LandingPage = () => {
             <div className="land-section-tag land-section-tag--light">Employee Self-Service</div>
             <Title level={2} className="land-section-title land-section-title--light">Request Portal</Title>
             <p className="land-section-sub land-section-sub--light">
-              Employees can submit DTR corrections and payslip requests without visiting the HR office — fully traceable with real-time status updates.
+              Request a copy of your Daily Time Record or payslip without visiting the HR office.
+              Every request is confirmed by a code sent to your email and checked by VERA before HR processes it.
             </p>
             <ul className="land-portal-list">
-              {[
-                "DTR correction requests with date range selection",
-                "Payslip request by specific pay period",
-                "Real-time approval status tracking",
-                "Automatic email notifications on approval",
-              ].map((item, i) => (
+              {PORTAL_POINTS.map((item, i) => (
                 <li key={i}><CheckCircleOutlined className="land-portal-check" /> {item}</li>
               ))}
             </ul>
+            <Link to="/requests" className="land-portal-cta">
+              Open the Request Portal <ArrowRightOutlined />
+            </Link>
           </div>
           <div className="land-portal-demo-wrap">
             <RequestPortalDemo />
@@ -430,9 +463,9 @@ const LandingPage = () => {
               records accurate across EMB Central Luzon.
             </p>
             <p className="land-vera-desc">
-              Available inside the dashboard and settings, VERA answers questions grounded in the
-              system&apos;s own knowledge, watches your data for problems, and offers help exactly
-              when you need it — without ever exposing anything private.
+              VERA answers questions inside the dashboard, screens every portal request before HR
+              sees it, and checks that an employee&apos;s record is complete before a payslip is
+              issued, without ever exposing anything private.
             </p>
           </div>
 

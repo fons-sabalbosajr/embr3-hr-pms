@@ -242,7 +242,8 @@ After SSL is active, update these values:
 | File | Variable | New Value |
 |------|----------|-----------|
 | `server/.env` | `CLIENT_ORIGIN` | `https://embr3-onlinesystems.cloud` |
-| `server/.env` | `SERVER_PUBLIC_URL` | `https://embr3-onlinesystems.cloud/api` |
+| `server/.env` | `FRONTEND_URL` | `https://embr3-onlinesystems.cloud` |
+| `server/.env` | `SERVER_PUBLIC_URL` | `https://embr3-onlinesystems.cloud` (no `/api`) |
 | `front-end/.env` | `VITE_API_URL` | `https://embr3-onlinesystems.cloud/api` |
 
 Then rebuild front-end and restart API:
@@ -264,11 +265,12 @@ pm2 restart embr3-hr-api
 | `PORT` | Yes | `5000` (Nginx proxies to this) |
 | `MONGO_URI` | Yes | MongoDB connection string |
 | `JWT_SECRET` | Yes | Random 64-char hex for JWT signing |
-| `CLIENT_ORIGIN` | Yes | Front-end origin (e.g., `https://embr3-onlinesystems.cloud`) — no path |
+| `CLIENT_ORIGIN` | Yes | CORS / Socket.IO allowlist: front-end origin(s), comma-separated, no path |
+| `FRONTEND_URL` | Recommended | The ONE URL email links use (reset, verify, messaging); defaults to the first `CLIENT_ORIGIN` |
 | `CLIENT_BASE_PATH` | If subpath | `/hrpms` — appended to origin in email links |
 | `STORAGE_PROVIDER` | Yes | `local` (VPS disk) or `drive` (Google Drive) |
 | `AVATAR_UPLOAD_DIR` | If local | `/var/www/embr3-hr-pms/server/uploads` |
-| `SERVER_PUBLIC_URL` | If local | `http://embr3-onlinesystems.cloud/api` |
+| `SERVER_PUBLIC_URL` | If local | `https://embr3-onlinesystems.cloud` — no `/api`; nginx serves `/uploads/` directly |
 | `EMAIL_HOST` | For email | `smtp.gmail.com` |
 | `EMAIL_PORT` | For email | `465` |
 | `EMAIL_SECURE` | For email | `true` |

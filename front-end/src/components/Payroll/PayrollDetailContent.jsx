@@ -39,6 +39,14 @@ import dayjs from "dayjs";
 import { minutesToHM, peso } from "../../../utils/exportPayroll";
 import { formatOverrideValue } from "./payrollOverrideFields";
 import {
+  DayStatusSelect,
+  DeductionsTable,
+  OverrideForm,
+  OverrideActions,
+  AddOverride,
+  RemarksEditor,
+} from "./PayrollEditors";
+import {
   divisionAcronym,
   sectionAcronym,
   positionAcronym,
@@ -231,9 +239,37 @@ function AttendanceCalendar({ days = [] }) {
  * the input and every total stays engine-derived, so the payroll register and
  * the DTR can never disagree about what the employee worked.
  *
- * @param {{ row: object, meta?: object, onEditDay?: (dateKey, times) => Promise<void> }} props
+ * EDITING THE OTHER TABS
+ * ----------------------
+ * Each optional handler turns on editing for one tab, and each writes to the
+ * employee's source record before the caller recomputes:
+ *   onEditDeduction(deduction, { method, amount?, percentage? })  → the employee's deduction
+ *   onSaveOverride({ field, value, reason }) / onClearOverride(field) → HR override
+ *   onSaveRemarks(text)                                             → HR remarks
+ * Special Days reuses onEditDay to change a day's marker (CTO, Leave, RSO …).
+ * An approved / locked payroll is read-only until it is reopened.
+ *
+ * @param {{ row: object, meta?: object, onEditDay?: (dateKey, entry) => Promise<void> }} props
  */
-export default function PayrollDetailContent({ row, meta, onEditDay }) {
+export default function PayrollDetailContent({
+  row,
+  meta,
+  onEditDay: onEditDayProp,
+  onEditDeduction: onEditDeductionProp,
+  onSaveOverride: onSaveOverrideProp,
+  onClearOverride: onClearOverrideProp,
+  onSaveRemarks: onSaveRemarksProp,
+}) {
+  // Released figures are never edited in place: the server refuses it too.
+  const frozen = ["approved", "locked", "finalized"].includes(row?.payrollStatus);
+  const anyEditor = !!(onEditDayProp || onEditDeductionProp || onSaveOverrideProp || onSaveRemarksProp);
+  const onEditDay = frozen ? undefined : onEditDayProp;
+  const onEditDeduction = frozen ? undefined : onEditDeductionProp;
+  const onSaveOverride = frozen ? undefined : onSaveOverrideProp;
+  const onClearOverride = frozen ? undefined : onClearOverrideProp;
+  const onSaveRemarks = frozen ? undefined : onSaveRemarksProp;
+  const [overrideEditField, setOverrideEditField] = useState(null);
+
   const specialDays = useMemo(
     () => (row?.days || []).filter((d) => SPECIAL_TYPES.has(d.type)),
     [row],
@@ -266,6 +302,8 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
       await onEditDay(editingKey, draft);
       setEditingKey(null);
       setDraft({});
+    } catch {
+      // The handler reported the error; keep the row open so nothing typed is lost.
     } finally {
       setSavingDay(false);
     }
@@ -535,7 +573,23 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
 
   // ── HR overrides: System / Override / Final / Difference ──
   const overrides = row.overrides || [];
-  const overridesTab = overrides.length ? (
+  const allowFinalTotal = meta?.payrollRules?.allowFinalTotalOverride !== false;
+  const overrideTools = onSaveOverride ? (
+    overrideEditField ? (
+      <div className="payroll-override-panel">
+        <OverrideForm
+          row={row}
+          initialField={overrideEditField}
+          allowFinalTotal={allowFinalTotal}
+          onSave={onSaveOverride}
+          onDone={() => setOverrideEditField(null)}
+        />
+      </div>
+    ) : (
+      <AddOverride row={row} allowFinalTotal={allowFinalTotal} onSave={onSaveOverride} />
+    )
+  ) : null;
+  const overridesBody = overrides.length ? (
     <>
       <Alert
         type="warning"
@@ -629,6 +683,19 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
               </span>
             ),
           },
+          ...(onSaveOverride && onClearOverride
+            ? [
+                {
+                  title: "",
+                  key: "actions",
+                  width: 130,
+                  fixed: "right",
+                  render: (_, o) => (
+                    <OverrideActions override={o} onEdit={setOverrideEditField} onClear={onClearOverride} />
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
       {row.systemComputed ? (
@@ -681,6 +748,42 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
       description="No HR overrides on this payroll record — every figure is system-computed."
     />
   );
+  const overridesTab = (
+    <>
+      {overrideTools}
+      {overridesBody}
+    </>
+  );
+
+  // Save / Cancel / Edit actions shared by the Daily Breakdown and Special Days.
+  const dayEditColumn = (label) => ({
+    title: "Actions",
+    key: "edit",
+    width: 110,
+    fixed: "right",
+    render: (_, r) =>
+      editingKey === r.date ? (
+        <Space size={4}>
+          <Button size="small" type="primary" loading={savingDay} onClick={commitEdit} style={{ fontSize: 11 }}>
+            Save
+          </Button>
+          <Button size="small" onClick={cancelEdit} disabled={savingDay} style={{ fontSize: 11 }}>
+            Cancel
+          </Button>
+        </Space>
+      ) : (
+        <Button
+          size="small"
+          type="primary"
+          icon={<EditOutlined />}
+          disabled={!!editingKey}
+          onClick={() => beginEdit(r)}
+          style={{ fontSize: 11 }}
+        >
+          {label}
+        </Button>
+      ),
+  });
 
   const dayColumns = [
     {
@@ -700,8 +803,16 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
     {
       title: "Type",
       key: "type",
-      width: 100,
-      render: (_, r) => <TypeTag record={r} />,
+      width: onEditDay ? 170 : 100,
+      render: (_, r) =>
+        editingKey === r.date ? (
+          <DayStatusSelect
+            value={draft.workStatus ?? r.statusRaw ?? r.status ?? ""}
+            onChange={(v) => setDraft((d) => ({ ...d, workStatus: v }))}
+          />
+        ) : (
+          <TypeTag record={r} />
+        ),
     },
     ...[
       ["In", "timeIn", 84],
@@ -804,43 +915,7 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
     },
     // Only present when the caller supplies a save handler, so the read-only
     // payroll views are unchanged.
-    ...(onEditDay
-      ? [
-          {
-            title: "",
-            key: "edit",
-            width: 92,
-            fixed: "right",
-            render: (_, r) =>
-              editingKey === r.date ? (
-                <Space size={4}>
-                  <Button
-                    size="small"
-                    type="primary"
-                    loading={savingDay}
-                    onClick={commitEdit}
-                    style={{ fontSize: 11 }}
-                  >
-                    Save
-                  </Button>
-                  <Button size="small" onClick={cancelEdit} disabled={savingDay} style={{ fontSize: 11 }}>
-                    Cancel
-                  </Button>
-                </Space>
-              ) : (
-                <Button
-                  size="small"
-                  type="link"
-                  disabled={!!editingKey}
-                  onClick={() => beginEdit(r)}
-                  style={{ padding: 0, fontSize: 11 }}
-                >
-                  Edit times
-                </Button>
-              ),
-          },
-        ]
-      : []),
+    ...(onEditDay ? [dayEditColumn("Edit")] : []),
   ];
 
   const dailyTab = (
@@ -849,9 +924,9 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
         <Alert
           type="info"
           showIcon
-          style={{ marginBottom: 8 }}
-          message="Editing a day's times saves a DTR correction and recomputes this payroll."
-          description="The same correction appears on View Daily Time Record and on the printed Form 48. Times use the format shown, e.g. 7:15 AM."
+          style={{ marginBottom: 8, fontSize: 12 }}
+          message="Editing a day's times or status saves a DTR correction and recomputes this payroll."
+          description="The same correction appears on View Daily Time Record and on the printed Form 48, and a saved payroll record is updated. Times use the format shown, e.g. 7:15 AM; the status (CTO, Leave, RSO …) is paid or deducted per Payroll Settings."
         />
       ) : null}
       <Table
@@ -909,73 +984,7 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
   );
 
   const deductionsTab = row.deductions?.length ? (
-    <Table
-      size="small"
-      className="payroll-detail-table"
-      rowKey={(_, i) => i}
-      pagination={false}
-      dataSource={row.deductions}
-      scroll={{ x: "max-content" }}
-      columns={[
-        {
-          title: "Deduction",
-          dataIndex: "name",
-          key: "name",
-          render: (v) => <span style={cellStyle}>{v}</span>,
-        },
-        {
-          title: "Category",
-          dataIndex: "category",
-          key: "category",
-          render: (v) => <Tag style={{ fontSize: 11 }}>{v}</Tag>,
-        },
-        {
-          title: "Method",
-          dataIndex: "method",
-          key: "method",
-          render: (v) => <span style={cellStyle}>{v}</span>,
-        },
-        {
-          title: "Rate",
-          dataIndex: "rate",
-          key: "rate",
-          align: "right",
-          render: (v, r) => (
-            <span style={cellStyle}>
-              {r.method === "percentage" ? `${v}%` : peso(v)}
-            </span>
-          ),
-        },
-        {
-          title: "Applied",
-          dataIndex: "appliedAmount",
-          key: "applied",
-          align: "right",
-          render: (v) => (
-            <Text type="danger" style={cellStyle}>
-              {peso(v)}
-            </Text>
-          ),
-        },
-      ]}
-      summary={(data) => {
-        const total = data.reduce((s, d) => s + (d.appliedAmount || 0), 0);
-        return (
-          <Table.Summary.Row>
-            <Table.Summary.Cell index={0} colSpan={4}>
-              <Text strong style={cellStyle}>
-                Total Configured Deductions
-              </Text>
-            </Table.Summary.Cell>
-            <Table.Summary.Cell index={4} align="right">
-              <Text strong type="danger" style={cellStyle}>
-                {peso(total)}
-              </Text>
-            </Table.Summary.Cell>
-          </Table.Summary.Row>
-        );
-      }}
-    />
+    <DeductionsTable deductions={row.deductions} onEdit={onEditDeduction} />
   ) : (
     <Empty
       image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -1009,8 +1018,16 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
         {
           title: "Type",
           key: "type",
-          width: 140,
-          render: (_, r) => <TypeTag record={r} />,
+          width: onEditDay ? 180 : 140,
+          render: (_, r) =>
+            editingKey === r.date ? (
+              <DayStatusSelect
+                value={draft.workStatus ?? r.statusRaw ?? r.status ?? ""}
+                onChange={(v) => setDraft((d) => ({ ...d, workStatus: v }))}
+              />
+            ) : (
+              <TypeTag record={r} />
+            ),
         },
         {
           title: "Reference / Title",
@@ -1030,6 +1047,7 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
           // width: 160,
           render: (v) => <span style={cellStyle}>{v || "—"}</span>,
         },
+        ...(onEditDay ? [dayEditColumn("Change status")] : []),
       ]}
     />
   ) : (
@@ -1097,8 +1115,17 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
             ) : null}
           </Space>
         </Descriptions.Item>
-        <Descriptions.Item label="Remarks">{row.remarks || "—"}</Descriptions.Item>
+        <Descriptions.Item label="System remarks">{row.remarks || "—"}</Descriptions.Item>
       </Descriptions>
+
+      {onSaveRemarks || row.hrRemarks ? (
+        <RemarksEditor
+          value={row.hrRemarks}
+          by={row.hrRemarksBy}
+          at={row.hrRemarksAt}
+          onSave={onSaveRemarks}
+        />
+      ) : null}
 
       {(row.exceptions || []).length ? (
         <Alert
@@ -1136,6 +1163,16 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
   );
 
   return (
+    <>
+    {frozen && anyEditor ? (
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 8 }}
+        message={`This payroll is ${row.payrollStatus} — its figures are read-only.`}
+        description="Reopen the record from Payroll Management to edit time records, deductions, overrides or remarks."
+      />
+    ) : null}
     <Tabs
       size="small"
       items={[
@@ -1195,5 +1232,6 @@ export default function PayrollDetailContent({ row, meta, onEditDay }) {
         },
       ]}
     />
+    </>
   );
 }

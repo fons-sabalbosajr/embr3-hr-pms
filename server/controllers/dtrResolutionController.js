@@ -213,7 +213,12 @@ export const saveResolution = async (req, res) => {
       {
         // A blank override never carries time values.
         ...checked.value,
-        workStatus: String(workStatus || "").trim().slice(0, 200),
+        // Only touch the day marker when the caller sent one. A times-only edit
+        // (e.g. from the Payroll Summary) used to wipe a CTO / RSO / Leave marker
+        // HR had set on View DTR, silently turning a paid day into a deduction.
+        ...(workStatus !== undefined
+          ? { workStatus: String(workStatus || "").trim().slice(0, 200) }
+          : {}),
         blank: isBlank,
         source: source || "manual",
         createdBy: callerId,

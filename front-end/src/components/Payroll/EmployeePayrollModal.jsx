@@ -208,6 +208,9 @@ export default function EmployeePayrollModal({ open, onClose, employee, embedded
         breakOut: times.breakOut || "",
         breakIn: times.breakIn || "",
         timeOut: times.timeOut || "",
+        // Only when the day status was changed in the editor; otherwise the
+        // existing marker (CTO, Leave …) is kept.
+        ...(times.workStatus !== undefined ? { workStatus: times.workStatus } : {}),
         source: "manual",
       });
       message.success(`Updated ${dayjs(dateKey).format("MMM D")} — recomputing.`);

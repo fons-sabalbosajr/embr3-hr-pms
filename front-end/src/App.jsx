@@ -10,6 +10,7 @@ import NProgress from "nprogress";
 const LandingPage = lazy(() => import("./pages/Landing/LandingPage"));
 const AuthPage = lazy(() => import("./pages/AuthPage/AuthPage"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword/ResetPassword"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword/ForgotPassword"));
 const ConfirmPasswordChange = lazy(() => import("./pages/ConfirmPasswordChange/ConfirmPasswordChange"));
 const HomePage = lazy(() => import("./pages/HomePage/HomePage"));
 const EmailVerification = lazy(() => import("./pages/EmailVerification"));
@@ -65,8 +66,9 @@ const AppRoutes = () => {
         element={isAuthenticated ? <Navigate to="/" replace /> : <AuthPage />}
       />
       <Route path="/verify/:token" element={<EmailVerification />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password/:token" element={<ResetPassword />} />
-  <Route path="/confirm-password-change/:token" element={<ConfirmPasswordChange />} />
+      <Route path="/confirm-password-change/:token" element={<ConfirmPasswordChange />} />
       <Route path="/unauthorized" element={<Unauthorized />} />
 
       {/* 🌐 Public Requests (no login required) */}

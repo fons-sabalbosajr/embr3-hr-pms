@@ -1,4 +1,5 @@
 import dotenv from "dotenv";
+import { getClientAppUrl } from "./clientUrl.js";
 dotenv.config();
 
 // Re-use the existing transporter from the main email utility.
@@ -72,17 +73,7 @@ export const sendMessageNotificationEmail = async ({
 }) => {
   const send = await getSender();
 
-  const appUrl =
-    process.env.CLIENT_ORIGIN ||
-    process.env.FRONTEND_URL ||
-    "https://embr3-hr-pms.onrender.com";
-  const firstOrigin = appUrl.split(",")[0].trim().replace(/\/$/, "");
-  const basePath = process.env.CLIENT_BASE_PATH
-    ? process.env.CLIENT_BASE_PATH.startsWith("/")
-      ? process.env.CLIENT_BASE_PATH
-      : `/${process.env.CLIENT_BASE_PATH}`
-    : "";
-  const deepLink = `${firstOrigin}${basePath}/messaging?cid=${conversationId}`;
+  const deepLink = `${getClientAppUrl()}/messaging?cid=${conversationId}`;
 
   return send({
     from: `"EMB Region III HR Messaging" <${process.env.EMAIL_USER}>`,

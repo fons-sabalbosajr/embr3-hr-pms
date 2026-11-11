@@ -237,16 +237,20 @@
 .rq-skel--narrow { width: 46%; margin-top: 8px; }
 
 /* ── RIGHT / FORM CARD ───────────────────────────────────────────── */
-.rq-card.ant-card {
+/* `.theme-exempt .rq-card` beats index.css, which paints every public-page
+   card 92% opaque (the photo showed through the form) and, under 768px, forces
+   `padding: 10px !important` on every card body (the dark header and footer
+   sat inset inside a white frame on phones). */
+.theme-exempt .rq-card.ant-card {
   width: 100%;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 0;
   border-radius: 18px;
   overflow: hidden;
-  background: #fff;
+  background: #fff !important;
   box-shadow: 0 28px 64px rgba(0, 8, 20, 0.42);
 }
-.rq-card.ant-card .ant-card-body {
-  padding: 0;
+.theme-exempt .rq-card.ant-card .ant-card-body {
+  padding: 0 !important;
 }
 .rq-card__head {
   background: linear-gradient(135deg, #001529 0%, #003d6b 100%);
@@ -286,6 +290,9 @@
 .rq-card__foot-note {
   font-size: 12px;
   color: var(--rq-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* ── FORM CONTROLS ───────────────────────────────────────────────── */
@@ -299,6 +306,9 @@
   letter-spacing: 0.2px;
   text-transform: uppercase;
 }
+/* Every control is the same 42px box with the same 12px text inset. The input
+   inside an affix wrapper (email, employee ID) used to get the 42px minimum
+   too, making those fields 52px tall next to 42px ones. */
 .rq-form .ant-input,
 .rq-form .ant-input-affix-wrapper,
 .rq-form .ant-picker,
@@ -307,10 +317,43 @@
   border-color: #d8e2ee !important;
   min-height: 42px;
   font-size: 14px;
+  padding-inline: 12px !important;
+}
+.rq-form .ant-input-affix-wrapper {
+  display: flex;
+  align-items: center;
+  padding-block: 0 !important;
+}
+.rq-form .ant-input-affix-wrapper > input.ant-input {
+  min-height: 0;
+  height: 40px;
+  padding: 0 !important;
+  border: 0;
+}
+.rq-form .ant-input-prefix {
+  margin-inline-end: 8px;
+}
+.rq-input-icon {
+  color: #8ca4bd;
 }
 .rq-form .ant-select-selector {
   display: flex;
   align-items: center;
+}
+/* One placeholder colour for inputs, pickers and selects (the email field's
+   native placeholder rendered darker than the others). */
+.rq-form input::placeholder,
+.rq-form .ant-picker-input > input::placeholder,
+.rq-form .ant-select-selection-placeholder {
+  color: #9aa8b8 !important;
+  opacity: 1;
+}
+/* The multi-month picker indents its placeholder; line it up with the rest. */
+.rq-form .ant-picker-multiple .ant-picker-selector {
+  padding-inline-start: 0 !important;
+}
+.rq-form .ant-picker-multiple .ant-picker-selection-placeholder {
+  inset-inline-start: 0 !important;
 }
 .rq-form .ant-input:hover,
 .rq-form .ant-picker:hover,
@@ -328,7 +371,61 @@
 .rq-form .rq-hint {
   font-size: 12px;
   color: var(--rq-muted);
-  margin-top: 4px;
+  margin-top: 6px;
+  line-height: 1.5;
+}
+
+/* Employee identity field: exact-match status line under the input. Every
+   field now carries one helper line, so the spacing between fields is even. */
+.rq-identity__status {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--rq-muted);
+  min-height: 18px;
+}
+.rq-identity__status .anticon {
+  margin-right: 4px;
+}
+.rq-identity__status--found {
+  color: #237804;
+}
+.rq-identity__status--found strong {
+  color: #135200;
+}
+.rq-identity__id {
+  margin-left: 4px;
+  color: #5b8c00;
+}
+.rq-identity__status--none,
+.rq-identity__status--limited {
+  color: #ad6800;
+}
+
+/* Email code step */
+.rq-code-modal__otp {
+  display: flex;
+  justify-content: center;
+  margin: 16px 0;
+}
+.rq-code-modal__otp .ant-otp {
+  gap: 8px;
+}
+.rq-code-modal__otp .ant-otp .ant-input {
+  width: 46px;
+  height: 52px;
+  font-size: 22px;
+  font-weight: 700;
+  border-radius: 10px;
+  text-align: center;
+}
+.rq-code-modal__foot {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 /* Primary action — fixed palette so the public page never inherits the

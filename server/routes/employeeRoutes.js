@@ -22,15 +22,24 @@ import {
   deleteEmployeeCascade,
   purgeResignedEmployeesCascade,
   searchEmployeesByEmpId,
+  publicEmployeeLookup,
   lookupEmployees,
 } from "../controllers/employeeController.js";
+import { rateLimitByIp } from "../utils/portalGuard.js";
 
 const router = express.Router();
 
-// ── Public read-only routes (no auth) ──
-// Used by the public Employee Request Portal pages
-router.get("/public/search", searchEmployeesByEmpId);
-router.get("/public/by-emp-id/:empId", getEmployeeByEmpId);
+// ── Public read-only route (no auth) ──
+// Used by the public Employee Request Portal. Exact ID / full-name match only,
+// returning just that employee's ID and name, and rate limited per visitor so
+// it cannot be used to walk the staff list. (The old prefix search returned up
+// to ten employees with positions; the old /public/by-emp-id returned the whole
+// record including emails. HR screens use the authenticated routes below.)
+router.get(
+  "/public/search",
+  rateLimitByIp({ windowMs: 5 * 60 * 1000, max: 30 }, "Too many lookups. Please wait a few minutes and try again."),
+  publicEmployeeLookup
+);
 
 router.post(
   "/upload-employees",

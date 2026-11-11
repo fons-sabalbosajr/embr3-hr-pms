@@ -42,16 +42,14 @@ import attendanceSummaryRoutes from "./routes/attendanceSummaryRoutes.js";
 import leaveOffsetRoutes from "./routes/leaveOffsetRoutes.js";
 import demoEnforcement from "./middleware/demoEnforcement.js";
 import { recordAppError, isExpectedStatus } from "./utils/bugReportTracker.js";
+import { getAllowedOrigins } from "./utils/clientUrl.js";
+import portalRoutes from "./routes/portalRoutes.js";
 
 dotenv.config();
 const app = express();
 
-// Allow multiple client origins via comma-separated env
-const originEnv = process.env.CLIENT_ORIGIN || process.env.FRONTEND_URL || "";
-const allowedOrigins = originEnv
-  .split(",")
-  .map((s) => (s && s.trim().replace(/\/$/, "")))
-  .filter(Boolean);
+// Allow multiple client origins via comma-separated CLIENT_ORIGIN (+ FRONTEND_URL)
+const allowedOrigins = getAllowedOrigins();
 app.use(
   cors({
     origin: allowedOrigins.length ? allowedOrigins : true,
@@ -127,6 +125,7 @@ app.use("/api/deduction-types", deductionTypeRoutes);
 app.use("/api/employee-deductions", employeeDeductionRoutes);
 app.use("/api/payslip-requests", payslipRequestRoutes);
 app.use("/api/dtr-requests", dtrRequestRoutes);
+app.use("/api/portal", portalRoutes);
 // Mount developer routes (protected via auth + role checks inside the routes/controllers)
 app.use("/api/dev", devRoutes);
 app.use("/api/local-holidays", localHolidayRoutes);

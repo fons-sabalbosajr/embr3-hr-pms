@@ -3,6 +3,70 @@ import Employee from "../models/Employee.js";
 import { getSocketInstance } from "../socket.js";
 import { storageUpload } from "../utils/storageProvider.js";
 
+/**
+ * Record a payslip on the employee's documents and give it its Payslip No.
+ * One record per employee and pay period: issuing the same period again keeps
+ * its number and updates the record. New numbers run per year of the period.
+ *
+ * Shared by HR's Generate Payslip page (POST /employee-docs) and payslips
+ * issued from a request, so every payslip draws from the same number series.
+ *
+ * @param {object} fields  EmployeeDoc fields; needs empId and period ("YYYY-MM-DD - YYYY-MM-DD")
+ * @returns {Promise<{ doc: object, isNew: boolean }>}
+ */
+export async function recordPayslipDoc(fields) {
+  const { empId, period, dateIssued } = fields;
+  const existingDoc = await EmployeeDoc.findOne({ empId, docType: "Payslip", period });
+  if (existingDoc) {
+    existingDoc.set({ ...fields, docType: "Payslip" });
+    const updatedDoc = await existingDoc.save();
+    try {
+      getSocketInstance()?.emit('employeeDoc:created', { ...updatedDoc.toObject(), isNew: false });
+    } catch (_) {}
+    return { doc: updatedDoc, isNew: false };
+  }
+
+  // Determine target year from provided period (preferred), else from dateIssued/current date
+  let year;
+  if (typeof period === 'string') {
+    const parts = period.split(' - ');
+    const start = parts && parts.length > 0 ? new Date(parts[0]) : null;
+    year = start && !isNaN(start.getTime()) ? start.getFullYear() : undefined;
+  }
+  const basis = dateIssued ? new Date(dateIssued) : new Date();
+  if (!year) year = basis.getFullYear();
+
+  // Find the highest existing docNo for payslips in this year
+  const maxDoc = await EmployeeDoc.findOne(
+    { docType: 'Payslip', period: { $regex: new RegExp(`^${year}-`) } },
+    { docNo: 1 },
+    { sort: { docNo: -1 } }
+  );
+  let maxDocNo = maxDoc?.docNo || 0;
+  if (!maxDocNo) {
+    // Fallback: search by dateIssued/createdAt
+    const yearStart = new Date(year, 0, 1);
+    const nextYearStart = new Date(year + 1, 0, 1);
+    const fallbackDoc = await EmployeeDoc.findOne(
+      {
+        docType: "Payslip",
+        $or: [
+          { dateIssued: { $gte: yearStart, $lt: nextYearStart } },
+          { dateIssued: { $exists: false }, createdAt: { $gte: yearStart, $lt: nextYearStart } },
+        ],
+      },
+      { docNo: 1 },
+      { sort: { docNo: -1 } }
+    );
+    maxDocNo = fallbackDoc?.docNo || 0;
+  }
+  const newDoc = await EmployeeDoc.create({ ...fields, docType: "Payslip", docNo: maxDocNo + 1 });
+  try {
+    getSocketInstance()?.emit('employeeDoc:created', { ...newDoc.toObject(), isNew: true });
+  } catch (_) {}
+  return { doc: newDoc, isNew: true };
+}
+
 // ✅ GET all docs by employee
 export const getEmployeeDocs = async (req, res) => {
   try {
@@ -18,7 +82,7 @@ export const getEmployeeDocs = async (req, res) => {
 // ✅ CREATE new doc (just link + info)
 export const createEmployeeDoc = async (req, res) => {
   try {
-    const { empId, docType, period, dateIssued } = req.body || {};
+    const { empId, docType, period } = req.body || {};
 
     if (!empId || !docType) {
       return res.status(400).json({ success: false, message: "empId and docType are required" });
@@ -52,58 +116,8 @@ export const createEmployeeDoc = async (req, res) => {
       if (!period) {
         return res.status(400).json({ success: false, message: "period is required for Payslip" });
       }
-      const existingDoc = await EmployeeDoc.findOne({ empId, docType, period });
-      if (existingDoc) {
-        existingDoc.set({ ...req.body, ...storageMeta });
-        const updatedDoc = await existingDoc.save();
-        try {
-          const io = getSocketInstance();
-          io.emit('employeeDoc:created', { ...updatedDoc.toObject(), isNew: false });
-        } catch (_) {}
-        return res.json({ success: true, data: updatedDoc, isNew: false });
-      } else {
-        // Determine target year from provided period (preferred), else from dateIssued/current date
-        let year;
-        if (typeof period === 'string') {
-          const parts = period.split(' - ');
-          const start = parts && parts.length > 0 ? new Date(parts[0]) : null;
-          year = start && !isNaN(start.getTime()) ? start.getFullYear() : undefined;
-        }
-        const basis = dateIssued ? new Date(dateIssued) : new Date();
-        if (!year) year = basis.getFullYear();
-
-        // Find the highest existing docNo for payslips in this year
-        const maxDoc = await EmployeeDoc.findOne(
-          { docType: 'Payslip', period: { $regex: new RegExp(`^${year}-`) } },
-          { docNo: 1 },
-          { sort: { docNo: -1 } }
-        );
-        let maxDocNo = maxDoc?.docNo || 0;
-        if (!maxDocNo) {
-          // Fallback: search by dateIssued/createdAt
-          const yearStart = new Date(year, 0, 1);
-          const nextYearStart = new Date(year + 1, 0, 1);
-          const fallbackDoc = await EmployeeDoc.findOne(
-            {
-              docType: "Payslip",
-              $or: [
-                { dateIssued: { $gte: yearStart, $lt: nextYearStart } },
-                { dateIssued: { $exists: false }, createdAt: { $gte: yearStart, $lt: nextYearStart } },
-              ],
-            },
-            { docNo: 1 },
-            { sort: { docNo: -1 } }
-          );
-          maxDocNo = fallbackDoc?.docNo || 0;
-        }
-        const docNo = maxDocNo + 1;
-        const newDoc = await EmployeeDoc.create({ ...req.body, ...storageMeta, docNo });
-        try {
-          const io = getSocketInstance();
-          io.emit('employeeDoc:created', { ...newDoc.toObject(), isNew: true });
-        } catch (_) {}
-        return res.json({ success: true, data: newDoc, isNew: true });
-      }
+      const { doc, isNew } = await recordPayslipDoc({ ...req.body, ...storageMeta, empId, period });
+      return res.json({ success: true, data: doc, isNew });
     }
 
     // Generic creation

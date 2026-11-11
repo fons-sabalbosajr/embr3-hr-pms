@@ -86,6 +86,7 @@ const isPublicPortalPath = (p) =>
   p === "/dtr-employee-request" ||
   p === "/privacy" ||
   p.startsWith("/verify/") ||
+  p === "/forgot-password" ||
   p.startsWith("/reset-password") ||
   p.startsWith("/confirm-password-change");
 

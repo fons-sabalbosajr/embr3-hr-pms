@@ -110,6 +110,23 @@ export const clearPayrollOverride = async (id, field) => {
   return res.data;
 };
 
+// ── Payroll Summary edits ────────────────────────────────────────────────────
+
+/** HR's own remarks on a saved computation (kept across recomputes). */
+export const setPayrollRemarks = async (id, hrRemarks) => {
+  const res = await axiosInstance.put(`/payroll/computations/${id}/remarks`, { hrRemarks });
+  return res.data;
+};
+
+/**
+ * Set one deduction on the employee's standing record (EmployeeDeduction).
+ * Body: { name, category?, method: "fixed"|"percentage", amount?, percentage? }
+ */
+export const setEmployeeDeductionFromPayroll = async (employeeId, body) => {
+  const res = await axiosInstance.put(`/payroll/employee/${employeeId}/deduction`, body);
+  return res.data;
+};
+
 // ── Report data (aggregates over saved computations — never recomputed here) ──
 
 export const getPayrollSummary = async (params) => {

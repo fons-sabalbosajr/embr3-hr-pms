@@ -37,6 +37,11 @@ const userSchema = new mongoose.Schema(
     // Password Reset
     resetPasswordToken: { type: String, maxlength: 128 },
     resetPasswordExpires: { type: Date },
+    // 6-digit one-time code sent with the reset link. Stored as a SHA-256 hash,
+    // shares resetPasswordExpires, and is wiped after 5 wrong guesses.
+    resetPasswordOtpHash: { type: String, maxlength: 128 },
+    resetPasswordOtpAttempts: { type: Number, default: 0 },
+    resetPasswordRequestedAt: { type: Date },
 
   // Change Password (2-step verification)
   changePasswordToken: { type: String, maxlength: 128 },

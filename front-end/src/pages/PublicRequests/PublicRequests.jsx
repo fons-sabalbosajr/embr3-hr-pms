@@ -1,7 +1,12 @@
 import React from "react";
-import { Button, Typography, Grid, ConfigProvider, theme } from "antd";
+import { Typography, Grid, ConfigProvider, theme } from "antd";
 import { Link } from "react-router-dom";
-import { FileTextOutlined, ClockCircleOutlined, ArrowRightOutlined } from "@ant-design/icons";
+import {
+  FileTextOutlined,
+  ClockCircleOutlined,
+  ArrowRightOutlined,
+  SafetyCertificateOutlined,
+} from "@ant-design/icons";
 import emblogo from "../../assets/emblogo.svg";
 import VeraChat from "../../components/Vera/VeraChat";
 import "./publicrequests.css";
@@ -13,7 +18,7 @@ const REQUEST_TYPES = [
     to: "/payslip",
     icon: <FileTextOutlined />,
     title: "Payslip Request",
-    desc: "Request a copy of your monthly pay statement for a specific pay period.",
+    desc: "A copy of your pay statement for one or more months.",
     color: "#1677ff",
     bg: "rgba(22,119,255,0.07)",
     border: "rgba(22,119,255,0.2)",
@@ -22,7 +27,7 @@ const REQUEST_TYPES = [
     to: "/dtr-employee-request",
     icon: <ClockCircleOutlined />,
     title: "DTR Request",
-    desc: "Request a DTR correction or a printed copy of your Daily Time Record.",
+    desc: "A certified copy of your Daily Time Record for one or more months.",
     color: "#52c41a",
     bg: "rgba(82,196,26,0.07)",
     border: "rgba(82,196,26,0.2)",
@@ -57,7 +62,7 @@ const PublicRequests = () => {
           {/* Request cards */}
           <div className="pr-cards">
             {REQUEST_TYPES.map((rt, i) => (
-              <Link key={i} to={rt.to} className="pr-card-link">
+              <Link key={i} to={rt.to} className="pr-card-link" aria-label={`${rt.title}: ${rt.desc}`}>
                 <div className="pr-card" style={{ "--ic": rt.color, "--ib": rt.bg, "--ibr": rt.border }}>
                   <div className="pr-card-icon-wrap">
                     <span className="pr-card-icon">{rt.icon}</span>
@@ -66,21 +71,20 @@ const PublicRequests = () => {
                     <div className="pr-card-title">{rt.title}</div>
                     <div className="pr-card-desc">{rt.desc}</div>
                   </div>
-                  <Button
-                    type="primary"
-                    icon={<ArrowRightOutlined />}
-                    className="pr-card-btn"
-                    style={{ background: rt.color, borderColor: rt.color }}
-                  >
-                    Make Request
-                  </Button>
+                  {/* The whole card is the link; the arrow only signals it. A
+                      full button here squeezed the description into a narrow
+                      column that wrapped onto three lines. */}
+                  <span className="pr-card-go" aria-hidden="true">
+                    <ArrowRightOutlined />
+                  </span>
                 </div>
               </Link>
             ))}
           </div>
 
           <div className="pr-footer-note">
-            For assistance, please contact the HR office directly.
+            <SafetyCertificateOutlined /> A one-time code sent to your email confirms every request. For
+            assistance, contact the HR/Personnel Unit.
           </div>
         </div>
 

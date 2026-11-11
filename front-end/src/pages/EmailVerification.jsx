@@ -1,101 +1,89 @@
 // src/pages/EmailVerification.jsx
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { Spin, Result, Button } from "antd";
-import { swalSuccess, swalError } from "../utils/swalHelper";
-import { CheckCircleOutlined, CloseCircleOutlined } from "@ant-design/icons";
+import { useNavigate, useParams, Link } from "react-router-dom";
+import { Button, Spin } from "antd";
+import { CheckCircleOutlined, CloseCircleOutlined, MailOutlined } from "@ant-design/icons";
 import axios from "../api/axiosInstance";
+import AuthShell from "../components/AuthShell/AuthShell";
 
+/** Opened from the link in the signup verification email. */
 const EmailVerification = () => {
   const { token } = useParams();
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState(null); // null | 'success' | 'error'
+  const [status, setStatus] = useState("loading"); // loading | success | error
 
   useEffect(() => {
-    let isMounted = true;
-
-    const verifyEmail = async () => {
-      try {
-        await axios.get(`/users/verify/${token}`);
-        if (isMounted) {
-          setStatus("success");
-          swalSuccess("Email verified successfully!");
-          setTimeout(() => {
-            navigate("/admin?verified=true");
-          }, 3000);
-        }
-      } catch (err) {
-        if (isMounted) {
-          setStatus("error");
-          swalError("Invalid or expired verification link.");
-          setTimeout(() => {
-            navigate("/admin");
-          }, 3000);
-        }
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    };
-
-    verifyEmail();
-
+    let mounted = true;
+    axios
+      .get(`/users/verify/${token}`)
+      .then(() => mounted && setStatus("success"))
+      .catch(() => mounted && setStatus("error"));
     return () => {
-      isMounted = false;
+      mounted = false;
     };
-  }, [token, navigate]);
-
-  const renderResult = () => {
-    if (status === "success") {
-      return (
-        <Result
-          status="success"
-          title="Email Verified!"
-          subTitle="You will be redirected shortly to the login page."
-          icon={<CheckCircleOutlined />}
-        />
-      );
-    }
-
-    if (status === "error") {
-      return (
-        <Result
-          status="error"
-          title="Verification Failed"
-          subTitle="The verification link is invalid or expired. Redirecting..."
-          icon={<CloseCircleOutlined />}
-          extra={[
-            <Button type="primary" onClick={() => navigate("/admin")} key="auth">
-              Go to Login
-            </Button>,
-            <Button danger onClick={() => navigate("/admin?resend=true")}>
-              Resend Verification Email
-            </Button>,
-          ]}
-        />
-      );
-    }
-
-    return null;
-  };
+  }, [token]);
 
   return (
-    <div
-      style={{
-        height: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "2rem",
-        background: "#f0f2f5",
-      }}
+    <AuthShell
+      eyebrow="New account"
+      title="Verify your email."
+      subtitle="Confirming your address lets an administrator review and approve your registration."
+      footer={
+        <>
+          <Link to="/admin">Back to sign in</Link>
+        </>
+      }
     >
-      {loading ? (
-        <Spin size="large" tip="Verifying email..." />
-      ) : (
-        renderResult()
+      {status === "loading" && (
+        <div className="as-card-head" style={{ textAlign: "center", padding: "12px 0" }}>
+          <div className="as-card-icon">
+            <MailOutlined />
+          </div>
+          <h2 className="as-card-title">Verifying your email…</h2>
+          <div style={{ marginTop: 14 }}>
+            <Spin />
+          </div>
+        </div>
       )}
-    </div>
+
+      {status === "success" && (
+        <>
+          <div className="as-card-head">
+            <div className="as-card-icon as-card-icon--success">
+              <CheckCircleOutlined />
+            </div>
+            <h2 className="as-card-title">Email verified</h2>
+            <p className="as-card-text">
+              Thank you. Your account is now waiting for administrator approval — you&apos;ll be able to sign in
+              once it is approved.
+            </p>
+          </div>
+          <Button block className="as-btn" onClick={() => navigate("/admin?verified=true", { replace: true })}>
+            Go to sign in
+          </Button>
+        </>
+      )}
+
+      {status === "error" && (
+        <>
+          <div className="as-card-head">
+            <div className="as-card-icon as-card-icon--error">
+              <CloseCircleOutlined />
+            </div>
+            <h2 className="as-card-title">Verification failed</h2>
+            <p className="as-card-text">
+              This link is invalid, already used, or has expired. You can request a new one from the Register tab.
+            </p>
+          </div>
+          <Button block className="as-btn" onClick={() => navigate("/admin?resend=true")}>
+            Resend verification email
+          </Button>
+          <Button block className="as-btn-ghost" style={{ marginTop: 10 }} onClick={() => navigate("/admin")}>
+            Go to sign in
+          </Button>
+        </>
+      )}
+    </AuthShell>
   );
 };
 

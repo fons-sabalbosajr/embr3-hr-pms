@@ -177,10 +177,10 @@ export const PUBLIC_KNOWLEDGE_BASE = Object.freeze([
     question: "How do I request a copy of my payslip?",
     answer:
       "From the request portal choose **Payslip Request**, then:\n" +
-      "1. Type your **employee ID or name** and pick yourself from the list that appears.\n" +
+      "1. Type your **complete employee ID** or your **full name** as on record. When it matches, your name appears under the box — other employees are never listed.\n" +
       "2. Choose the **month or months** you need.\n" +
       "3. Enter your **Gmail address** — this is where the payslip will be sent.\n" +
-      "4. Submit.\n\n" +
+      "4. Submit, then enter the **6-digit code** we email to that address. The request is filed only after the code is entered.\n\n" +
       "The HR office reviews the request and emails the payslip to the address you gave.",
     keywords: ["payslip", "pay slip", "request payslip", "copy", "pay statement", "salary slip", "how do i request", "steps", "months"],
   },
@@ -190,12 +190,12 @@ export const PUBLIC_KNOWLEDGE_BASE = Object.freeze([
     question: "How do I request my Daily Time Record?",
     answer:
       "From the request portal choose **DTR Request**, then:\n" +
-      "1. Type your **employee ID or name** and pick yourself from the list.\n" +
-      "2. Choose the **month** you need.\n" +
+      "1. Type your **complete employee ID** or your **full name** as on record; your name appears under the box when it matches.\n" +
+      "2. Choose the **month or months** you need (up to 12).\n" +
       "3. Enter your **Gmail address**.\n" +
-      "4. Submit.\n\n" +
-      "The portal first checks whether that month's attendance data has been processed. If it has, the request goes to the HR office " +
-      "and the record is emailed to you. If it has not, you will be told the month is not yet available.",
+      "4. Submit, then enter the **6-digit code** we email to that address.\n\n" +
+      "The portal first checks whether each month's attendance data has been processed. Months that are ready go to the HR office " +
+      "and are emailed to you, one DTR per month; any month not yet processed is listed so you can request it later.",
     keywords: ["dtr", "daily time record", "request dtr", "time record", "copy", "month", "how do i request", "steps", "correction"],
   },
   {
@@ -345,13 +345,16 @@ export const PUBLIC_KNOWLEDGE_BASE = Object.freeze([
     category: "Signing In",
     question: "I forgot my password. How do I reset it?",
     answer:
-      "Click **Forgot password?** under the Sign In button and enter your email address or your username. " +
-      "A reset link is emailed to the address registered on the account — so you need access to that mailbox.\n\n" +
+      "Click **Forgot password?** on the Sign In page and enter your email address or your username. " +
+      "An email with a **6-digit code** and a **Reset Password** button is sent to the address registered on the account — so you need access to that mailbox.\n\n" +
+      "Type the code on the Forgot Password page (or click the button in the email), then choose a new password. " +
+      "The code and link expire after 15 minutes, five wrong codes cancel it, and you can request a new one after a minute.\n\n" +
       "If the email does not arrive, check the spam folder first. If the address on the account is out of date or no longer reachable, " +
-      "the HR office has to update it for you; a reset link cannot be sent anywhere else.\n\n" +
-      "For security, I am not told whether any particular account exists, and I cannot reset a password or send a link myself.",
+      "the HR office has to update it for you; a reset code cannot be sent anywhere else.\n\n" +
+      "Never share the code with anyone. For security, I am not told whether any particular account exists, and I cannot reset a password or send a code myself.",
     keywords: [
-      "forgot password", "forgot my password", "reset password", "reset link",
+      "forgot password", "forgot my password", "reset password", "reset link", "reset code",
+      "otp not received", "code expired",
       "password reset", "lost password", "change password", "cannot remember",
       "no email", "wrong email on account",
     ],
@@ -382,6 +385,34 @@ export const PUBLIC_KNOWLEDGE_BASE = Object.freeze([
     keywords: [
       "need an account", "do i need to sign in", "without an account", "no account needed",
       "just want my payslip", "just need my dtr", "which one do i use", "portal or login",
+    ],
+  },
+  {
+    id: "pub-email-code",
+    category: "Request Portal",
+    question: "Why do I need a code, and why is my request on hold?",
+    answer:
+      "To protect your records, every request is confirmed with a **6-digit code** sent to the email address you entered — only the owner of that inbox can file it. " +
+      "Didn't get it? Check Spam, then use **Resend code** after a minute.\n\n" +
+      "If the address isn't one HR has on file for you, the request may be **held** until HR confirms the address is yours. " +
+      "Using the email HR already has for you avoids the wait. I can't see or change why a particular request was held — please contact the HR office.",
+    keywords: [
+      "code", "otp", "verification code", "didn't receive code", "resend", "on hold", "held",
+      "pending verification", "why hold", "verify email",
+    ],
+  },
+  {
+    id: "pub-multi-month-and-instant",
+    category: "Request Portal",
+    question: "Can I request several months at once, or get my payslip right away?",
+    answer:
+      "Yes to both. On the DTR and Payslip request forms you can pick **up to 12 months** in one submission; each month is handled as its own request.\n\n" +
+      "When the office has instant payslips turned on, I check your record after you submit. If everything for that month is already encoded, " +
+      "a 6-digit code is sent to the **email address HR already has for you**, and you can download the payslip on the spot. " +
+      "Otherwise HR emails it as usual once they finish encoding. I can't tell you which part of a record is incomplete — please ask the HR office.",
+    keywords: [
+      "several months", "multiple months", "more than one month", "many months", "instant",
+      "right away", "download now", "download code", "payslip code", "immediately",
     ],
   },
 ]);
@@ -1002,6 +1033,23 @@ export const ADMIN_KNOWLEDGE_BASE = Object.freeze([
       "Amounts that differ per person (individual SSS, loans, cash advances) belong in **Employee Deductions** instead, where you can set an effective date and " +
       "deactivate a deduction without deleting its history.",
     keywords: ["deduction type", "set up", "configure deduction", "mandatory", "default", "percentage", "fixed", "applicable", "incentive", "employee deduction"],
+  },
+  {
+    id: "adm-payslip-self-service",
+    category: "Administration",
+    question: "How does payslip self-service (instant download) work?",
+    answer:
+      "Turn it on in **Settings › Payslip Self-Service**. When an employee requests a payslip on the public portal, I check each month: " +
+      "a monthly rate in Salary Information, **deductions encoded** for the employee, and uploaded time records covering the whole month. " +
+      "If everything is there and the email they typed is already on their record, they get a one-time code at that email and can download the payslip immediately — " +
+      "computed from their **current** deductions, incentives and allowances.\n\n" +
+      "If anything is missing, the request comes to you as usual and the request card shows what to encode. " +
+      "The **VERA readiness check** on the same settings page lists every employee for a month with what is still missing, so you can encode ahead of time. " +
+      "An employee gets an email on file automatically the first time you email them a DTR or payslip.",
+    keywords: [
+      "self-service", "self service", "instant payslip", "automatic payslip", "download payslip",
+      "readiness", "vera check", "complete record", "auto download",
+    ],
   },
 ]);
 

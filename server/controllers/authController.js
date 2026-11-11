@@ -22,18 +22,10 @@ import { hasAdminBypass } from '../utils/permissions.js';
 // Optional image processor; dynamically imported when needed
 // If unavailable, code falls back to saving original image bytes.
 
-// Build the client base URL for links in emails
-const rawOrigin =
-  process.env.CLIENT_ORIGIN ||
-  process.env.FRONTEND_URL ||
-  "http://localhost:5175";
-const rawBasePath = process.env.CLIENT_BASE_PATH || ""; // e.g. "/hrpms"
-const normalizedBasePath = rawBasePath
-  ? rawBasePath.startsWith("/")
-    ? rawBasePath
-    : `/${rawBasePath}`
-  : "";
-const CLIENT_URL = `${rawOrigin.replace(/\/$/, "")}${normalizedBasePath}`;
+import { getClientAppUrl } from '../utils/clientUrl.js';
+
+// Client base URL for links in emails. Resolved per call (not at import time)
+// so it always reflects the loaded .env; see utils/clientUrl.js.
 
 // Signup Controller
 export const signup = async (req, res) => {
@@ -67,7 +59,7 @@ export const signup = async (req, res) => {
       verificationTokenExpires: tokenExpiry,
     });
 
-    const verificationLink = `${CLIENT_URL}/verify/${token}`;
+    const verificationLink = `${getClientAppUrl()}/verify/${token}`;
     // Don't let a transient SMTP failure turn an already-persisted account into
     // a reported "Signup failed" — the user would then be stuck (username/email
     // already in use on retry) with no visible way to recover except /admin/resend.
@@ -89,7 +81,7 @@ export const signup = async (req, res) => {
         ],
         isVerified: true,
       }).select("email name").lean();
-      const dashboardLink = `${CLIENT_URL}/settings/access`;
+      const dashboardLink = `${getClientAppUrl()}/settings/access`;
       const emailPromises = admins.map((a) =>
         sendNewSignupNotificationEmail(a.email, name, email, dashboardLink).catch((e) =>
           console.warn(`[Signup Notify] Failed to notify ${a.email}:`, e.message)
@@ -615,7 +607,7 @@ export const resendVerification = async (req, res) => {
       { runValidators: false }
     );
 
-    const verificationLink = `${CLIENT_URL}/verify/${newToken}`;
+    const verificationLink = `${getClientAppUrl()}/verify/${newToken}`;
     await sendVerificationEmail(user.email, user.name, verificationLink);
 
     res.json({ message: "Verification email resent" });
@@ -623,6 +615,16 @@ export const resendVerification = async (req, res) => {
     res.status(500).json({ message: "Resend failed", error: err.message });
   }
 };
+
+// ── Password recovery (link + 6-digit code) ────────────────────────────────
+const RESET_TTL_MS = 15 * 60 * 1000;
+const RESET_RESEND_COOLDOWN_MS = 60 * 1000;
+const RESET_OTP_MAX_ATTEMPTS = 5;
+const GENERIC_RESET_MESSAGE =
+  "If the account exists, a reset code and link have been sent to its email.";
+// Salted with the user id so equal codes for two users never hash the same.
+const hashResetOtp = (userId, otp) =>
+  crypto.createHash("sha256").update(`${String(userId)}:${otp}`).digest("hex");
 
 export const forgotPassword = async (req, res) => {
   const { email, username } = req.body;
@@ -664,11 +666,7 @@ export const forgotPassword = async (req, res) => {
 
     if (!user) {
       // Return generic 200 to avoid user enumeration, even if not found
-      return res
-        .status(200)
-        .json({
-          message: "If the account exists, a reset link has been sent.",
-        });
+      return res.status(200).json({ message: GENERIC_RESET_MESSAGE });
     }
 
     // Log which user matched for diagnostics (non-production only)
@@ -686,31 +684,33 @@ export const forgotPassword = async (req, res) => {
       } catch (_) {}
     }
 
+    // Resend cooldown: one email per account per RESET_RESEND_COOLDOWN_MS. The
+    // response is identical either way, so this cannot be used to probe accounts.
+    const lastRequested = user.resetPasswordRequestedAt
+      ? new Date(user.resetPasswordRequestedAt).getTime()
+      : 0;
+    if (Date.now() - lastRequested < RESET_RESEND_COOLDOWN_MS) {
+      return res.status(200).json({ message: GENERIC_RESET_MESSAGE });
+    }
+
     const token = crypto.randomBytes(32).toString("hex");
+    const otp = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
     await User.updateOne(
       { _id: user._id },
       {
         $set: {
           resetPasswordToken: token,
-          resetPasswordExpires: new Date(Date.now() + 15 * 60 * 1000),
+          resetPasswordExpires: new Date(Date.now() + RESET_TTL_MS),
+          resetPasswordOtpHash: hashResetOtp(user._id, otp),
+          resetPasswordOtpAttempts: 0,
+          resetPasswordRequestedAt: new Date(),
         },
       },
       { runValidators: false }
     );
 
-    // Build reset link using computed CLIENT_URL scheme (fallbacks included)
-    const rawOrigin =
-      process.env.CLIENT_ORIGIN?.split(",")[0] ||
-      process.env.FRONTEND_URL ||
-      process.env.VITE_FRONTEND_URL ||
-      "http://localhost:5175";
-    const basePath = process.env.CLIENT_BASE_PATH
-      ? process.env.CLIENT_BASE_PATH.startsWith("/")
-        ? process.env.CLIENT_BASE_PATH
-        : `/${process.env.CLIENT_BASE_PATH}`
-      : "";
-    const clientUrl = `${String(rawOrigin).replace(/\/$/, "")}${basePath}`;
-    const resetLink = `${clientUrl}/reset-password/${token}`;
+    // Build reset link (FRONTEND_URL + CLIENT_BASE_PATH; see utils/clientUrl.js)
+    const resetLink = `${getClientAppUrl()}/reset-password/${token}`;
 
     // Do not log or expose reset link; rely on email delivery
     const isNonProdEnv =
@@ -721,7 +721,9 @@ export const forgotPassword = async (req, res) => {
       const info = await sendResetPasswordEmail(
         user.email,
         user.name || user.username || user.email,
-        resetLink
+        resetLink,
+        otp,
+        Math.round(RESET_TTL_MS / 60000)
       );
       if (
         (process.env.NODE_ENV || "development").toLowerCase() !== "production"
@@ -740,20 +742,75 @@ export const forgotPassword = async (req, res) => {
       // Still return 200 so UI doesn't leak whether email exists
     }
 
-    res
-      .status(200)
-      .json({ message: "If the account exists, a reset link has been sent." });
+    res.status(200).json({ message: GENERIC_RESET_MESSAGE });
   } catch (err) {
     console.error("[ForgotPassword Error]", err);
     res.status(500).json({ message: "Failed to send reset link." });
   }
 };
 
+/**
+ * POST /users/forgot-password/verify-otp  { identifier, otp }
+ *
+ * Exchanges the 6-digit code from the reset email for the reset token, which
+ * the client then uses with the existing POST /users/reset-password/:token.
+ * Every failure returns the same message so the endpoint cannot be used to
+ * learn whether an account exists. Five wrong codes burn the code.
+ */
+export const verifyResetOtp = async (req, res) => {
+  const INVALID = { message: "Invalid or expired code. Request a new one if needed." };
+  try {
+    const identifier = String(req.body?.identifier || "").trim();
+    const otp = String(req.body?.otp || "").replace(/\D/g, "");
+    if (!identifier || otp.length !== 6) return res.status(400).json(INVALID);
+
+    const rx = new RegExp(`^${identifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+    const user = await User.findOne({ $or: [{ email: rx }, { username: rx }] });
+    if (
+      !user ||
+      !user.resetPasswordOtpHash ||
+      !user.resetPasswordToken ||
+      !user.resetPasswordExpires ||
+      new Date(user.resetPasswordExpires) <= new Date()
+    ) {
+      return res.status(400).json(INVALID);
+    }
+
+    const expected = Buffer.from(user.resetPasswordOtpHash, "hex");
+    const actual = Buffer.from(hashResetOtp(user._id, otp), "hex");
+    const ok = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+
+    if (!ok) {
+      const attempts = (user.resetPasswordOtpAttempts || 0) + 1;
+      const update =
+        attempts >= RESET_OTP_MAX_ATTEMPTS
+          ? { $unset: { resetPasswordOtpHash: "" }, $set: { resetPasswordOtpAttempts: attempts } }
+          : { $set: { resetPasswordOtpAttempts: attempts } };
+      await User.updateOne({ _id: user._id }, update, { runValidators: false });
+      return res.status(400).json(INVALID);
+    }
+
+    // One use: the code is spent, the token stays valid until the reset itself.
+    await User.updateOne(
+      { _id: user._id },
+      { $unset: { resetPasswordOtpHash: "" }, $set: { resetPasswordOtpAttempts: 0 } },
+      { runValidators: false }
+    );
+    return res.status(200).json({ token: user.resetPasswordToken });
+  } catch (err) {
+    console.error("[VerifyResetOtp Error]", err);
+    return res.status(500).json({ message: "Failed to verify the code." });
+  }
+};
+
 export const resetPassword = async (req, res) => {
   const { token } = req.params;
-  const { password } = req.body;
+  const { password } = req.body || {};
 
   try {
+    if (typeof password !== "string" || !password) {
+      return res.status(400).json({ message: "A new password is required." });
+    }
     const user = await User.findOne({
       resetPasswordToken: { $eq: token },
       resetPasswordExpires: { $gt: new Date() },
@@ -777,7 +834,12 @@ export const resetPassword = async (req, res) => {
       { _id: user._id },
       {
         $set: { password: hashed },
-        $unset: { resetPasswordToken: "", resetPasswordExpires: "" },
+        $unset: {
+          resetPasswordToken: "",
+          resetPasswordExpires: "",
+          resetPasswordOtpHash: "",
+          resetPasswordOtpAttempts: "",
+        },
       },
       { runValidators: false }
     );
@@ -925,18 +987,7 @@ export const requestPasswordChange = async (req, res) => {
     );
 
     // Build confirm link for client
-    const rawOrigin =
-      process.env.CLIENT_ORIGIN?.split(",")[0] ||
-      process.env.FRONTEND_URL ||
-      process.env.VITE_FRONTEND_URL ||
-      "http://localhost:5175";
-    const basePath = process.env.CLIENT_BASE_PATH
-      ? process.env.CLIENT_BASE_PATH.startsWith("/")
-        ? process.env.CLIENT_BASE_PATH
-        : `/${process.env.CLIENT_BASE_PATH}`
-      : "";
-    const clientUrl = `${String(rawOrigin).replace(/\/$/, "")}${basePath}`;
-    const confirmLink = `${clientUrl}/confirm-password-change/${token}`;
+    const confirmLink = `${getClientAppUrl()}/confirm-password-change/${token}`;
 
     try {
       await sendPasswordChangeVerificationEmail(
@@ -972,7 +1023,12 @@ export const confirmPasswordChange = async (req, res) => {
     }
 
     // Public confirmation: locate user by token only
-    const user = await User.findOne({ changePasswordToken: token, changePasswordExpires: { $gt: new Date() } });
+    // $eq + String(): a JSON body could otherwise pass an operator object such
+    // as {"$ne": null} and match any user with a pending change.
+    const user = await User.findOne({
+      changePasswordToken: { $eq: String(token) },
+      changePasswordExpires: { $gt: new Date() },
+    });
     if (!user) {
       return res.status(400).json({ message: "Invalid or expired token" });
     }
@@ -1446,7 +1502,7 @@ export const approveSignup = async (req, res) => {
     await user.save();
 
     // Send approval email
-    const loginLink = `${CLIENT_URL}/admin`;
+    const loginLink = `${getClientAppUrl()}/admin`;
     try {
       await sendSignupApprovedEmail(user.email, user.name, loginLink);
     } catch (emailErr) {

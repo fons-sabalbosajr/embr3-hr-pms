@@ -125,14 +125,31 @@ async function fetchEmployeeTrainings(empId) {
  * authenticated (HR) session; returns {} for the public/unauthenticated preview.
  * @returns {Promise<Object>} map: dateKey -> { timeIn, breakOut, breakIn, timeOut, workStatus, blank }
  */
-async function fetchDtrResolutions(empId, recordId) {
+async function fetchDtrResolutions(empId, recordIdOrIds) {
   try {
     const hasToken = !!(secureSessionGet("token") || secureRetrieve("token"));
-    if (!hasToken || !empId || !recordId) return {};
-    const res = await axiosInstance.get(`/dtr-resolutions`, {
-      params: { empId, recordId },
-    });
-    return res.data?.data || {};
+    const ids = (Array.isArray(recordIdOrIds) ? recordIdOrIds : [recordIdOrIds]).filter(Boolean);
+    if (!hasToken || !empId || !ids.length) return {};
+    // A whole-month form usually spans two uploaded cut-offs (1–15, 16–31), and
+    // corrections are saved per cut-off — so read every record the period
+    // touches. When two records correct the same day, keep the one payroll
+    // keeps (manual > blank > Flash Fill), so the form and payroll agree.
+    const maps = await Promise.all(
+      ids.map((recordId) =>
+        axiosInstance
+          .get(`/dtr-resolutions`, { params: { empId, recordId } })
+          .then((res) => res.data?.data || {})
+          .catch(() => ({}))
+      )
+    );
+    const rank = (r) => (r?.blank ? 2 : r?.source === "manual" ? 3 : 1);
+    const merged = {};
+    for (const m of maps) {
+      for (const [dateKey, r] of Object.entries(m)) {
+        if (!merged[dateKey] || rank(r) >= rank(merged[dateKey])) merged[dateKey] = r;
+      }
+    }
+    return merged;
   } catch {
     return {};
   }
@@ -590,7 +607,7 @@ async function buildForm48Data({ employee, dtrLogs, selectedRecord, dtrFormSetti
 
   const [trainings, resolutions, leaveDays, allHolidays, wfhDays] = await Promise.all([
     fetchEmployeeTrainings(employee.empId),
-    fetchDtrResolutions(employee.empId, selectedRecord?._id),
+    fetchDtrResolutions(employee.empId, selectedRecord?.resolutionRecordIds || selectedRecord?._id),
     // Approved leave / offset filings for the printed period. Without these a
     // filed leave printed as an empty row, indistinguishable from an absence.
     fetchLeaveOffsetDays(employee.empId, start, end),

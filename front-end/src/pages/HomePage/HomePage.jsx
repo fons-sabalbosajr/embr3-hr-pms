@@ -16,13 +16,13 @@ import {
   Collapse,
   Avatar,
   Space,
+  Popconfirm,
 } from "antd";
 import {
   swalSuccess,
   swalError,
   swalInfo,
   swalConfirm,
-  swalAlert,
 } from "../../utils/swalHelper";
 
 import {
@@ -43,6 +43,11 @@ import {
   ControlOutlined,
   FileTextOutlined,
   CalendarOutlined,
+  CloseOutlined,
+  AuditOutlined,
+  FilePdfOutlined,
+  SendOutlined,
+  ArrowRightOutlined,
 } from "@ant-design/icons";
 
 import { useNavigate, Routes, Route } from "react-router-dom";
@@ -72,6 +77,9 @@ import RecordConfigSettings from "../../components/Settings/RecordConfigSettings
 import OrgChartSettings from "../../components/Settings/OrgChartSettings/OrgChartSettings";
 import TimekeepingSettings from "../../components/Settings/TimekeepingSettings/TimekeepingSettings";
 import VeraSettings from "../../components/Settings/VeraSettings/VeraSettings";
+import PayslipSelfServiceSettings from "../../components/Settings/PayslipSelfService/PayslipSelfServiceSettings";
+import DeductionCheckModal from "../../components/Requests/DeductionCheckModal";
+import { buildRequestDtrPdf } from "../../../utils/dtrRequestPdf";
 import VeraChat from "../../components/Vera/VeraChat";
 import PayrollPage from "../../components/Payroll/PayrollPage";import DeveloperSettings from "../../components/Settings/DevSettings/DevSettings";
 import AnnouncementManager from "../../components/Settings/AnnouncementManager/AnnouncementManager";
@@ -91,6 +99,12 @@ import isSameOrAfter from "dayjs/plugin/isSameOrAfter";
 import isSameOrBefore from "dayjs/plugin/isSameOrBefore";
 import relativeTime from "dayjs/plugin/relativeTime";
 import UserAvatar from "../../components/common/UserAvatar";
+import HeaderToday from "../../components/common/HeaderToday";
+
+// Account type as shown under the user's name in the header.
+const ROLE_LABELS = { developer: "Developer", admin: "Administrator", "co-admin": "Co-Admin", user: "User" };
+const roleLabel = (t) =>
+  ROLE_LABELS[t] || (t ? String(t).replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "");
 import { fetchPhilippineHolidays } from "../../api/holidayPH";
 import { resolveTimePunches } from "../../../utils/resolveTimePunches";
 
@@ -355,6 +369,11 @@ const HomePage = () => {
             hidden: !!d.hidden,
             period: d.period,
             batchId: d.batchId || null,
+            status: d.status,
+            email: d.email,
+            emailVerified: !!d.emailVerified,
+            veraEmailCheck: d.veraEmailCheck || null,
+            veraCheck: d.veraCheck || null,
             title: `Payslip Request - ${d.employeeId}`,
           };
         } else if (type === "DTRRequest" || (d.startDate && d.endDate)) {
@@ -368,6 +387,11 @@ const HomePage = () => {
             hidden: !!d.hidden,
             startDate: d.startDate,
             endDate: d.endDate,
+            batchId: d.batchId || null,
+            status: d.status,
+            email: d.email,
+            emailVerified: !!d.emailVerified,
+            veraEmailCheck: d.veraEmailCheck || null,
             title: d.title || `DTR Request - ${d.employeeId}`,
             body: d.body,
           };
@@ -546,6 +570,12 @@ const HomePage = () => {
           hidden: !!d.hidden,
           period: d.period,
           batchId: d.batchId || null, // groups multi-month requests
+          veraCheck: d.veraCheck || null, // VERA's self-service readiness check
+          // Portal security: was the email code entered, and VERA's ownership verdict.
+          status: d.status,
+          email: d.email,
+          emailVerified: !!d.emailVerified,
+          veraEmailCheck: d.veraEmailCheck || null,
           title: `Payslip Request - ${d.employeeId}`,
         }));
         const dtr = dtrRaw.map((d) => ({
@@ -558,6 +588,11 @@ const HomePage = () => {
           hidden: !!d.hidden,
           startDate: d.startDate,
           endDate: d.endDate,
+          batchId: d.batchId || null, // the months of one multi-month submission
+          status: d.status,
+          email: d.email,
+          emailVerified: !!d.emailVerified,
+          veraEmailCheck: d.veraEmailCheck || null,
           title: `DTR Request - ${d.employeeId}`,
           body: `${
             d.startDate ? new Date(d.startDate).toLocaleDateString() : ""
@@ -750,6 +785,11 @@ const HomePage = () => {
             permissions: ["canChangeDeductions"],
           },
           {
+            key: "/settings/payslip-self-service",
+            label: "Payslip Self-Service",
+            permissions: ["canAccessSettings"],
+          },
+          {
             key: "/settings/organization",
             label: "Organizational Chart",
             permissions: ["canAccessSettings"],
@@ -863,6 +903,122 @@ const HomePage = () => {
         return acc;
       }, []);
     return filterItems(allItems);
+  };
+
+  // ── DTR requests: generate the Form 48 for every requested month and send ──
+  // Replaces the old "Send DTR", which attached a PDF from a global that was
+  // never set — it could not send at all, and would have attached whichever
+  // employee's DTR was generated last.
+  const [dtrSendProgress, setDtrSendProgress] = useState(null); // status text while working
+  const [deductionCheckFor, setDeductionCheckFor] = useState(null); // payslip request
+
+  const monthLabelOf = (n) => {
+    const s = dayjs(n.startDate);
+    const e = dayjs(n.endDate);
+    return s.isSame(e, "month") ? s.format("MMMM YYYY") : `${s.format("MMM D")} – ${e.format("MMM D, YYYY")}`;
+  };
+
+  /** The months filed together with this request (same batch, employee and address). */
+  const dtrRequestBatch = (n) => {
+    const key = (x) => String(x._id || x.id);
+    const siblings = n.batchId
+      ? notifications.filter(
+          (x) =>
+            x.type === "DTRRequest" &&
+            x.batchId === n.batchId &&
+            x.employeeId === n.employeeId &&
+            (!n.email || !x.email || x.email === n.email) &&
+            x.status !== "on_hold" &&
+            x.status !== "sent"
+        )
+      : [];
+    const all = new Map([[key(n), n], ...siblings.map((x) => [key(x), x])]);
+    return [...all.values()].sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
+  };
+
+  const employeeForRequest = async (empId) => {
+    if (employeeDetails && String(employeeDetails.empId) === String(empId)) return employeeDetails;
+    const { data } = await axiosInstance.get(`/employees/by-emp-id/${encodeURIComponent(empId)}`);
+    if (!data?.data) throw new Error("Employee record not found.");
+    return data.data;
+  };
+
+  const dtrRecords = async () => {
+    const { data } = await axiosInstance.get("/dtrdatas");
+    return Array.isArray(data) ? data : data?.data || [];
+  };
+
+  const previewRequestDtr = async (n) => {
+    try {
+      setDtrSendProgress("Generating preview…");
+      const [employee, records] = await Promise.all([employeeForRequest(n.employeeId), dtrRecords()]);
+      const pdf = await buildRequestDtrPdf({ employee, startDate: n.startDate, endDate: n.endDate, records });
+      window.open(URL.createObjectURL(pdf.blob), "_blank");
+    } catch (err) {
+      swalError(err?.response?.data?.message || err?.message || "Could not generate the DTR.");
+    } finally {
+      setDtrSendProgress(null);
+    }
+  };
+
+  const generateAndSendDtr = async (n) => {
+    if (n.status === "on_hold") {
+      swalError("VERA held this request. Confirm the email belongs to the employee and release it first.");
+      return;
+    }
+    const batch = dtrRequestBatch(n);
+    const labels = batch.map(monthLabelOf);
+    const result = await swalConfirm({
+      title: batch.length > 1 ? `Generate and send ${batch.length} DTRs?` : "Generate and send the DTR?",
+      text:
+        `Employee ${n.employeeId}\n${labels.join(", ")}\n\n` +
+        `${batch.length > 1 ? "One PDF per month, in one email" : "The DTR PDF"} will be sent to: ${n.email || "the email on file"}`,
+      icon: "question",
+      confirmText: "Generate & send",
+    });
+    if (!result.isConfirmed) return;
+
+    try {
+      setDtrSendProgress("Preparing…");
+      const [employee, records] = await Promise.all([employeeForRequest(n.employeeId), dtrRecords()]);
+      const items = [];
+      for (let i = 0; i < batch.length; i++) {
+        const req = batch[i];
+        setDtrSendProgress(`Generating ${i + 1} of ${batch.length} — ${labels[i]}`);
+        const pdf = await buildRequestDtrPdf({ employee, startDate: req.startDate, endDate: req.endDate, records });
+        items.push({ id: req._id || req.id, pdfBase64: pdf.dataUrl, filename: pdf.filename });
+      }
+      setDtrSendProgress("Sending email…");
+      const { data } = await axiosInstance.post("/dtr-requests/send-batch", { items });
+      const sentIds = new Set((data?.ids || items.map((x) => x.id)).map(String));
+      setNotifications((prev) => prev.filter((x) => !sentIds.has(String(x._id || x.id))));
+      setIsNotificationModalOpen(false);
+      setSelectedNotification(null);
+      swalSuccess(
+        data?.simulated
+          ? `Generated ${items.length} DTR${items.length > 1 ? "s" : ""} (email sending is disabled on this server).`
+          : `Sent ${items.length} DTR${items.length > 1 ? "s" : ""} to ${n.email || "the employee"}.`
+      );
+    } catch (err) {
+      swalError(err?.response?.data?.message || err?.message || "Failed to send the DTR.");
+    } finally {
+      setDtrSendProgress(null);
+    }
+  };
+
+  // Release a portal request VERA held because its email may not be the
+  // employee's. Only after HR has confirmed the address with the employee.
+  const releaseHeldRequest = async (n) => {
+    const base = n.type === "PayslipRequest" ? "/payslip-requests" : "/dtr-requests";
+    try {
+      const { data } = await axiosInstance.put(`${base}/${n._id || n.id}/release`);
+      const patch = { status: "pending", veraEmailCheck: data?.data?.veraEmailCheck || n.veraEmailCheck };
+      setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, ...patch } : x)));
+      setSelectedNotification((prev) => (prev && prev.id === n.id ? { ...prev, ...patch } : prev));
+      swalSuccess("Request released. You can now send it.");
+    } catch (err) {
+      swalError(err?.response?.data?.message || "Could not release the request.");
+    }
   };
 
   // ---- Notifications Popover ----
@@ -1381,129 +1537,55 @@ const HomePage = () => {
       }
       onCancel={() => setIsNotificationModalOpen(false)}
       className="dtr-admin-modal"
-      footer={[
-        <Button key="close" onClick={() => setIsNotificationModalOpen(false)}>
-          Close
-        </Button>,
-        // If this is a payslip request, provide a quick "Send Payslip" action when HR already has a generated PDF
-        selectedNotification &&
+      width={680}
+      footer={
+        // Close sits on the left; the request's actions are grouped on the right
+        // (stacked full-width on phones). Only one primary action per request:
+        // "Generate & send" for a DTR, "Process Request" for a payslip.
+        <div className="notif-modal-footer">
+          <Button icon={<CloseOutlined />} onClick={() => setIsNotificationModalOpen(false)}>
+            Close
+          </Button>
+          <div className="notif-modal-actions">
+        {/* Payslip: check the employee's deduction records, fix them in place, and
+            preview / send the computed payslip once VERA finds the record complete. */}
+        {selectedNotification &&
           (selectedNotification.type === "PayslipRequest" ||
             selectedNotification.period) && (
-            <Button
-              key="sendPayout"
-              onClick={async () => {
-                try {
-                  // Ask for a pre-generated base64 PDF data URI
-                  const pdfBase64 = window.__LAST_GENERATED_PAYSLIP_BASE64__;
-                  if (!pdfBase64) {
-                    swalAlert({
-                      title: "Attach Payslip PDF",
-                      text: 'Please generate or open the payslip first so it can be attached. After generating, click "Send Payslip" again.',
-                      icon: "info",
-                    });
-                    return;
-                  }
-                  const n = selectedNotification;
-                  const result = await swalConfirm({
-                    title: "Send payslip to employee?",
-                    text: `Employee ${n.employeeId} • Period ${
-                      n.period || ""
-                    }\n\nThe payslip PDF will be sent to: ${n.email || "the email on file"}`,
-                    icon: "question",
-                    confirmText: "Send",
-                  });
-                  if (!result.isConfirmed) return;
-                  // Call backend to send email
-                  await axiosInstance.post(
-                    `/payslip-requests/${encodeURIComponent(
-                      n._id || n.id,
-                    )}/send-email`,
-                    {
-                      pdfBase64,
-                      filename: `payslip_${n.employeeId}_${(
-                        n.period || ""
-                      ).replace(/\//g, "-")}.pdf`,
-                    },
-                  );
-                  swalSuccess("Payslip emailed successfully");
-                  // Remove dispatched notification in real-time and close modal
-                  setNotifications((prev) =>
-                    prev.filter(
-                      (item) => (item._id || item.id) !== (n._id || n.id),
-                    ),
-                  );
-                  setIsNotificationModalOpen(false);
-                  setSelectedNotification(null);
-                } catch (err) {
-                  swalError(
-                    err?.response?.data?.message ||
-                      "Failed to send payslip email",
-                  );
-                }
-              }}
-            >
-              Send Payslip
+            <Button icon={<AuditOutlined />} onClick={() => setDeductionCheckFor(selectedNotification)}>
+              Check deductions
             </Button>
-          ),
-        // If this is a DTR request, provide a quick "Send DTR" action when HR already has a generated PDF
-        selectedNotification && selectedNotification.type === "DTRRequest" && (
+          )}
+        {/* DTR: generate the Form 48 for every month of the request and send them
+            in one email. Preview opens the first month without sending. */}
+        {selectedNotification && selectedNotification.type === "DTRRequest" && (
           <Button
-            key="sendDTR"
-            onClick={async () => {
-              try {
-                const pdfBase64 = window.__LAST_GENERATED_DTR_BASE64__;
-                if (!pdfBase64) {
-                  swalAlert({
-                    title: "Attach DTR PDF",
-                    text: 'Please generate or open the DTR first so it can be attached. After generating, click "Send DTR" again.',
-                    icon: "info",
-                  });
-                  return;
-                }
-                const n = selectedNotification;
-                const startLabel = n.startDate
-                  ? new Date(n.startDate).toLocaleDateString()
-                  : "";
-                const endLabel = n.endDate
-                  ? new Date(n.endDate).toLocaleDateString()
-                  : "";
-                const result = await swalConfirm({
-                  title: "Send DTR to employee?",
-                  text: `Employee ${n.employeeId} • ${startLabel} – ${endLabel}\n\nThe DTR PDF will be sent to: ${n.email || "the email on file"}`,
-                  icon: "question",
-                  confirmText: "Send",
-                });
-                if (!result.isConfirmed) return;
-                await axiosInstance.post(
-                  `/dtr-requests/${encodeURIComponent(n._id || n.id)}/send-email`,
-                  {
-                    pdfBase64,
-                    filename: `dtr_${n.employeeId}_${startLabel.replace(/\//g, "-")}.pdf`,
-                  },
-                );
-                swalSuccess("DTR emailed successfully");
-                // Remove dispatched notification in real-time and close modal
-                setNotifications((prev) =>
-                  prev.filter(
-                    (item) => (item._id || item.id) !== (n._id || n.id),
-                  ),
-                );
-                setIsNotificationModalOpen(false);
-                setSelectedNotification(null);
-              } catch (err) {
-                swalError(
-                  err?.response?.data?.message || "Failed to send DTR email",
-                );
-              }
-            }}
+            icon={<FilePdfOutlined />}
+            disabled={!!dtrSendProgress}
+            onClick={() => previewRequestDtr(selectedNotification)}
           >
-            Send DTR
+            Preview DTR
           </Button>
-        ),
-        selectedNotification && (
+        )}
+        {selectedNotification && selectedNotification.type === "DTRRequest" && (() => {
+          const count = dtrRequestBatch(selectedNotification).length;
+          return (
+            <Button
+              type="primary"
+              icon={<SendOutlined />}
+              loading={!!dtrSendProgress}
+              disabled={selectedNotification.status === "on_hold"}
+              onClick={() => generateAndSendDtr(selectedNotification)}
+            >
+              {dtrSendProgress || (count > 1 ? `Generate & send ${count} DTRs` : "Generate & send DTR")}
+            </Button>
+          );
+        })()}
+        {selectedNotification && (
           <Button
-            key="process"
-            type="primary"
+            type={selectedNotification.type === "DTRRequest" ? "default" : "primary"}
+            icon={<ArrowRightOutlined />}
+            iconPosition="end"
             onClick={() => {
               // Determine target route
               const notif = selectedNotification;
@@ -1531,8 +1613,10 @@ const HomePage = () => {
           >
             Process Request
           </Button>
-        ),
-      ]}
+        )}
+          </div>
+        </div>
+      }
     >
       {selectedNotification && (
         <>
@@ -1652,6 +1736,16 @@ const HomePage = () => {
                   Sent
                 </Tag>
               )}
+              {selectedNotification.status === "on_hold" && (
+                <Tag color="red" style={{ marginLeft: 4 }}>
+                  On hold
+                </Tag>
+              )}
+              {selectedNotification.emailVerified && (
+                <Tag color="blue" style={{ marginLeft: 4 }}>
+                  Email code verified
+                </Tag>
+              )}
             </Descriptions.Item>
             {selectedNotification.email && (
               <Descriptions.Item label="Recipient Email">
@@ -1676,6 +1770,81 @@ const HomePage = () => {
               </Descriptions.Item>
             )}
           </Descriptions>
+          {/* VERA's email ownership check (public portal requests). A held
+              request cannot be sent until HR confirms the address and releases it. */}
+          {selectedNotification?.veraEmailCheck?.verdict ? (
+            selectedNotification.status === "on_hold" ? (
+              <Alert
+                type="error"
+                showIcon
+                style={{ marginTop: 12 }}
+                message="On hold — VERA could not confirm this email belongs to the employee"
+                description={
+                  <>
+                    <ul style={{ margin: "4px 0 8px", paddingInlineStart: 18 }}>
+                      {(selectedNotification.veraEmailCheck.reasons || []).map((r) => (
+                        <li key={r}>{r}</li>
+                      ))}
+                    </ul>
+                    <div style={{ fontSize: 12, marginBottom: 8 }}>
+                      The requester entered the code sent to {selectedNotification.email || "this address"}, so they
+                      control the inbox. Confirm with the employee that it is theirs before releasing.
+                    </div>
+                    <Popconfirm
+                      title="Release this request?"
+                      description="Only release after confirming the email belongs to the employee."
+                      okText="Release"
+                      onConfirm={() => releaseHeldRequest(selectedNotification)}
+                    >
+                      <Button size="small" type="primary" danger>
+                        Email confirmed — release request
+                      </Button>
+                    </Popconfirm>
+                  </>
+                }
+              />
+            ) : (
+              <Alert
+                type={selectedNotification.veraEmailCheck.verdict === "trusted" ? "success" : "info"}
+                showIcon
+                style={{ marginTop: 12 }}
+                message={
+                  selectedNotification.veraEmailCheck.releasedByName
+                    ? `Released by ${selectedNotification.veraEmailCheck.releasedByName} after VERA held it`
+                    : selectedNotification.veraEmailCheck.verdict === "trusted"
+                    ? "VERA: verified email on the employee's record"
+                    : "VERA: verified email that carries the employee's name (not yet on record)"
+                }
+              />
+            )
+          ) : null}
+          {/* VERA's payslip self-service check: what HR still has to encode
+              before this employee's payslip can be downloaded instantly. */}
+          {selectedNotification?.type === "PayslipRequest" && selectedNotification.veraCheck?.checkedAt ? (
+            selectedNotification.veraCheck.ready ? (
+              <Alert
+                type="success"
+                showIcon
+                style={{ marginTop: 12 }}
+                message="VERA: this employee's record is complete for this month"
+                description="They were offered an instant download if the request email is on their record. If it still appears here, they have not downloaded it yet — you can send it as usual."
+              />
+            ) : (
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginTop: 12 }}
+                message="VERA: encode these before this payslip can be self-served"
+                description={
+                  <ul style={{ margin: 0, paddingInlineStart: 18 }}>
+                    {(selectedNotification.veraCheck.missing || []).map((m) => (
+                      <li key={m}>{m}</li>
+                    ))}
+                  </ul>
+                }
+              />
+            )
+          ) : null}
           {/* Collapsible Quick DTR Summary */}
           {(selectedNotification?.type === "DTRRequest" ||
             selectedNotification?.type === "PayslipRequest" ||
@@ -2193,6 +2362,17 @@ const HomePage = () => {
   return (
     <Layout className="homepage-root-layout">
       {notificationModal}
+      <DeductionCheckModal
+        open={!!deductionCheckFor}
+        request={deductionCheckFor}
+        onClose={() => setDeductionCheckFor(null)}
+        onSent={(id) => {
+          setNotifications((prev) => prev.filter((x) => String(x._id || x.id) !== String(id)));
+          setDeductionCheckFor(null);
+          setIsNotificationModalOpen(false);
+          setSelectedNotification(null);
+        }}
+      />
       {messageModal}
       <NotificationsListModal
         open={isNotifListOpen}
@@ -2299,7 +2479,9 @@ const HomePage = () => {
           className="header"
           style={{ background: "var(--app-header-bg, #ffffff)" }}
         >
+          <HeaderToday />
           <div
+            className="header-actions"
             style={{
               display: "flex",
               alignItems: "center",
@@ -2433,12 +2615,18 @@ const HomePage = () => {
               trigger="hover"
               classNames="user-popover"
             >
-              <UserAvatar
-                className="user-avatar"
-                src={user?.avatarUrl}
-                name={user?.name}
-                size={32}
-              />
+              <div className="header-user">
+                <div className="header-user-text">
+                  <span className="header-user-name">{user?.name || user?.username || "User"}</span>
+                  <span className="header-user-role">{roleLabel(user?.userType)}</span>
+                </div>
+                <UserAvatar
+                  className="user-avatar"
+                  src={user?.avatarUrl}
+                  name={user?.name}
+                  size={32}
+                />
+              </div>
             </Popover>
           </div>
         </Header>
@@ -2591,6 +2779,14 @@ const HomePage = () => {
                       requiredPermissions={["canChangeDeductions"]}
                     >
                       <DeductionSettings />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/payslip-self-service"
+                  element={
+                    <ProtectedRoute requiredPermissions={["canAccessSettings"]}>
+                      <PayslipSelfServiceSettings />
                     </ProtectedRoute>
                   }
                 />

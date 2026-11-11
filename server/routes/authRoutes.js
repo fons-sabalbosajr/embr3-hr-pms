@@ -5,6 +5,7 @@ import {
   verifyEmail,
   resendVerification,
   forgotPassword,
+  verifyResetOtp,
   resetPassword,
   updateUserProfile,
   changePassword,
@@ -43,6 +44,7 @@ router.post('/login', login);
 router.get('/verify/:token', verifyEmail);
 router.post('/resend', resendVerification);
 router.post('/forgot-password', forgotPassword);
+router.post('/forgot-password/verify-otp', verifyResetOtp);
 router.post('/reset-password/:token', resetPassword);
 // Development-only password reset (requires DEV_RESET_TOKEN and non-production)
 router.post('/dev-reset', devResetPassword);

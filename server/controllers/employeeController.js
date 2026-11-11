@@ -15,6 +15,7 @@ import PayslipRequest from "../models/PayslipRequest.js";
 import DTRGenerationLog from "../models/DTRGenerationLog.js";
 import Training from "../models/Training.js";
 import { hasAdminBypass } from "../utils/permissions.js";
+import { nameTokens } from "../utils/portalGuard.js";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -133,6 +134,125 @@ export const searchEmployeesByEmpId = async (req, res) => {
   } catch (err) {
     console.error("Error in searchEmployeesByEmpId:", err);
     res.status(500).json({ success: false, message: "Server Error" });
+  }
+};
+
+const stripZeros = (s) => s.replace(/^0+/, "") || "0";
+
+// Name words are compared accent-folded ("Peña" → "pena"), so the database
+// pre-filter must accept the accented spellings too or it never finds them.
+const ACCENTS = { a: "aàáâäã", e: "eèéêë", i: "iìíîï", o: "oòóôöõ", u: "uùúûü", n: "nñ", c: "cç" };
+const accentTolerant = (word) =>
+  [...word].map((ch) => (ACCENTS[ch] ? `[${ACCENTS[ch]}]` : ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("");
+
+/**
+ * Comparable keys for an employee ID. Records use "03-579" and "03-0579" side
+ * by side (147 of the active staff have a 3-digit suffix), one field holds two
+ * IDs ("1234, 56789"), and some carry stray spaces — so an ID is compared per
+ * dash segment with leading zeros dropped ("03-579" ≡ "03-0579" → "3-579"),
+ * and also as plain digits.
+ *
+ * `typed` adds the "first two digits, then the rest" reading for an ID typed
+ * without its dash ("030579" → "3-579"). Stored values never get that reading,
+ * so a bare biometric number cannot be mistaken for a dashed employee ID.
+ */
+const idKeys = (value, { typed = false } = {}) => {
+  const keys = new Set();
+  for (const part of String(value || "").split(/[,;/]/)) {
+    const segs = part.split("-").map((s) => s.replace(/\D/g, "")).filter(Boolean);
+    const digits = part.replace(/\D/g, "");
+    if (!digits) continue;
+    if (segs.length >= 2) keys.add(segs.map(stripZeros).join("-"));
+    keys.add(stripZeros(digits));
+    if (typed && segs.length < 2 && digits.length >= 5) {
+      keys.add(`${stripZeros(digits.slice(0, 2))}-${stripZeros(digits.slice(2))}`);
+    }
+  }
+  return keys;
+};
+
+/**
+ * Resolve ONE active employee from an exact employee ID or a full name.
+ * Shared by the public portal lookup and the portal verification step.
+ *
+ *   ID    every segment must match, leading zeros and the dash optional:
+ *         "03-579", "03-0579", "030579" and "03579" all match 03-579;
+ *         "03-57" or "579" alone match nothing.
+ *   name  every word typed must be one of the employee's name words, and it
+ *         must include both a surname word and a given-name word when the
+ *         record is "Surname, Given Middle". The middle name may be left out:
+ *         "Juan Dela Cruz" matches "Dela Cruz, Juan Miguel D."; "Juan" or
+ *         "Dela Cruz" alone match nothing.
+ *
+ * Returns null when nothing matches OR when more than one employee does — two
+ * people who share a name must use their ID, never a list.
+ */
+export async function resolveEmployeeExact(q) {
+  const raw = String(q || "").trim().slice(0, 80);
+  if (!raw) return null;
+
+  const looksLikeId = /^[\d\s-]+$/.test(raw);
+  if (looksLikeId) {
+    const segs = raw.split("-").map((s) => s.replace(/\D/g, "")).filter(Boolean);
+    const digits = raw.replace(/\D/g, "");
+    // A whole ID: a 3+ digit suffix after the dash (as typed, so "03-005" is
+    // fine), or at least four digits typed without a dash (biometric numbers
+    // are four digits; a shorter string would be a fragment).
+    const typedSuffix = segs[segs.length - 1] || "";
+    if (segs.length >= 2 ? typedSuffix.length < 3 : digits.length < 4) return null;
+    const lastSeg = stripZeros(typedSuffix);
+
+    const wanted = idKeys(raw, { typed: true });
+    // Narrow with the last three significant digits, then compare keys exactly.
+    const tail = (segs.length >= 2 ? lastSeg : stripZeros(digits)).slice(-3);
+    const candidates = await Employee.find({
+      isResigned: { $ne: true },
+      $or: [{ empId: { $regex: tail } }, { alternateEmpIds: { $regex: tail } }],
+    })
+      .select("_id empId name emails alternateEmpIds")
+      .lean();
+    const hits = candidates.filter((e) =>
+      [e.empId, ...(e.alternateEmpIds || [])].some((v) => [...idKeys(v)].some((k) => wanted.has(k)))
+    );
+    return hits.length === 1 ? hits[0] : null;
+  }
+
+  const typedWords = [...new Set(nameTokens(raw))];
+  if (typedWords.length < 2) return null; // a full name has at least two words
+  const longest = [...typedWords].sort((a, b) => b.length - a.length)[0];
+  const candidates = await Employee.find({
+    isResigned: { $ne: true },
+    name: { $regex: accentTolerant(longest), $options: "i" },
+  })
+    .select("_id empId name emails")
+    .lean();
+
+  const hits = candidates.filter((e) => {
+    const name = String(e.name || "");
+    const all = new Set(nameTokens(name));
+    if (!typedWords.every((w) => all.has(w))) return false;
+    const comma = name.indexOf(",");
+    const surname = comma === -1 ? [] : nameTokens(name.slice(0, comma));
+    const given = comma === -1 ? [] : nameTokens(name.slice(comma + 1));
+    // "Juan Dela Cruz" style, or a comma that only precedes a suffix
+    // ("Juan D. Cruz, Jr."): every typed word being a name word is enough.
+    if (!surname.length || !given.length) return true;
+    return typedWords.some((w) => surname.includes(w)) && typedWords.some((w) => given.includes(w));
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+// @route GET /api/employees/public/search?q=   (public, rate limited)
+// Exact match only, and only the employee's own ID and name — never a list of
+// other staff, never position, section or email.
+export const publicEmployeeLookup = async (req, res) => {
+  try {
+    const emp = await resolveEmployeeExact(req.query.q);
+    if (!emp) return res.json({ success: true, data: [] });
+    return res.json({ success: true, data: [{ empId: emp.empId, name: emp.name }] });
+  } catch (err) {
+    console.error("Error in publicEmployeeLookup:", err);
+    return res.status(500).json({ success: false, message: "Server Error" });
   }
 };
 

@@ -63,7 +63,12 @@ import {
   lockPayrollRecords,
   reopenPayrollRecords,
   getPayrollOverrideReport,
+  setPayrollOverride,
+  clearPayrollOverride,
+  setPayrollRemarks,
+  setEmployeeDeductionFromPayroll,
 } from "../../api/payrollAPI";
+import axiosInstance from "../../api/axiosInstance";
 import { getEmployees } from "../../api/employeeAPI";
 import { peso, exportPayrollToExcel } from "../../../utils/exportPayroll";
 import {
@@ -167,6 +172,9 @@ export default function PayrollPage({ embedded = false }) {
   const canProcess = hasPermission
     ? hasPermission(["canProcessPayroll"]) || hasPermission(["canProcessDTR"])
     : false;
+  // Editing a deduction in the Payroll Summary writes the employee's standing
+  // deduction record, so it needs the Deductions page permission too.
+  const canChangeDeductions = hasPermission ? hasPermission(["canChangeDeductions"]) : false;
   const screens = useBreakpoint();
   const isCompact = !screens.lg;
 
@@ -545,6 +553,160 @@ export default function PayrollPage({ embedded = false }) {
           }
         : prev
     );
+  };
+
+  // ── Payroll Summary edits ──────────────────────────────────────────────────
+  // Every edit made in the modal writes to the employee's SOURCE record (the
+  // DTR correction, the employee's deduction, the saved computation's
+  // overrides / remarks) and then re-runs the payroll engine for that one
+  // employee. A saved computation is re-saved so the stored figures follow,
+  // and the row on this page and in the modal are replaced with the result —
+  // the register, the DTR and the payslip can never disagree.
+
+  /** The exact period these rows were computed for (not the current dropdown). */
+  const computedCutoffPayload = () => {
+    const c = meta?.cutoff;
+    if (!c?.start || !c?.end) return buildCutoffPayload();
+    return c.dtrDataId
+      ? { dtrDataId: c.dtrDataId }
+      : { cutoffStart: dayjs(c.start).toISOString(), cutoffEnd: dayjs(c.end).toISOString() };
+  };
+
+  const nationalHolidaysForComputed = async () => {
+    const c = meta?.cutoff;
+    return c?.start && c?.end ? getNationalHolidaysForRange(c.start, c.end) : [];
+  };
+
+  /** Re-save (when saved) and re-preview one employee; swap the row in place. */
+  const refreshEmployee = async (employeeId, { save = true } = {}) => {
+    const cutoffPayload = computedCutoffPayload();
+    if (!cutoffPayload) return null;
+    const nationalHolidays = await nationalHolidaysForComputed();
+    const current = rows.find((r) => String(r.employeeId) === String(employeeId));
+    if (save && current?.payrollId) {
+      await savePayroll({ ...cutoffPayload, employeeIds: [employeeId], includeResigned: true, nationalHolidays });
+    }
+    const res = await previewPayroll({ ...cutoffPayload, employeeIds: [employeeId], nationalHolidays });
+    const next = (res.rows || []).find((r) => String(r.employeeId) === String(employeeId));
+    if (!next) return null;
+    const merged = { ...next, hasOverrides: (next.overrides || []).length > 0 };
+    setRows((prev) => prev.map((r) => (String(r.employeeId) === String(employeeId) ? merged : r)));
+    setDetailRow((prev) => (prev && String(prev.employeeId) === String(employeeId) ? merged : prev));
+    return merged;
+  };
+
+  /** Overrides and remarks live on the saved computation — save it first if needed. */
+  const ensureSaved = async (row) => {
+    if (row.payrollId) return row.payrollId;
+    const cutoffPayload = computedCutoffPayload();
+    const nationalHolidays = await nationalHolidaysForComputed();
+    const res = await savePayroll({
+      ...cutoffPayload,
+      employeeIds: [row.employeeId],
+      includeResigned: true,
+      nationalHolidays,
+    });
+    if (res.skipped?.length) throw new Error("Not saved: this employee has no salary rate encoded.");
+    const fresh = await refreshEmployee(row.employeeId, { save: false });
+    if (!fresh?.payrollId) throw new Error("Could not save this payroll record.");
+    return fresh.payrollId;
+  };
+
+  const editErr = (err, fallback) =>
+    message.error(err?.response?.data?.message || err?.message || fallback);
+
+  /** DTR record a correction belongs to: the computed record, else one covering the day. */
+  const recordIdForDate = (dateKey) => {
+    if (meta?.cutoff?.dtrDataId) return meta.cutoff.dtrDataId;
+    const hit = cutoffs.find(
+      (c) =>
+        c?.DTR_Cut_Off?.start &&
+        !dayjs(dateKey).isBefore(dayjs(c.DTR_Cut_Off.start), "day") &&
+        !dayjs(dateKey).isAfter(dayjs(c.DTR_Cut_Off.end), "day")
+    );
+    return hit?._id || null;
+  };
+
+  /** Daily Breakdown / Special Days: write a DTR correction, then recompute. */
+  const handleEditDay = async (row, dateKey, entry) => {
+    const recordId = recordIdForDate(dateKey);
+    if (!recordId) {
+      message.error("No uploaded DTR record covers this date, so the correction has nowhere to be saved.");
+      return;
+    }
+    try {
+      await axiosInstance.post("/dtr-resolutions", {
+        empId: row.empId,
+        recordId,
+        dateKey,
+        timeIn: entry.timeIn || "",
+        breakOut: entry.breakOut || "",
+        breakIn: entry.breakIn || "",
+        timeOut: entry.timeOut || "",
+        // Sent only when the editor changed it, so a times-only edit keeps the
+        // day's existing marker.
+        ...(entry.workStatus !== undefined ? { workStatus: entry.workStatus } : {}),
+        source: "manual",
+      });
+      await refreshEmployee(row.employeeId);
+      message.success(`${dayjs(dateKey).format("MMM D")} updated — payroll recomputed.`);
+    } catch (err) {
+      editErr(err, "Could not save that time record.");
+      throw err;
+    }
+  };
+
+  /** Deductions tab: set the amount on the employee's own deduction record. */
+  const handleEditDeduction = async (row, deduction, values) => {
+    try {
+      await setEmployeeDeductionFromPayroll(row.employeeId, {
+        name: deduction.name,
+        category: deduction.category,
+        ...values,
+      });
+      await refreshEmployee(row.employeeId);
+      message.success(`${deduction.name} updated on ${row.name}'s record — payroll recomputed.`);
+    } catch (err) {
+      editErr(err, "Could not update the deduction.");
+      throw err;
+    }
+  };
+
+  /** Overrides tab: change or add one override. */
+  const handleSaveOverride = async (row, override) => {
+    try {
+      const id = await ensureSaved(row);
+      await setPayrollOverride(id, override);
+      await refreshEmployee(row.employeeId, { save: false });
+      message.success("Override saved — payroll recomputed.");
+    } catch (err) {
+      editErr(err, "Could not save the override.");
+      throw err;
+    }
+  };
+
+  const handleClearOverride = async (row, field) => {
+    try {
+      await clearPayrollOverride(row.payrollId, field);
+      await refreshEmployee(row.employeeId, { save: false });
+      message.success("Override removed — payroll recomputed.");
+    } catch (err) {
+      editErr(err, "Could not remove the override.");
+      throw err;
+    }
+  };
+
+  /** Remarks tab: HR's note on the saved computation. */
+  const handleSaveRemarks = async (row, text) => {
+    try {
+      const id = await ensureSaved(row);
+      await setPayrollRemarks(id, text);
+      await refreshEmployee(row.employeeId, { save: false });
+      message.success("Remarks saved.");
+    } catch (err) {
+      editErr(err, "Could not save the remarks.");
+      throw err;
+    }
   };
 
   /** How many filters are narrowing the view (drives the Clear control). */
@@ -1631,6 +1793,21 @@ export default function PayrollPage({ embedded = false }) {
         onClose={() => setDetailOpen(false)}
         row={detailRow}
         meta={meta}
+        editing={
+          canProcess && detailRow
+            ? {
+                onEditDay: (dateKey, entry) => handleEditDay(detailRow, dateKey, entry),
+                onEditDeduction: canChangeDeductions
+                  ? (d, values) => handleEditDeduction(detailRow, d, values)
+                  : undefined,
+                onSaveOverride: rules?.allowHrOverride === false
+                  ? undefined
+                  : (o) => handleSaveOverride(detailRow, o),
+                onClearOverride: (field) => handleClearOverride(detailRow, field),
+                onSaveRemarks: (text) => handleSaveRemarks(detailRow, text),
+              }
+            : null
+        }
       />
 
       <PayrollOverrideModal

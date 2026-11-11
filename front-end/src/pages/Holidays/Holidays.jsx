@@ -1372,7 +1372,7 @@ const WorkFromHome = ({ onCountChange }) => {
     empSearchRef.current = setTimeout(async () => {
       try {
         setEmpSearching(true);
-        const { data } = await axiosInstance.get("/employees/public/search", {
+        const { data } = await axiosInstance.get("/employees/search-emp-id", {
           params: { q: value },
         });
         const rows = data?.data || [];
@@ -1606,7 +1606,7 @@ const WorkFromHome = ({ onCountChange }) => {
     groupEmpSearchRef.current = setTimeout(async () => {
       try {
         setGroupEmpSearching(true);
-        const { data } = await axiosInstance.get("/employees/public/search", {
+        const { data } = await axiosInstance.get("/employees/search-emp-id", {
           params: { q: value },
         });
         const rows = data?.data || [];

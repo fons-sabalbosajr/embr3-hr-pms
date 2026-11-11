@@ -7,105 +7,151 @@ import Employee from "../models/Employee.js";
 import { sendPayslipDeliveryEmail, sendRequestAcknowledgmentEmail } from "../utils/email.js";
 import { buildPayslipEmail, buildRequestAcknowledgmentEmail } from "../utils/emailTemplates.js";
 import { hasAdminBypass } from "../utils/permissions.js";
+import { MAX_REQUEST_MONTHS, releaseHeldRequest } from "./dtrRequestController.js";
+import { offerInstantPayslip } from "./payslipSelfServiceController.js";
 
+/**
+ * File payslip requests — one per period — and notify HR. Shared by the HR
+ * route below and the verified public portal (portalVerificationController).
+ *
+ * @param {object} args
+ * @param {string} args.employeeId  the employee's empId
+ * @param {string} args.email
+ * @param {string[]} args.periods
+ * @param {boolean} [args.emailVerified]   requester entered the emailed code
+ * @param {object}  [args.veraEmailCheck]  VERA's ownership verdict; "suspicious" holds the request
+ * @param {boolean} [args.offerInstant]    run the self-service check (portal only)
+ */
+export async function filePayslipRequests({
+  employeeId,
+  email,
+  periods,
+  emailVerified = false,
+  veraEmailCheck = null,
+  offerInstant = false,
+}) {
+  const hold = veraEmailCheck?.verdict === "suspicious";
+  // A shared batch id groups the months from this single submission so the
+  // admin panel can present them as one request.
+  const batchId = `PSB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const created = [];
+  const reused = [];
+
+  for (const period of periods) {
+    // Idempotency: a month that is still open (pending / on hold) is reused, not
+    // duplicated. A month that was already sent may be requested again.
+    const existing = await PayslipRequest.findOne({
+      employeeId: { $eq: String(employeeId) },
+      period,
+      status: { $in: ["pending", "on_hold"] },
+    });
+    if (existing) {
+      reused.push(existing);
+      continue;
+    }
+    created.push(
+      await PayslipRequest.create({
+        employeeId,
+        period,
+        email,
+        batchId,
+        emailVerified,
+        status: hold ? "on_hold" : "pending",
+        ...(veraEmailCheck ? { veraEmailCheck: { ...veraEmailCheck, checkedAt: new Date() } } : {}),
+      })
+    );
+  }
+
+  // Emit a realtime notification for each newly-created request.
+  const io = getSocketInstance();
+  if (io) {
+    for (const doc of created) {
+      io.emit("newNotification", { ...doc.toObject(), type: "PayslipRequest" });
+    }
+  }
+
+  // Single acknowledgment email listing all requested months (Gmail only).
+  try {
+    const isGmail = /^[^\s@]+@gmail\.com$/i.test(email);
+    if (isGmail && created.length) {
+      const html = buildRequestAcknowledgmentEmail({
+        requestType: 'Payslip',
+        employeeId,
+        period: created.map((d) => d.period).join(', '),
+      });
+      sendRequestAcknowledgmentEmail({
+        to: email,
+        subject: `Payslip Request Received — ${employeeId}`,
+        html,
+      }).catch(err => console.warn('[Payslip] Acknowledgment email failed:', err?.message));
+    }
+  } catch (ackErr) {
+    console.warn('[Payslip] Could not queue acknowledgment email:', ackErr?.message);
+  }
+
+  // VERA's readiness check / instant download (no-op unless enabled in Settings).
+  // Never for a held request: HR has to confirm the email first.
+  const instant =
+    offerInstant && !hold
+      ? await offerInstantPayslip({ employeeId, email, requests: created })
+      : { available: false };
+
+  return { created, reused, batchId, instant, onHold: hold && created.length > 0 };
+}
+
+/**
+ * POST /payslip-requests — HR / back-office (authenticated).
+ * The public portal files through /api/portal/verify (email code + VERA check).
+ *
+ * Body: { employeeId, email, periods: ["YYYY-MM", ...] }
+ *   or: { employeeId, email, period }  — one period, e.g. "YYYY-MM" or the
+ *       cut-off range "YYYY-MM-DD - YYYY-MM-DD" the Send Payslip dialog uses.
+ */
 export const createPayslipRequest = async (req, res) => {
   try {
-    const { employeeId, email } = req.body;
+    const employeeId = String(req.body?.employeeId || "").trim().slice(0, 40);
+    const email = String(req.body?.email || "").trim().slice(0, 254);
 
-    // Accept either a single `period` (back-compat) or a `periods` array so an
-    // employee can request multiple payslip months in one submission.
-    const rawPeriods = Array.isArray(req.body.periods)
-      ? req.body.periods
-      : req.body.period
-      ? [req.body.period]
-      : [];
-    // Normalize + de-duplicate the requested YYYY-MM periods.
-    const periods = [
-      ...new Set(
-        rawPeriods
-          .map((p) => (typeof p === "string" ? p.trim() : ""))
-          .filter((p) => /^\d{4}-\d{2}$/.test(p))
-      ),
-    ];
+    let periods;
+    if (Array.isArray(req.body?.periods)) {
+      periods = [
+        ...new Set(
+          req.body.periods
+            .map((p) => (typeof p === "string" ? p.trim() : ""))
+            .filter((p) => /^\d{4}-\d{2}$/.test(p))
+        ),
+      ].sort();
+      if (periods.length > MAX_REQUEST_MONTHS) {
+        return res.status(400).json({
+          success: false,
+          code: 'TOO_MANY_MONTHS',
+          message: `You can request up to ${MAX_REQUEST_MONTHS} months at a time.`,
+        });
+      }
+    } else {
+      // A single period may be a month or a cut-off range. The month-only
+      // filter used to reject the range HR's Send Payslip dialog sends, so that
+      // flow failed with a 400 before any email went out.
+      const p = String(req.body?.period || "").trim();
+      const ok = /^\d{4}-\d{2}$/.test(p) || /^\d{4}-\d{2}-\d{2} - \d{4}-\d{2}-\d{2}$/.test(p);
+      periods = ok ? [p] : [];
+    }
 
     if (!employeeId || !periods.length || !email) {
       return res.status(400).json({ success: false, message: "employeeId, period(s), and email are required" });
     }
 
-    // A shared batch id groups the months from this single submission so the
-    // admin panel can present them as one request.
-    const batchId = `PSB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-    const created = [];
-    const reused = [];
-    let pendingBlocked = false;
-
-    for (const period of periods) {
-      // Idempotency: reuse an existing (non-rejected) request for this period.
-      let existing = await PayslipRequest.findOne({ employeeId, period, status: 'pending' });
-      if (!existing) {
-        existing = await PayslipRequest.findOne({ employeeId, period, status: { $ne: 'rejected' } }).sort({ createdAt: -1 });
-      }
-      if (existing) {
-        reused.push(existing);
-        continue;
-      }
-
-      // 🔒 Rate limit: max 3 pending requests per employee+period to prevent spam
-      const pendingCount = await PayslipRequest.countDocuments({ employeeId, period, status: 'pending' });
-      if (pendingCount >= 3) {
-        pendingBlocked = true;
-        continue;
-      }
-
-      const doc = await PayslipRequest.create({ employeeId, period, email, batchId });
-      created.push(doc);
-    }
-
-    // Nothing new could be created because every period hit the pending limit.
-    if (!created.length && !reused.length && pendingBlocked) {
-      return res.status(429).json({
-        success: false,
-        code: 'REQUEST_LIMIT_REACHED',
-        message: 'You already have pending payslip requests for the selected period(s). Please wait for HR to verify before submitting again.',
-      });
-    }
-
-    // Emit a realtime notification for each newly-created request.
-    const io = getSocketInstance();
-    if (io) {
-      for (const doc of created) {
-        io.emit("newNotification", { ...doc.toObject(), type: "PayslipRequest" });
-      }
-    }
-
-    // Single acknowledgment email listing all requested months (Gmail only).
-    try {
-      const isGmail = /^[^\s@]+@gmail\.com$/i.test(email);
-      if (isGmail && created.length) {
-        const html = buildRequestAcknowledgmentEmail({
-          requestType: 'Payslip',
-          employeeId,
-          period: created.map((d) => d.period).join(', '),
-        });
-        sendRequestAcknowledgmentEmail({
-          to: email,
-          subject: `Payslip Request Received — ${employeeId}`,
-          html,
-        }).catch(err => console.warn('[Payslip] Acknowledgment email failed:', err?.message));
-      }
-    } catch (ackErr) {
-      console.warn('[Payslip] Could not queue acknowledgment email:', ackErr?.message);
-    }
-
-    const all = [...created, ...reused];
-    return res.status(created.length ? 201 : 200).json({
+    const r = await filePayslipRequests({ employeeId, email, periods });
+    const all = [...r.created, ...r.reused];
+    return res.status(r.created.length ? 201 : 200).json({
       success: true,
       data: all,
-      batchId,
-      createdCount: created.length,
-      reusedCount: reused.length,
-      // Back-compat: some callers expect a single `data` object.
+      batchId: r.batchId,
+      createdCount: r.created.length,
+      reusedCount: r.reused.length,
+      createdPeriods: r.created.map((d) => d.period),
+      pendingPeriods: r.reused.map((d) => d.period),
+      // Single-request callers (the Send Payslip dialog) read this.
       request: all[0] || null,
     });
   } catch (err) {
@@ -113,6 +159,8 @@ export const createPayslipRequest = async (req, res) => {
     res.status(500).json({ success: false, message: "Failed to create payslip request" });
   }
 };
+
+export const releasePayslipRequest = releaseHeldRequest(PayslipRequest, 'Payslip');
 
 // ✅ New controller for GET
 export const getPayslipRequests = async (req, res) => {
@@ -221,6 +269,13 @@ export const sendPayslipEmail = async (req, res) => {
 
   const row = await PayslipRequest.findById(id);
     if (!row) return res.status(404).json({ success: false, message: 'Payslip request not found' });
+    if (row.status === 'on_hold') {
+      return res.status(409).json({
+        success: false,
+        code: 'ON_HOLD',
+        message: 'VERA held this request: the email may not belong to the employee. Verify it, then release the request before sending.',
+      });
+    }
 
     // Allow up to 5 resends after the initial send
     const maxResends = 5;

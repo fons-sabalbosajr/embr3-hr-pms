@@ -285,11 +285,23 @@ const generatePdfDoc = (payslipData, payslipNumber, isFullMonthRange, maskAmount
     }
   });
 
-  const netPay_cutoff_1 = earnPeriod1 - totalDeductions_cutoff_1;
+  // Allowances (optional; only payslip requests pass them for contract staff)
+  // fill the two free rows under "Earn for the period" and count as income.
+  const incentives_cutoff_1 = (safePayslipData.incentives || [])
+    .filter((i) => i && i.cutoff === 1)
+    .slice(0, 2);
+  incentives_cutoff_1.forEach((inc, index) => {
+    bodyRows[3 + index][0] = inc.name || inc.type || "Allowance";
+    bodyRows[3 + index][1] = formatCurrency(inc.amount);
+  });
+  const totalIncome_cutoff_1 =
+    earnPeriod1 + incentives_cutoff_1.reduce((acc, i) => acc + (Number(i.amount) || 0), 0);
+
+  const netPay_cutoff_1 = totalIncome_cutoff_1 - totalDeductions_cutoff_1;
 
   bodyRows.push([
     "Total Income",
-  formatCurrency(earnPeriod1),
+  formatCurrency(totalIncome_cutoff_1),
     "Total Deductions",
     formatCurrency(totalDeductions_cutoff_1),
     formatCurrency(netPay_cutoff_1),
@@ -529,6 +541,9 @@ const generatePdfDoc = (payslipData, payslipNumber, isFullMonthRange, maskAmount
 
   return doc;
 };
+
+/** The jsPDF document itself, for callers that email or upload it. */
+export const buildPaySlipDoc = generatePdfDoc;
 
 export const generatePaySlipPreview = (
   payslipData,

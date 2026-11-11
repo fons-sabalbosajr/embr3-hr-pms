@@ -1,0 +1,512 @@
+/* ═════════════════════════════════════════════════════════════════
+   AUTH SHELL — sign-in, register and account-recovery pages.
+   Same palette as the request portal / landing page:
+     navy #001529 · brand #003d6b · blue #1677ff · EMB green #00553a / #52c41a
+   ════════════════════════════════════════════════════════════════ */
+
+.as-root {
+  --as-navy: #001529;
+  --as-brand: #003d6b;
+  --as-brand-hover: #004f87;
+  --as-blue: #1677ff;
+  --as-green: #52c41a;
+  --as-text: #141414;
+  --as-muted: #64748b;
+  --as-border: #e3e9f1;
+  --as-tint: #f4f7fb;
+
+  /* Field tokens read by the forced .theme-exempt rules in index.css. */
+  --app-field-bg: #f7f9fc;
+  --app-field-border: #d9e3ef;
+  --app-field-border-hover: #003d6b;
+  --app-field-focus: #003d6b;
+  --app-field-focus-ring: rgba(0, 61, 107, 0.14);
+
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(20px, 4vw, 56px) clamp(16px, 3vw, 32px);
+  background: linear-gradient(135deg, #001529 0%, #003d6b 30%, #00553a 66%, #006644 100%);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+}
+
+.as-bg {
+  position: absolute;
+  inset: -2%;
+  background-size: cover;
+  background-position: center;
+  opacity: 0.16;
+  pointer-events: none;
+  animation: asDrift 26s ease-in-out infinite alternate;
+}
+.as-glow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(900px 420px at 10% 4%, rgba(22, 119, 255, 0.26), transparent 62%),
+    radial-gradient(760px 380px at 90% 96%, rgba(82, 196, 26, 0.2), transparent 62%);
+  pointer-events: none;
+}
+
+.as-shell {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1060px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
+  gap: clamp(28px, 5vw, 72px);
+  align-items: center;
+}
+
+/* ── Entrance: brand → copy → points → card, one smooth stagger ──── */
+.as-root { --as-ease: cubic-bezier(0.22, 1, 0.36, 1); }
+.as-brand { animation: asFadeUp 0.6s var(--as-ease) 0.05s both; }
+.as-intro { animation: asFadeUp 0.6s var(--as-ease) 0.15s both; }
+.as-points li { animation: asFadeUp 0.55s var(--as-ease) var(--as-delay, 0.32s) both; }
+.as-main { animation: asCardIn 0.7s var(--as-ease) 0.1s both; }
+
+/* Switching Sign in / Register: the card body slides in, the copy cross-fades. */
+.as-pane { animation: asPaneIn 0.42s var(--as-ease) both; }
+
+/* ── Info column ─────────────────────────────────────────────────── */
+.as-aside { color: #fff; min-width: 0; }
+
+.as-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 28px;
+  color: #fff !important;
+  text-decoration: none;
+}
+/* `.theme-exempt a` (index.css) forces links blue with !important and is more
+   specific than `.as-brand` alone, so the app name rendered blue. */
+.as-root a.as-brand,
+.as-root a.as-brand:hover { color: #fff !important; }
+.as-brand__logos { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.as-brand__logo {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.35));
+  flex-shrink: 0;
+}
+.as-brand__name { font-size: 15px; font-weight: 700; letter-spacing: 0.2px; line-height: 1.3; color: #fff; }
+.as-brand__sub { font-size: 11.5px; color: rgba(255, 255, 255, 0.72); font-weight: 500; }
+@media (max-width: 480px) {
+  .as-brand__logo { width: 38px; height: 38px; }
+}
+
+.as-eyebrow {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  border-radius: 100px;
+  padding: 4px 14px;
+  margin-bottom: 14px;
+}
+.as-title {
+  color: #fff;
+  font-weight: 800;
+  font-size: clamp(26px, 3.4vw, 40px);
+  line-height: 1.16;
+  margin: 0 0 12px;
+}
+.as-sub {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 15px;
+  line-height: 1.7;
+  margin: 0;
+  max-width: 480px;
+}
+.as-points {
+  list-style: none;
+  padding: 0;
+  margin: 26px 0 0;
+  display: grid;
+  gap: 12px;
+}
+.as-points li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.as-points__icon { color: #73d13d; font-size: 16px; margin-top: 2px; flex-shrink: 0; }
+
+/* ── Card column ─────────────────────────────────────────────────── */
+.as-main { min-width: 0; display: flex; flex-direction: column; }
+
+.as-card {
+  background: #fff;
+  border-radius: 16px;
+  padding: 32px 34px 30px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.3);
+  color: var(--as-text);
+}
+.as-card--joined { border-radius: 0 0 16px 16px; }
+
+.as-footer {
+  margin-top: 16px;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.75);
+}
+.as-footer a { color: #fff !important; font-weight: 600; }
+.as-footer a:hover { text-decoration: underline; }
+
+/* ── Card content building blocks (shared by every auth page) ────── */
+.as-card-head { margin-bottom: 20px; }
+.as-card-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: var(--as-brand);
+  background: #e8f0f8;
+  margin-bottom: 14px;
+}
+.as-card-icon--success { color: #389e0d; background: #f0f9eb; }
+.as-card-icon--error { color: #cf1322; background: #fff1f0; }
+.as-card-title {
+  margin: 0 0 4px;
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--as-navy);
+  line-height: 1.3;
+}
+.as-card-text { margin: 0; font-size: 13.5px; color: var(--as-muted); line-height: 1.6; }
+.as-card-text strong { color: var(--as-text); }
+
+.as-card .ant-form-item { margin-bottom: 16px; }
+.as-card .ant-form-item-label {
+  padding-bottom: 6px !important;
+  line-height: 1.3;
+  text-align: left;
+}
+.as-card .ant-form-item-label > label {
+  height: auto;
+  font-weight: 600;
+  font-size: 13px;
+  color: #475569 !important;
+}
+.as-card .ant-form-item-explain { font-size: 12px; margin-top: 4px; line-height: 1.4; }
+
+/* Every field the same height, icon and text on one centre line. */
+.as-card .ant-input-affix-wrapper,
+.as-card .ant-input-password {
+  border-radius: 9px;
+  height: 44px;
+  padding: 0 12px;
+  align-items: center;
+  transition: border-color 0.25s var(--as-ease), box-shadow 0.25s var(--as-ease), background-color 0.25s var(--as-ease) !important;
+}
+.as-card .ant-input-affix-wrapper > input.ant-input { height: 100%; font-size: 14px; }
+.as-card .ant-input-prefix { margin-inline-end: 10px; display: inline-flex; align-items: center; }
+.as-card .ant-input-suffix { display: inline-flex; align-items: center; }
+.as-card .ant-input-affix-wrapper-focused { background: #fff !important; }
+.as-input-icon { color: #8c9cb0; font-size: 15px; transition: color 0.25s var(--as-ease); }
+.as-card .ant-input-affix-wrapper-focused .as-input-icon { color: var(--as-brand); }
+.as-card .ant-input-password-icon { color: #8c9cb0 !important; }
+.as-card .ant-input-password-icon:hover { color: var(--as-brand) !important; }
+
+/* Primary action */
+.as-btn.ant-btn {
+  height: 44px;
+  border-radius: 9px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  background: var(--as-brand) !important;
+  border-color: var(--as-brand) !important;
+  color: #fff !important;
+  margin-top: 4px;
+  transition: background 0.25s var(--as-ease), box-shadow 0.25s var(--as-ease), transform 0.2s var(--as-ease);
+}
+.as-btn.ant-btn:not(:disabled):hover {
+  background: var(--as-brand-hover) !important;
+  border-color: var(--as-brand-hover) !important;
+  box-shadow: 0 6px 18px rgba(0, 61, 107, 0.32);
+  transform: translateY(-1px);
+}
+.as-btn.ant-btn:not(:disabled):active { transform: translateY(0) scale(0.99); box-shadow: 0 2px 8px rgba(0, 61, 107, 0.25); }
+.as-btn.ant-btn:disabled {
+  background: rgba(0, 61, 107, 0.35) !important;
+  border-color: transparent !important;
+  color: rgba(255, 255, 255, 0.7) !important;
+}
+.as-btn-ghost.ant-btn {
+  height: 44px;
+  border-radius: 9px;
+  font-weight: 600;
+  color: var(--as-brand) !important;
+  border-color: #c9d6e4 !important;
+  background: #fff !important;
+}
+.as-btn-ghost.ant-btn:hover { border-color: var(--as-brand) !important; }
+
+.as-link.ant-btn-link,
+.as-link {
+  color: var(--as-brand) !important;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0;
+  height: auto;
+}
+.as-link.ant-btn-link:hover,
+.as-link:hover { color: var(--as-blue) !important; }
+.as-link.ant-btn-link:disabled { color: #a0aec0 !important; }
+
+.as-link { transition: color 0.2s var(--as-ease); }
+
+/* A text-styled button that sits on the surrounding text's baseline. */
+.as-text-btn {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
+  cursor: pointer;
+  display: inline;
+}
+.as-text-btn:hover { text-decoration: underline; }
+.as-text-btn:focus-visible { outline: 2px solid var(--as-blue); outline-offset: 2px; border-radius: 3px; }
+
+/* "Forgot password?" — flush with the right edge of the fields above. */
+.as-row-end {
+  display: flex;
+  justify-content: flex-end;
+  margin: -6px 0 18px;
+  line-height: 1.4;
+}
+
+.as-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -4px 0 16px;
+  flex-wrap: wrap;
+}
+.as-center-note {
+  text-align: center;
+  margin-top: 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--as-muted);
+}
+
+/* Segmented Sign in / Register switch — a white pill slides under the active tab. */
+.as-switch {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--as-tint);
+  border: 1px solid var(--as-border);
+  border-radius: 11px;
+  padding: 4px;
+  margin-bottom: 24px;
+}
+.as-switch::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 21, 41, 0.12), 0 4px 12px rgba(0, 21, 41, 0.06);
+  transition: transform 0.38s var(--as-ease);
+}
+.as-switch[data-active="signup"]::before { transform: translateX(100%); }
+.as-switch button {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  height: 38px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: #5b6b7f;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: color 0.3s var(--as-ease);
+}
+.as-switch button .anticon { font-size: 14px; display: inline-flex; }
+.as-switch button:hover { color: var(--as-brand); }
+.as-switch button[aria-selected="true"] { color: var(--as-navy); }
+.as-switch button:focus-visible { outline: 2px solid var(--as-blue); outline-offset: 1px; }
+
+/* Two-column field row (register) */
+.as-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+
+/* Step progress for the recovery flow */
+.as-steps {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 22px;
+}
+.as-steps span {
+  flex: 1;
+  height: 4px;
+  border-radius: 4px;
+  background: #e3e9f1;
+  transition: background 0.3s;
+}
+.as-steps span.is-done { background: var(--as-brand); }
+.as-steps span.is-active { background: linear-gradient(90deg, var(--as-brand), #3d8bd9); }
+
+/* One-time code input */
+.as-otp { display: flex; justify-content: center; margin: 4px 0 18px; }
+.as-otp .ant-otp { gap: 8px; }
+.as-otp .ant-otp .ant-otp-input,
+.as-otp .ant-otp .ant-input {
+  width: 46px;
+  height: 52px;
+  font-size: 22px;
+  font-weight: 700;
+  border-radius: 10px;
+  text-align: center;
+  color: var(--as-navy) !important;
+}
+
+/* Password policy checklist */
+.as-policy {
+  list-style: none;
+  padding: 10px 12px;
+  margin: -4px 0 16px;
+  background: var(--as-tint);
+  border: 1px solid var(--as-border);
+  border-radius: 9px;
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.as-policy li { display: flex; align-items: center; gap: 8px; color: #8c8c8c; }
+.as-policy li.is-met { color: #389e0d; }
+
+/* Small info / notice strip inside a card */
+.as-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #eef5fd;
+  border: 1px solid #cfe1f5;
+  color: #1f3a5a;
+  font-size: 12.5px;
+  line-height: 1.55;
+  margin-bottom: 16px;
+}
+.as-notice .anticon { color: var(--as-brand); margin-top: 3px; }
+
+/* Announcements panel above the card */
+.as-news {
+  background: #fff;
+  border-radius: 16px 16px 0 0;
+  overflow: hidden;
+  max-height: 260px;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--as-border);
+}
+.as-news__head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: linear-gradient(135deg, #001529, #003d6b);
+  color: #fff;
+  font-weight: 700;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.as-news .ant-collapse { background: transparent !important; border: 0 !important; border-radius: 0 !important; }
+.as-news .ant-collapse-item { border: 0 !important; border-bottom: 1px solid #f0f2f5 !important; border-radius: 0 !important; }
+.as-news .ant-collapse-item:last-child { border-bottom: 0 !important; }
+.as-news .ant-collapse-header { padding: 10px 16px !important; }
+.as-news .ant-collapse-content { background: #fafbfc !important; border-top: 1px solid #eef1f5 !important; }
+.as-news .ant-collapse-content-box { padding: 12px 16px !important; }
+.as-news__label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.as-news__title { font-weight: 600; font-size: 12.5px; color: #1a1a1a; }
+.as-news__tag.ant-tag { font-size: 10px; line-height: 16px; padding: 0 5px; margin: 0; }
+.as-news__content { font-size: 12px; line-height: 1.7; color: #333; }
+.as-news__meta { margin-top: 8px; font-size: 11px; color: #999; border-top: 1px solid #eef1f5; padding-top: 8px; }
+
+/* Demo alert */
+.as-card .demo-mode-alert.ant-alert {
+  background: #e6f7ff !important;
+  border-color: #91d5ff !important;
+  border-radius: 9px;
+  margin-bottom: 16px;
+}
+
+/* ── Responsive ──────────────────────────────────────────────────── */
+@media (max-width: 900px) {
+  .as-shell { grid-template-columns: minmax(0, 1fr); max-width: 480px; gap: 22px; }
+  /* Stacked above the card: centre the brand and copy on the card's axis,
+     matching the centred footer below it. */
+  .as-aside { text-align: center; }
+  .as-brand { margin-bottom: 14px; text-align: left; }
+  .as-sub { margin-left: auto; margin-right: auto; }
+  .as-title { font-size: 24px; }
+  .as-sub { font-size: 14px; }
+  .as-points { display: none; }
+}
+@media (max-width: 480px) {
+  .as-card { padding: 24px 20px 22px; border-radius: 14px; }
+  .as-card--joined { border-radius: 0 0 14px 14px; }
+  .as-grid-2 { grid-template-columns: 1fr; }
+  .as-otp .ant-otp { gap: 5px; }
+  .as-otp .ant-otp .ant-otp-input,
+  .as-otp .ant-otp .ant-input { width: 40px; height: 48px; font-size: 20px; }
+  .as-eyebrow, .as-sub { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-bg, .as-shell, .as-brand, .as-intro, .as-points li, .as-main, .as-pane { animation: none !important; }
+  .as-switch::before { transition: none; }
+}
+
+@keyframes asDrift {
+  from { transform: scale(1) translate3d(0, 0, 0); }
+  to   { transform: scale(1.06) translate3d(-1%, -1%, 0); }
+}
+@keyframes asFadeUp {
+  from { opacity: 0; transform: translate3d(0, 16px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes asCardIn {
+  from { opacity: 0; transform: translate3d(0, 24px, 0) scale(0.98); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes asPaneIn {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}

@@ -193,7 +193,14 @@ const payrollComputationSchema = new mongoose.Schema(
     computedNetPay: { type: Number },
     netPayAdjustment: { type: Number, default: 0 },
     finalTotalOverridden: { type: Boolean, default: false },
+    // Engine-written note ("No paid working days…"); rewritten on every recompute.
     remarks: { type: String },
+    // HR's own note on this payroll. Never written by a recompute, so it
+    // survives every Save / time-record edit (see savePayroll, which leaves it out
+    // of its $set on purpose).
+    hrRemarks: { type: String, default: "", maxlength: 2000 },
+    hrRemarksBy: { type: String },
+    hrRemarksAt: { type: Date },
 
     days: { type: [payrollDaySchema], default: [] },
 

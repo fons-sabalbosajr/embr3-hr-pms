@@ -239,6 +239,12 @@ const generatePdfDoc = (payslipData, payslipNumber, isFullMonthRange, maskAmount
     0
   );
 
+  // Each pay period's earnings: half the month by default, or the exact
+  // per-cut-off figures when the caller computed them (payslip requests).
+  const exactOr = (v, fallback) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : fallback);
+  const earned1 = exactOr(safePayslipData.grossIncome.firstEarned, safePayslipData.grossIncome.grossAmountEarned / 2);
+  const earned2 = exactOr(safePayslipData.grossIncome.secondEarned, safePayslipData.grossIncome.grossAmountEarned / 2);
+
   const all_income_1 = [
     {
       type: "Rate Per Month",
@@ -246,7 +252,7 @@ const generatePdfDoc = (payslipData, payslipNumber, isFullMonthRange, maskAmount
     },
     {
       type: "Gross Amount Earned",
-      amount: safePayslipData.grossIncome.grossAmountEarned / 2,
+      amount: earned1,
     },
     ...incentives_cutoff_1,
   ];
@@ -272,14 +278,14 @@ const generatePdfDoc = (payslipData, payslipNumber, isFullMonthRange, maskAmount
   bodyRows1.push(["", "", "", "", ""]); // Blank row before totals
 
   const netPay_cutoff_1 =
-    safePayslipData.grossIncome.grossAmountEarned / 2 +
+    earned1 +
     totalIncentives_cutoff_1 -
     totalDeductions_cutoff_1;
 
   bodyRows1.push([
     "Total Income",
     formatCurrency(
-      safePayslipData.grossIncome.grossAmountEarned / 2 +
+      earned1 +
         totalIncentives_cutoff_1
     ),
     "Total Deductions",
@@ -397,7 +403,7 @@ const generatePdfDoc = (payslipData, payslipNumber, isFullMonthRange, maskAmount
       },
       {
         type: "Gross Amount Earned",
-        amount: safePayslipData.grossIncome.grossAmountEarned / 2,
+        amount: earned2,
       },
       ...incentives_cutoff_2,
     ];
@@ -426,14 +432,14 @@ const generatePdfDoc = (payslipData, payslipNumber, isFullMonthRange, maskAmount
     bodyRows2.push(["", "", "", "", ""]); // Blank row before totals
 
     const netPay_cutoff_2 =
-      safePayslipData.grossIncome.grossAmountEarned / 2 +
+      earned2 +
       totalIncentives_cutoff_2 -
       totalDeductions_cutoff_2;
 
     bodyRows2.push([
       "Total Income",
       formatCurrency(
-        safePayslipData.grossIncome.grossAmountEarned / 2 +
+        earned2 +
           totalIncentives_cutoff_2
       ),
       "Total Deductions",
@@ -547,6 +553,9 @@ const generatePdfDoc = (payslipData, payslipNumber, isFullMonthRange, maskAmount
 
   return doc;
 };
+
+/** The jsPDF document itself, for callers that email or upload it. */
+export const buildPaySlipDocRegular = generatePdfDoc;
 
 export const generatePaySlipPreviewRegular = (
   payslipData,

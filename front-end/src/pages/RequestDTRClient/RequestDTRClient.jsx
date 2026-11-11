@@ -7,7 +7,6 @@ import {
   Input,
   DatePicker,
   Modal,
-  AutoComplete,
   ConfigProvider,
   Grid,
   Result,
@@ -34,11 +33,17 @@ import timezone from "dayjs/plugin/timezone";
 import "../requestPortal.css";
 import "./requestdtrclient.css";
 import VeraChat from "../../components/Vera/VeraChat";
+import EmployeeIdentityField from "../../components/RequestPortal/EmployeeIdentityField";
+import EmailCodeModal from "../../components/RequestPortal/EmailCodeModal";
+import usePortalVerification from "../../components/RequestPortal/usePortalVerification";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
 const { Title } = Typography;
+
+/** Most months one submission may cover; the server enforces the same cap. */
+const MAX_MONTHS = 12;
 
 /** Formats a published cut-off record into a single readable range. */
 const formatCutoffRange = (record) => {
@@ -56,72 +61,30 @@ const RequestDTRClient = () => {
   const isMobile = !screens.md;
   const [submitting, setSubmitting] = useState(false);
   const [resultOpen, setResultOpen] = useState(false);
-  const [resultStatus, setResultStatus] = useState("success"); // "success" | "unavailable"
-  const [resultMonth, setResultMonth] = useState("");
+  // status: "success" | "unavailable"; lists hold "May 2026"-style labels
+  const [result, setResult] = useState({ status: "success", submitted: [], pending: [], unavailable: [] });
   const [cutoffs, setCutoffs] = useState([]);
   const [cutoffsLoading, setCutoffsLoading] = useState(true);
-  const [empOptions, setEmpOptions] = useState([]);
-  const [empSearching, setEmpSearching] = useState(false);
-  const empSearchRef = React.useRef();
+  // The employee confirmed by an exact ID / full-name match ({ empId, name }).
+  const [employee, setEmployee] = useState(null);
+  // Months found unencoded, carried into the result after the code is verified.
+  const unavailableRef = React.useRef([]);
 
-  const buildEmpIdVariants = (q) => {
-    const suggestions = new Set();
-    const raw = (q || "").trim();
-    if (!raw) return [];
-    if (raw.includes("-")) {
-      const [a, b = ""] = raw.split("-");
-      if (b && /^\d+$/.test(b) && b.length < 4) {
-        suggestions.add(`${a}-${b.padStart(4, "0")}`);
-      }
-      suggestions.add(raw.replace(/-/g, ""));
-    } else if (/^\d+$/.test(raw) && raw.length > 2) {
-      const a = raw.slice(0, 2);
-      const b = raw.slice(2);
-      suggestions.add(`${a}-${b.padStart(4, "0")}`);
-    }
-    return Array.from(suggestions).slice(0, 3);
-  };
-
-  const handleEmpSearch = (value) => {
-    if (empSearchRef.current) clearTimeout(empSearchRef.current);
-    if (!value || value.length < 2) {
-      setEmpOptions([]);
-      return;
-    }
-    empSearchRef.current = setTimeout(async () => {
-      try {
-        setEmpSearching(true);
-        const { data } = await axiosInstance.get(`/employees/public/search`, {
-          params: { q: value },
-        });
-        const rows = data?.data || [];
-        if (rows.length > 0) {
-          setEmpOptions(
-            rows.map((r) => ({
-              value: r.empId,
-              label: `${r.empId} — ${r.name}`,
-            }))
-          );
-        } else {
-          const variants = buildEmpIdVariants(value);
-          setEmpOptions(
-            variants.length
-              ? variants.map((v) => ({ value: v, label: `Try: ${v}` }))
-              : []
-          );
-        }
-      } catch (_) {
-        const variants = buildEmpIdVariants(value);
-        setEmpOptions(
-          variants.length
-            ? variants.map((v) => ({ value: v, label: `Try: ${v}` }))
-            : []
-        );
-      } finally {
-        setEmpSearching(false);
-      }
-    }, 250);
-  };
+  // Step two: the email code. The request is filed only when it is verified.
+  const label = (key) => dayjs(`${key}-01`).format("MMMM YYYY");
+  const { begin, modalProps } = usePortalVerification({
+    onFiled: (data) => {
+      setResult({
+        status: data?.onHold ? "held" : "success",
+        submitted: (data?.createdPeriods || []).map(label),
+        pending: (data?.pendingPeriods || []).map(label),
+        unavailable: unavailableRef.current,
+      });
+      setResultOpen(true);
+      form.resetFields();
+      setEmployee(null);
+    },
+  });
 
   // Load published DTR cut-offs (biometrics encoded coverage)
   useEffect(() => {
@@ -155,54 +118,67 @@ const RequestDTRClient = () => {
     if (submitting) return;
     setSubmitting(true);
     try {
-      const startDate = values.month.startOf("month");
-      const endDate = values.month.endOf("month");
-      const monthLabel = values.month.format("MMMM YYYY");
+      // One or many months, oldest first, de-duplicated.
+      const months = [
+        ...new Map(
+          (Array.isArray(values.months) ? values.months : [values.months])
+            .filter((m) => m && dayjs(m).isValid())
+            .map((m) => [dayjs(m).format("YYYY-MM"), dayjs(m).startOf("month")])
+        ).values(),
+      ].sort((a, b) => a.valueOf() - b.valueOf());
 
-      // Extract empId from display string ("03-0946 — Name" → "03-0946")
-      const rawEmpId = (values.employeeId || "").split("\u2014")[0].trim();
-      const employeeId = rawEmpId || values.employeeId;
-
-      // 1. Check DTR data availability for the selected month
-      let isAvailable = false;
-      try {
-        const checkResponse = await axiosInstance.get("/dtrdatas/public/check", {
-          params: {
-            startDate: startDate.format("YYYY-MM-DD"),
-            endDate: endDate.format("YYYY-MM-DD"),
-            empId: employeeId,
-          },
-        });
-        const d = checkResponse?.data?.data || {};
-        isAvailable = !!d.available;
-      } catch (_) {
-        isAvailable = false;
+      if (!months.length) {
+        swalWarning("Please select at least one DTR month.");
+        return;
+      }
+      if (months.length > MAX_MONTHS) {
+        swalWarning(`You can request up to ${MAX_MONTHS} months at a time.`);
+        return;
       }
 
-      if (!isAvailable) {
-        setResultMonth(monthLabel);
-        setResultStatus("unavailable");
+      if (!employee?.empId) {
+        swalWarning("Enter your complete employee ID or full name so we can confirm it's you.");
+        return;
+      }
+      const employeeId = employee.empId;
+
+      // 1. Check DTR data availability for every selected month in parallel
+      const checks = await Promise.all(
+        months.map(async (m) => {
+          try {
+            const r = await axiosInstance.get("/dtrdatas/public/check", {
+              params: {
+                startDate: m.startOf("month").format("YYYY-MM-DD"),
+                endDate: m.endOf("month").format("YYYY-MM-DD"),
+                empId: employeeId,
+              },
+            });
+            return { month: m, available: !!r?.data?.data?.available };
+          } catch {
+            return { month: m, available: false };
+          }
+        })
+      );
+      const availableKeys = checks.filter((c) => c.available).map((c) => c.month.format("YYYY-MM"));
+      const unavailable = checks.filter((c) => !c.available).map((c) => c.month.format("MMMM YYYY"));
+
+      if (!availableKeys.length) {
+        setResult({ status: "unavailable", submitted: [], pending: [], unavailable });
         setResultOpen(true);
         return;
       }
 
-      // 2. Submit DTR request to the server so HR/admin receives the notification
-      await axiosInstance.post("/dtr-requests", {
-        employeeId: employeeId,
-        startDate: startDate.format("YYYY-MM-DD"),
-        endDate: endDate.format("YYYY-MM-DD"),
-        email: values.email,
-      });
-
-      // 3. Show success modal with instructions
-      setResultMonth(monthLabel);
-      setResultStatus("success");
-      setResultOpen(true);
-      form.resetFields();
+      // 2. Email a code to the address given; the months are filed once it is
+      //    entered (see usePortalVerification → onFiled above).
+      unavailableRef.current = unavailable;
+      await begin({ kind: "dtr", employee: employeeId, email: values.email, periods: availableKeys });
     } catch (error) {
+      const code = error.response?.data?.code;
       if (
         error.response?.status === 429 ||
-        error.response?.data?.code === "REQUEST_LIMIT_REACHED"
+        error.response?.status === 400 ||
+        code === "REQUEST_LIMIT_REACHED" ||
+        code === "TOO_MANY_MONTHS"
       ) {
         swalWarning(
           error.response?.data?.message ||
@@ -253,12 +229,20 @@ const RequestDTRClient = () => {
             <ul className="rq-aside__list">
               <li>
                 <CheckCircleOutlined className="rq-aside__check" />
-                <span>Search by employee ID or name — no account required.</span>
+                <span>Enter your full employee ID or full name — no account required.</span>
+              </li>
+              <li>
+                <CheckCircleOutlined className="rq-aside__check" />
+                <span>Request several months in a single submission.</span>
+              </li>
+              <li>
+                <CheckCircleOutlined className="rq-aside__check" />
+                <span>A one-time code sent to your email confirms it&apos;s you.</span>
               </li>
               <li>
                 <CheckCircleOutlined className="rq-aside__check" />
                 <span>
-                  Availability is checked against encoded biometrics before your
+                  Each month is checked against encoded biometrics before your
                   request is filed.
                 </span>
               </li>
@@ -319,35 +303,46 @@ const RequestDTRClient = () => {
                 requiredMark={false}
               >
                 <Form.Item
-                  label="Employee ID or Name"
-                  name="employeeId"
-                  rules={[{ required: true, message: "Employee ID is required" }]}
+                  label="Employee ID or full name"
+                  name="employeeQuery"
+                  rules={[
+                    { required: true, message: "Enter your employee ID or full name" },
+                    {
+                      validator: () =>
+                        employee
+                          ? Promise.resolve()
+                          : Promise.reject(new Error("We need an exact match to confirm it's you")),
+                      validateTrigger: "onSubmit",
+                    },
+                  ]}
+                  validateTrigger={["onChange", "onSubmit"]}
                 >
-                  <AutoComplete
-                    options={empOptions}
-                    onSearch={handleEmpSearch}
-                    onSelect={(val, option) => {
-                      form.setFieldValue("employeeId", option.label || val);
-                    }}
-                    placeholder="e.g. 03-0946 or Juan"
-                    allowClear
-                    notFoundContent={empSearching ? "Searching…" : "No matches"}
-                    filterOption={false}
-                    getPopupContainer={(trigger) => trigger.parentNode}
-                  />
+                  <EmployeeIdentityField onResolved={setEmployee} />
                 </Form.Item>
 
                 <Form.Item
-                  label="DTR Month"
-                  name="month"
-                  rules={[{ required: true, message: "Please select a month" }]}
+                  label="DTR Month(s)"
+                  name="months"
+                  rules={[
+                    { required: true, message: "Please select at least one month" },
+                    {
+                      validator: (_, v) =>
+                        Array.isArray(v) && v.length > MAX_MONTHS
+                          ? Promise.reject(new Error(`Select up to ${MAX_MONTHS} months`))
+                          : Promise.resolve(),
+                    },
+                  ]}
                   className="responsive-month-picker-item"
+                  extra={`Pick one or several months (up to ${MAX_MONTHS}). Each month is sent as its own DTR.`}
                 >
                   <DatePicker
                     picker="month"
+                    multiple
+                    maxTagCount="responsive"
+                    disabledDate={(d) => d && d.isAfter(dayjs(), "month")}
                     style={{ width: "100%" }}
                     allowClear
-                    placeholder="Select DTR month"
+                    placeholder="Select one or more DTR months"
                     placement="bottomLeft"
                     inputReadOnly
                     suffixIcon={<CalendarOutlined />}
@@ -422,13 +417,49 @@ const RequestDTRClient = () => {
           ]}
           width={isMobile ? "95vw" : 480}
         >
-          {resultStatus === "success" ? (
+          {result.status === "held" ? (
+            <Result
+              icon={<SafetyCertificateOutlined style={{ color: "#faad14" }} />}
+              title="Request received — pending verification"
+              subTitle={`Your DTR request for ${result.submitted.join(", ")} was received.`}
+              extra={
+                <div className="rq-result-steps">
+                  <Typography.Paragraph style={{ marginBottom: 6 }}>
+                    To protect your records, HR will confirm that this email address belongs to you before
+                    the DTR is sent.
+                  </Typography.Paragraph>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    This can take a little longer. To avoid it next time, use the email address HR already has
+                    on file for you.
+                  </Typography.Text>
+                </div>
+              }
+            />
+          ) : result.status === "success" ? (
             <Result
               icon={<CheckCircleOutlined style={{ color: "#52c41a" }} />}
               title="Request Submitted!"
-              subTitle={`Your DTR request for ${resultMonth} has been sent to HR.`}
+              subTitle={
+                result.submitted.length
+                  ? `Your DTR request for ${result.submitted.join(", ")} has been sent to HR.`
+                  : "These months already have a pending request with HR."
+              }
               extra={
                 <div className="rq-result-steps">
+                  {(result.pending.length > 0 || result.unavailable.length > 0) && (
+                    <div style={{ marginBottom: 12, textAlign: "left" }}>
+                      {result.pending.length > 0 && (
+                        <Typography.Paragraph style={{ marginBottom: 6 }}>
+                          <strong>Already pending:</strong> {result.pending.join(", ")}
+                        </Typography.Paragraph>
+                      )}
+                      {result.unavailable.length > 0 && (
+                        <Typography.Paragraph type="warning" style={{ marginBottom: 0 }}>
+                          <strong>Not yet encoded (not filed):</strong> {result.unavailable.join(", ")}
+                        </Typography.Paragraph>
+                      )}
+                    </div>
+                  )}
                   <Typography.Title level={5} style={{ margin: 0 }}>
                     What happens next?
                   </Typography.Title>
@@ -458,7 +489,7 @@ const RequestDTRClient = () => {
             <Result
               icon={<CloseCircleOutlined style={{ color: "#ff4d4f" }} />}
               title="DTR Not Yet Available"
-              subTitle={`The DTR data for ${resultMonth} has not been encoded yet.`}
+              subTitle={`The DTR data for ${result.unavailable.join(", ")} has not been encoded yet.`}
               extra={
                 <Typography.Text type="secondary">
                   Please try again once the biometrics for this period have been
@@ -469,6 +500,8 @@ const RequestDTRClient = () => {
             />
           )}
         </Modal>
+
+        <EmailCodeModal {...modalProps} />
 
         {/* VERA on the portal: explains how to submit a request and what to
             expect. The server serves this surface a separate, deliberately

@@ -721,6 +721,92 @@
   font-weight: 600;
 }
 
+.pdemo-approved-msg { max-width: 260px; line-height: 1.5; }
+
+/* Step 02: the one matching employee (never a list of others) and month chips */
+.pdemo-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 3px 10px;
+  border-radius: 100px;
+  background: rgba(82,196,26,0.1);
+  border: 1px solid rgba(82,196,26,0.3);
+  color: #389e0d;
+  font-size: 11.5px;
+  font-weight: 600;
+  animation: popIn 0.35s 1.1s cubic-bezier(0.34,1.56,0.64,1) both;
+}
+.pdemo-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pdemo-chip {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(22,119,255,0.08);
+  border: 1px solid rgba(22,119,255,0.3);
+  color: var(--c-navy);
+  font-size: 12px;
+  font-weight: 600;
+  animation: popIn 0.3s 1.4s cubic-bezier(0.34,1.56,0.64,1) both;
+}
+.pdemo-chip--late { animation-delay: 1.8s; }
+
+/* Step 03: the emailed one-time code */
+.pdemo-verify { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 4px 0; }
+.pdemo-hint { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #595959; }
+.pdemo-hint .anticon { color: var(--c-blue); }
+.pdemo-code { display: flex; gap: 6px; }
+.pdemo-code span {
+  width: 30px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--c-border);
+  border-radius: 7px;
+  background: #fafbfc;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--c-navy);
+  animation: pdemoDigit 0.25s ease-out both;
+}
+@keyframes pdemoDigit {
+  from { opacity: 0; transform: translateY(-4px); border-color: var(--c-blue); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* "Open the Request Portal" under the portal checklist */
+.land-portal-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 28px;
+  padding: 12px 22px;
+  border-radius: 8px;
+  background: var(--c-blue);
+  color: #fff !important;
+  font-size: 14.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: transform 0.2s, box-shadow 0.2s, background 0.2s;
+}
+.land-portal-cta:hover {
+  background: #0958d9;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(22,119,255,0.4);
+}
+.land-portal-cta:hover .anticon { transform: translateX(3px); }
+.land-portal-cta .anticon { transition: transform 0.2s; }
+.land-portal-cta:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.land-hero-btn-link { display: inline-flex; }
+
+@media (max-width: 480px) {
+  .pdemo-code span { width: 26px; height: 32px; font-size: 14px; }
+  .land-portal-cta { width: 100%; justify-content: center; }
+  .land-hero-btn-link, .land-hero-btn-link .ant-btn { width: 100%; }
+}
+
 /* ── ABOUT ───────────────────────────────────────────────────────── */
 .land-about { background: var(--c-bg); padding: clamp(28px, 4.5vw, 52px) clamp(16px, 3vw, 32px); }
 .land-about-inner { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(24px, 5vw, 64px); align-items: start; }

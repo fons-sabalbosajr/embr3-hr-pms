@@ -648,3 +648,12 @@
   display: inline-block;
   max-width: 220px;
 }
+
+/* Payroll Summary: add / edit override panel above the overrides table. */
+.payroll-override-panel {
+  border: 1px solid var(--app-border-color, #e3e9f1);
+  background: var(--app-surface-hover-bg, #f7f9fc);
+  border-radius: 8px;
+  padding: 10px 12px 6px;
+  margin-bottom: 10px;
+}

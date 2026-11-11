@@ -22,6 +22,8 @@ import {
   payrollSummary,
   premiumReport,
   salaryEquivalenceReport,
+  setPayrollRemarks,
+  setEmployeeDeduction,
 } from "../controllers/payrollController.js";
 
 const router = express.Router();
@@ -62,6 +64,16 @@ router.delete("/computations/:id", canProcess, deleteComputation);
 router.post("/computations/:id/override", canProcess, setPayrollOverride);
 router.delete("/computations/:id/override/:field", canProcess, clearPayrollOverride);
 router.delete("/computations/:id/override", canProcess, clearPayrollOverride);
+
+// ── Payroll Summary edits ────────────────────────────────────────────────────
+router.put("/computations/:id/remarks", canProcess, setPayrollRemarks);
+// Writes the employee's standing deduction record, so it needs the same
+// permission as the Deductions page.
+router.put(
+  "/employee/:employeeId/deduction",
+  requirePermissions(["canChangeDeductions"]),
+  setEmployeeDeduction
+);
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 router.post("/computations/:id/review", canProcess, reviewPayroll);

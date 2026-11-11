@@ -9,12 +9,20 @@ import {
   updateDTRRequest,
   deleteDTRRequest,
   sendDTREmail,
+  releaseDTRRequest,
+  sendDTRBatch,
 } from "../controllers/dtrRequestController.js";
 
 const router = express.Router();
 
-// Public create endpoint (can be called by landing or public form)
-router.post("/", createDTRRequest);
+// HR / back-office create. The public portal does NOT use this: it files
+// through /api/portal/verify, which first proves the requester owns the email
+// (one-time code) and lets VERA hold a request whose email looks wrong.
+router.post("/", verifyToken, requirePermissions(["canProcessDTR"]), createDTRRequest);
+// Send every month of a request in one email (PDFs generated in the browser).
+router.post("/send-batch", verifyToken, requirePermissions(["canProcessDTR"]), sendDTRBatch);
+// Release a request VERA held because its email may not be the employee's.
+router.put("/:id/release", verifyToken, requirePermissions(["canProcessDTR"]), releaseDTRRequest);
 // Admin endpoints
 router.get("/", verifyToken, requirePermissions(["canViewDTR"]), getDTRRequests);
 router.put(

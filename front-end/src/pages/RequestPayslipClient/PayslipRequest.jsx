@@ -6,7 +6,6 @@ import {
   Form,
   Input,
   DatePicker,
-  AutoComplete,
   ConfigProvider,
   theme,
 } from "antd";
@@ -18,6 +17,10 @@ import axiosInstance from "../../api/axiosInstance";
 import "../requestPortal.css";
 import "./paysliprequest.css";
 import VeraChat from "../../components/Vera/VeraChat";
+import InstantPayslipModal from "./InstantPayslipModal";
+import EmployeeIdentityField from "../../components/RequestPortal/EmployeeIdentityField";
+import EmailCodeModal from "../../components/RequestPortal/EmailCodeModal";
+import usePortalVerification from "../../components/RequestPortal/usePortalVerification";
 import dayjs from "dayjs";
 import {
   CalendarOutlined,
@@ -29,6 +32,9 @@ import {
 } from "@ant-design/icons";
 
 const { Title } = Typography;
+
+/** Most months one submission may cover; the server enforces the same cap. */
+const MAX_MONTHS = 12;
 
 /** Formats a published cut-off record into a single readable range. */
 const formatCutoffRange = (record) => {
@@ -45,68 +51,58 @@ const PayslipRequest = () => {
   const [submitting, setSubmitting] = useState(false);
   const [latestCutoff, setLatestCutoff] = useState(null);
   const [cutoffLoading, setCutoffLoading] = useState(true);
-  const [empOptions, setEmpOptions] = useState([]);
-  const [empSearching, setEmpSearching] = useState(false);
-  const empSearchRef = React.useRef();
+  // The employee confirmed by an exact ID / full-name match ({ empId, name }).
+  const [employee, setEmployee] = useState(null);
+  // Payslip self-service: { codeId, periods, pending } once VERA offers it.
+  const [selfServiceOn, setSelfServiceOn] = useState(false);
+  const [instantOffer, setInstantOffer] = useState(null);
 
-  const buildEmpIdVariants = (q) => {
-    const suggestions = new Set();
-    const raw = (q || "").trim();
-    if (!raw) return [];
-    if (raw.includes("-")) {
-      const [a, b = ""] = raw.split("-");
-      if (b && /^\d+$/.test(b) && b.length < 4) {
-        suggestions.add(`${a}-${b.padStart(4, "0")}`);
-      }
-      suggestions.add(raw.replace(/-/g, ""));
-    } else if (/^\d+$/.test(raw) && raw.length > 2) {
-      const a = raw.slice(0, 2);
-      const b = raw.slice(2);
-      suggestions.add(`${a}-${b.padStart(4, "0")}`);
-    }
-    return Array.from(suggestions).slice(0, 3);
-  };
+  useEffect(() => {
+    axiosInstance
+      .get("/payslip-requests/self-service/status")
+      .then((r) => setSelfServiceOn(!!r.data?.enabled))
+      .catch(() => {});
+  }, []);
 
-  const handleEmpSearch = (value) => {
-    if (empSearchRef.current) clearTimeout(empSearchRef.current);
-    if (!value || value.length < 2) {
-      setEmpOptions([]);
-      return;
-    }
-    empSearchRef.current = setTimeout(async () => {
-      try {
-        setEmpSearching(true);
-        const { data } = await axiosInstance.get(`/employees/public/search`, {
-          params: { q: value },
-        });
-        const rows = data?.data || [];
-        if (rows.length > 0) {
-          setEmpOptions(
-            rows.map((r) => ({
-              value: r.empId,
-              label: `${r.empId} — ${r.name}`,
-            }))
-          );
-        } else {
-          const variants = buildEmpIdVariants(value);
-          setEmpOptions(
-            variants.length
-              ? variants.map((v) => ({ value: v, label: `Try: ${v}` }))
-              : []
-          );
-        }
-      } catch (_) {
-        const variants = buildEmpIdVariants(value);
-        setEmpOptions(
-          variants.length
-            ? variants.map((v) => ({ value: v, label: `Try: ${v}` }))
-            : []
+  // Step two: the email code. The request is filed only once it is verified.
+  const { begin, modalProps } = usePortalVerification({
+    onFiled: (data) => {
+      const label = (p) => dayjs(`${p}-01`).format("MMMM YYYY");
+      const created = data?.createdPeriods || [];
+      const pending = data?.pendingPeriods || [];
+      const instant = data?.instant;
+      if (data?.onHold) {
+        swalWarning(
+          `Your request for ${created.map(label).join(", ")} was received. To protect your payslip, HR will ` +
+            "confirm that this email address belongs to you before sending it. Using the email HR already has " +
+            "on file for you avoids this step."
         );
-      } finally {
-        setEmpSearching(false);
+      } else if (instant?.available && instant.codeId) {
+        // VERA found the record complete: offer the instant download.
+        const ready = instant.periods || [];
+        setInstantOffer({
+          codeId: instant.codeId,
+          periods: ready,
+          // Months filed now that VERA could not clear: HR emails those as usual.
+          others: created.filter((p) => !ready.includes(p)),
+          pending,
+        });
+      } else if (created.length) {
+        swalSuccess(
+          `Payslip request submitted for ${created.map(label).join(", ")}. ` +
+            "A confirmation email has been sent to your inbox." +
+            (pending.length ? ` Already pending with HR: ${pending.map(label).join(", ")}.` : "")
+        );
+      } else {
+        swalWarning(
+          `${pending.map(label).join(", ")} already ${pending.length === 1 ? "has a" : "have"} pending ` +
+            "request with HR. Please wait for it to be processed."
+        );
       }
-    }, 250);
-  };
+      form.resetFields();
+      setEmployee(null);
+    },
+  });
 
   // Load latest encoded biometrics (DTR cut-off) for quick visibility
   useEffect(() => {
@@ -143,9 +139,12 @@ const PayslipRequest = () => {
     if (submitting) return; // prevent double submit
     setSubmitting(true);
     try {
-      // Extract empId from display string ("03-0946 — Name" → "03-0946")
-      const rawEmpId = (values.employeeId || "").split("\u2014")[0].trim();
-      const employeeId = rawEmpId || values.employeeId;
+      if (!employee?.empId) {
+        swalWarning("Enter your complete employee ID or full name so we can confirm it's you.");
+        setSubmitting(false);
+        return;
+      }
+      const employeeId = employee.empId;
 
       // Support one or many selected months → submit as a `periods` array.
       const selectedMonths = Array.isArray(values.months)
@@ -162,41 +161,26 @@ const PayslipRequest = () => {
         setSubmitting(false);
         return;
       }
-
-      const response = await axiosInstance.post("/payslip-requests", {
-        employeeId: employeeId,
-        periods,
-        email: values.email,
-      });
-
-      if (response.data?.success) {
-        const count = response.data?.createdCount ?? periods.length;
-        swalSuccess(
-          `Payslip request submitted for ${count} month${count !== 1 ? "s" : ""}! ` +
-            "A confirmation email has been sent to your inbox."
-        );
-        form.resetFields();
-      } else {
-        // Handle limit reached or general failure
-        const msg =
-          response.data?.message || "Failed to submit payslip request.";
-        if (
-          response.status === 429 ||
-          response.data?.code === "REQUEST_LIMIT_REACHED"
-        ) {
-          swalWarning(msg);
-        } else {
-          swalError(msg);
-        }
+      if (periods.length > MAX_MONTHS) {
+        swalWarning(`You can request up to ${MAX_MONTHS} months at a time.`);
+        setSubmitting(false);
+        return;
       }
+
+      // Email a code to the address given; the months are filed once it is
+      // entered (see usePortalVerification → onFiled above).
+      await begin({ kind: "payslip", employee: employeeId, email: values.email, periods });
     } catch (error) {
+      const code = error.response?.data?.code;
       if (
         error.response?.status === 429 ||
-        error.response?.data?.code === "REQUEST_LIMIT_REACHED"
+        error.response?.status === 400 ||
+        code === "REQUEST_LIMIT_REACHED" ||
+        code === "TOO_MANY_MONTHS"
       ) {
         swalWarning(
           error.response?.data?.message ||
-            "You already have 3 pending requests. Please wait for HR verification."
+            "You already have pending requests. Please wait for HR verification."
         );
       } else {
         swalError("An error occurred while submitting the request.");
@@ -243,16 +227,25 @@ const PayslipRequest = () => {
             <ul className="rq-aside__list">
               <li>
                 <CheckCircleOutlined className="rq-aside__check" />
-                <span>Select multiple months in a single submission.</span>
+                <span>Select up to {MAX_MONTHS} months in a single submission.</span>
               </li>
               <li>
                 <CheckCircleOutlined className="rq-aside__check" />
-                <span>Search by employee ID or name — no account required.</span>
+                <span>Enter your full employee ID or full name — no account required.</span>
               </li>
               <li>
                 <CheckCircleOutlined className="rq-aside__check" />
-                <span>Up to 3 pending requests at a time per employee.</span>
+                <span>A one-time code sent to your email confirms it&apos;s you.</span>
               </li>
+              {selfServiceOn && (
+                <li>
+                  <CheckCircleOutlined className="rq-aside__check" />
+                  <span>
+                    If your record is complete, VERA lets you download the payslip right away — use the
+                    email address HR already has for you.
+                  </span>
+                </li>
+              )}
             </ul>
 
             {/* Latest encoded biometrics — loading / ready / empty */}
@@ -306,22 +299,21 @@ const PayslipRequest = () => {
                 requiredMark={false}
               >
                 <Form.Item
-                  label="Employee ID or Name"
-                  name="employeeId"
-                  rules={[{ required: true, message: "Employee ID is required" }]}
+                  label="Employee ID or full name"
+                  name="employeeQuery"
+                  rules={[
+                    { required: true, message: "Enter your employee ID or full name" },
+                    {
+                      validator: () =>
+                        employee
+                          ? Promise.resolve()
+                          : Promise.reject(new Error("We need an exact match to confirm it's you")),
+                      validateTrigger: "onSubmit",
+                    },
+                  ]}
+                  validateTrigger={["onChange", "onSubmit"]}
                 >
-                  <AutoComplete
-                    options={empOptions}
-                    onSearch={handleEmpSearch}
-                    onSelect={(val, option) => {
-                      form.setFieldValue("employeeId", option.label || val);
-                    }}
-                    placeholder="e.g. 03-0946 or Juan"
-                    allowClear
-                    notFoundContent={empSearching ? "Searching…" : "No matches"}
-                    filterOption={false}
-                    getPopupContainer={(trigger) => trigger.parentNode}
-                  />
+                  <EmployeeIdentityField onResolved={setEmployee} />
                 </Form.Item>
 
                 <Form.Item
@@ -329,14 +321,21 @@ const PayslipRequest = () => {
                   name="months"
                   rules={[
                     { required: true, message: "Please select at least one month" },
+                    {
+                      validator: (_, v) =>
+                        Array.isArray(v) && v.length > MAX_MONTHS
+                          ? Promise.reject(new Error(`Select up to ${MAX_MONTHS} months`))
+                          : Promise.resolve(),
+                    },
                   ]}
                   className="responsive-month-picker-item"
-                  extra="You can request more than one month in a single submission."
+                  extra={`Pick one or several months (up to ${MAX_MONTHS}) in a single submission.`}
                 >
                   <DatePicker
                     picker="month"
                     multiple
                     maxTagCount="responsive"
+                    disabledDate={(d) => d && d.isAfter(dayjs(), "month")}
                     style={{ width: "100%" }}
                     allowClear
                     placeholder="Select one or more payslip months"
@@ -397,6 +396,9 @@ const PayslipRequest = () => {
             </div>
           </Card>
         </div>
+
+        <EmailCodeModal {...modalProps} />
+        <InstantPayslipModal offer={instantOffer} onClose={() => setInstantOffer(null)} />
 
         {/* VERA on the portal — see RequestDTRClient for the security posture. */}
         <VeraChat variant="public" />
