@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-11-30
+
 ### Added
 - Christmas decorations, shown automatically from Dec 1 to Jan 6
   (Asia/Manila): snow falling in the sider, a Santa hat on the EMB logo, a
@@ -19,6 +21,11 @@ All notable changes to this project are documented here. Format follows
 - Dependency `react-snowfall` pinned at exactly `2.4.0` (one dependency, no
   install scripts), lazy-loaded so it is only downloaded in season. All other
   artwork is inline SVG in `components/Holiday/`.
+
+### Fixed
+- CI: the server test step ran out of memory near the end of the suite on
+  some runs (one process, ~2 GB heap), which failed `main` and would have
+  blocked tagged deploys. The step now runs with a 4 GB Node heap limit.
 
 ## [1.5.0] - 2026-11-11
 
@@ -477,7 +484,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.3.1...v1.4.0

@@ -36,7 +36,13 @@ jobs:
           key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('server/package-lock.json') }}
 
       - run: npm ci
+      # The whole suite runs in one process (--runInBand, shared in-memory
+      # MongoDB) and its heap reaches ~2 GB, so some runs hit Node's default
+      # limit and crashed with "JavaScript heap out of memory" after every
+      # suite had passed. Hosted runners have 16 GB; give Jest 4 GB.
       - run: npm test
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
 
   front-end:
     name: Front-end lint & build
