@@ -117,6 +117,9 @@ const settingsSchema = new mongoose.Schema({
     themeColor: { type: String, default: "#1890ff" }, // Ant Design's default primary color
     headerColor: { type: String, default: "#ffffff" }, // Page header background
     siderColor: { type: String, default: "#001529" }, // Sider background (AntD default dark)
+    // Christmas decorations (sider snow, header parols, sign-in page). They only
+    // show from Dec 1 to Jan 6 (Asia/Manila); this switch turns them off entirely.
+    holidayDecorEnabled: { type: Boolean, default: true },
   },
 
   // Maintenance mode (general — blocks entire app for non-developers)

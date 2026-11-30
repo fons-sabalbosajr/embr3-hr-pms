@@ -3644,6 +3644,18 @@ const DevSettings = () => {
                 <ColorPicker format="hex" showText />
               </Form.Item>
             </Col>
+            <Col xs={24} sm={12} md={8}>
+              <Form.Item
+                name={["general", "holidayDecorEnabled"]}
+                label="Christmas decorations"
+                valuePropName="checked"
+                initialValue={true}
+                extra="Snow in the sidebar, parols in the header and a decorated sign-in page. Shows only from Dec 1 to Jan 6."
+                style={{ marginBottom: 0 }}
+              >
+                <Switch checkedChildren="On" unCheckedChildren="Off" />
+              </Form.Item>
+            </Col>
           </Row>
         </Section>
 

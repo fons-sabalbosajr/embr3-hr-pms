@@ -4,6 +4,8 @@ import bgImage from "../../assets/bgemb.webp";
 import emblogo from "../../assets/emblogo.svg";
 import bagongPilipinas from "../../assets/bagongpilipinas.webp";
 import "./authShell.css";
+import { AuthHolidayDecor } from "../Holiday/HolidayDecor";
+import { useHolidayOn } from "../Holiday/useHolidayOn";
 
 /**
  * Shared frame for every sign-in / account-recovery page: Sign In & Register,
@@ -21,10 +23,14 @@ import "./authShell.css";
  *   children  the card body
  *   footer    small row under the card (links)
  */
-const AuthShell = ({ eyebrow, title, subtitle, points = [], above, children, footer }) => (
-  <div className="as-root theme-exempt">
+const AuthShell = ({ eyebrow, title, subtitle, points = [], above, children, footer }) => {
+  // Christmas decorations, Dec 1 – Jan 6, unless switched off in Settings.
+  const holidayOn = useHolidayOn();
+  return (
+  <div className={`as-root theme-exempt${holidayOn ? " holiday-on" : ""}`}>
     <div className="as-bg" style={{ backgroundImage: `url(${bgImage})` }} aria-hidden="true" />
     <div className="as-glow" aria-hidden="true" />
+    {holidayOn && <AuthHolidayDecor />}
 
     <div className="as-shell">
       <aside className="as-aside">
@@ -65,6 +71,7 @@ const AuthShell = ({ eyebrow, title, subtitle, points = [], above, children, foo
       </main>
     </div>
   </div>
-);
+  );
+};
 
 export default AuthShell;
