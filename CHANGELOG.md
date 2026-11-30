@@ -6,6 +6,20 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+- Christmas decorations, shown automatically from Dec 1 to Jan 6
+  (Asia/Manila): snow falling in the sider, a Santa hat on the EMB logo, a
+  garland under the logo, and parols (star, capiz and Pampanga-style) hanging in
+  the header's empty middle. The sign-in and account-recovery pages (AuthShell)
+  get snow, hanging parols, a Santa hat on the EMB logo and a garland on the
+  card. Same design as EMBR3 ESWMP.
+- Settings › Application Settings › Appearance: "Christmas decorations" switch
+  (`general.holidayDecorEnabled`, default on), served to the sign-in pages by
+  the public `GET /api/public/holiday-decor` (returns only `{ enabled }`).
+- Dependency `react-snowfall` pinned at exactly `2.4.0` (one dependency, no
+  install scripts), lazy-loaded so it is only downloaded in season. All other
+  artwork is inline SVG in `components/Holiday/`.
+
 ## [1.5.0] - 2026-11-11
 
 ### Added

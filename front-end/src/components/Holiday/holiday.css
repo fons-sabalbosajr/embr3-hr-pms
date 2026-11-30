@@ -1,0 +1,250 @@
+/* Christmas decorations for the admin and SLF Portal sider and header.
+   Every piece is decorative only: no pointer events, hidden from screen readers. */
+
+/* Sider containers get `isolation: isolate` (set inline where the layer is used)
+   so this layer's negative z-index sits above the sider background but below
+   the logo and menu. */
+.holiday-sider-layer {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.holiday-snow {
+  position: absolute;
+  inset: 0;
+}
+
+.holiday-drift {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 56px;
+}
+
+.holiday-drift svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.holiday-logo {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  vertical-align: middle;
+}
+
+.holiday-hat {
+  position: absolute;
+  width: 78%;
+  left: 38%;
+  top: -42%;
+  transform: rotate(18deg);
+  pointer-events: none;
+}
+
+.holiday-garland {
+  display: block;
+  width: 100%;
+  height: 14px;
+  margin-top: -7px;
+  margin-bottom: -7px;
+  pointer-events: none;
+  position: relative;
+}
+
+/* Header lanterns: take only the header's leftover width (basis 0, min-width 0)
+   so they can never push the buttons onto a second row. */
+.holiday-lanterns {
+  flex: 1 1 0;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.holiday-lantern {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+  transform-origin: 50% 0;
+  animation: holiday-sway 3.8s ease-in-out infinite;
+}
+
+.holiday-lantern-cord {
+  width: 1.5px;
+  flex: none;
+  background: #9c7c45;
+}
+
+[data-theme="dark"] .holiday-lantern-cord {
+  background: #a88b55;
+}
+
+.holiday-lantern svg {
+  display: block;
+  overflow: visible;
+}
+
+.holiday-lantern-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 30%;
+  width: 44px;
+  height: 44px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 209, 102, 0.38), rgba(255, 209, 102, 0) 70%);
+  z-index: -1;
+}
+
+.holiday-chase {
+  animation: holiday-chase 2.4s linear infinite;
+}
+
+@keyframes holiday-sway {
+  0%, 100% { transform: rotate(-3.5deg); }
+  50% { transform: rotate(3.5deg); }
+}
+
+@keyframes holiday-chase {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .holiday-lantern,
+  .holiday-chase {
+    animation: none;
+  }
+}
+
+
+/* ── Sign-in pages (AuthShell + AuthHolidayDecor) ──────── */
+/* Above the photo and glow, below .as-shell (z-index 1). */
+.as-holiday {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.as-holiday-snow {
+  position: fixed;
+  inset: 0;
+}
+
+.as-holiday-parols {
+  position: absolute;
+  top: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 28px;
+}
+
+.as-holiday-parols-left {
+  left: clamp(12px, 3vw, 56px);
+}
+
+.as-holiday-parols-right {
+  right: clamp(12px, 3vw, 56px);
+}
+
+.as-holiday-cord {
+  height: var(--cord);
+  background: rgba(214, 186, 130, 0.75);
+}
+
+.as-holiday-parol .holiday-lantern-glow {
+  width: 70px;
+  height: 70px;
+}
+
+@media (max-width: 1400px) {
+  .as-holiday-parols-left .as-holiday-parol:nth-child(3),
+  .as-holiday-parols-right .as-holiday-parol:nth-child(1) {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .as-holiday-parols-left .as-holiday-parol:nth-child(2),
+  .as-holiday-parols-right .as-holiday-parol:nth-child(2) {
+    display: none;
+  }
+}
+
+/* Phones: one small parol per corner, short cord. */
+@media (max-width: 576px) {
+  .as-holiday-parol {
+    --cord: 10px !important;
+    scale: 0.72;
+  }
+  .as-holiday-parols-left {
+    left: 2px;
+  }
+  .as-holiday-parols-right {
+    right: 2px;
+  }
+}
+
+/* Santa hat on the EMB logo in the brand row. */
+.as-root.holiday-on .as-brand__logos {
+  position: relative;
+}
+
+.as-root.holiday-on .as-brand__logos::before {
+  content: "";
+  position: absolute;
+  width: 36px;
+  height: 31px;
+  left: 22px;
+  top: -17px;
+  transform: rotate(18deg);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 56'%3E%3Cpath d='M8 44 C14 22 30 6 46 8 C54 9 58 18 56 26 C52 20 46 18 42 22 C38 30 40 38 40 44 Z' fill='%23d62828'/%3E%3Cpath d='M40 44 C40 36 38 28 44 22 C48 19 52 21 55 25' fill='none' stroke='%239e1b1b' stroke-width='1.5' opacity='.6'/%3E%3Crect x='4' y='40' width='42' height='11' rx='5.5' fill='%23fff'/%3E%3Ccircle cx='56' cy='28' r='6.5' fill='%23fff'/%3E%3C/svg%3E") center / contain no-repeat;
+  pointer-events: none;
+  z-index: 1;
+}
+
+@media (max-width: 480px) {
+  .as-root.holiday-on .as-brand__logos::before {
+    width: 30px;
+    height: 26px;
+    left: 18px;
+    top: -14px;
+  }
+}
+
+/* Garland along the card's top edge, inside the rounded corners. Skipped when
+   an announcement sits on top of the card (the joined variant). */
+.as-root.holiday-on .as-card:not(.as-card--joined) {
+  position: relative;
+}
+
+.as-root.holiday-on .as-card:not(.as-card--joined)::after {
+  content: "";
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  top: -7px;
+  height: 14px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 480 14' preserveAspectRatio='none'%3E%3Cpath d='M0 4 Q 15 12 30 4 T 60 4 T 90 4 T 120 4 T 150 4 T 180 4 T 210 4 T 240 4 T 270 4 T 300 4 T 330 4 T 360 4 T 390 4 T 420 4 T 450 4 T 480 4' stroke='%232f6b3a' stroke-width='3.4' fill='none' stroke-linecap='round'/%3E%3Cpath d='M0 4 Q 15 12 30 4 T 60 4 T 90 4 T 120 4 T 150 4 T 180 4 T 210 4 T 240 4 T 270 4 T 300 4 T 330 4 T 360 4 T 390 4 T 420 4 T 450 4 T 480 4' stroke='%234e9a5b' stroke-width='1' stroke-dasharray='1 3' fill='none'/%3E%3Ccircle cx='15' cy='9' r='2.4' fill='%23d62828'/%3E%3Ccircle cx='45' cy='9' r='2.4' fill='%23ffd166'/%3E%3Ccircle cx='75' cy='9' r='2.4' fill='%234cc9f0'/%3E%3Ccircle cx='105' cy='9' r='2.4' fill='%23ffd166'/%3E%3Ccircle cx='135' cy='9' r='2.4' fill='%23d62828'/%3E%3Ccircle cx='165' cy='9' r='2.4' fill='%23ffd166'/%3E%3Ccircle cx='195' cy='9' r='2.4' fill='%234cc9f0'/%3E%3Ccircle cx='225' cy='9' r='2.4' fill='%23ffd166'/%3E%3Ccircle cx='255' cy='9' r='2.4' fill='%23d62828'/%3E%3Ccircle cx='285' cy='9' r='2.4' fill='%23ffd166'/%3E%3Ccircle cx='315' cy='9' r='2.4' fill='%234cc9f0'/%3E%3Ccircle cx='345' cy='9' r='2.4' fill='%23ffd166'/%3E%3Ccircle cx='375' cy='9' r='2.4' fill='%23d62828'/%3E%3Ccircle cx='405' cy='9' r='2.4' fill='%23ffd166'/%3E%3Ccircle cx='435' cy='9' r='2.4' fill='%234cc9f0'/%3E%3Ccircle cx='465' cy='9' r='2.4' fill='%23ffd166'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* DTRMS sider: the logo sits 10px from the top edge and the sider clips its
+   overflow, so give the Santa hat room above the logo. */
+.sider .logo-container.holiday {
+  padding-top: 22px;
+}

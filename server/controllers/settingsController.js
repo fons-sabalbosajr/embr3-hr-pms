@@ -374,6 +374,17 @@ export const setAttendanceExemptionsSwitch = async (req, res) => {
 //          including the public employee preview). Names are not sensitive.
 // @route   GET /api/public/dtr-form-settings
 // @access  Public
+// Whether the Christmas decorations are switched on. Public because the sign-in
+// pages show them before anyone logs in; it exposes nothing but this one flag.
+export const getPublicHolidayDecor = async (req, res) => {
+  try {
+    const s = await Settings.getSingleton();
+    res.status(200).json({ enabled: s?.general?.holidayDecorEnabled !== false });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to load holiday decoration setting" });
+  }
+};
+
 export const getPublicDtrFormSettings = async (req, res) => {
   try {
     const s = await Settings.getSingleton();

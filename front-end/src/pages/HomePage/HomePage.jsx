@@ -56,6 +56,8 @@ import useDemoMode from "../../hooks/useDemoMode";
 import useAuth from "../../hooks/useAuth";
 import { secureStore, secureGet } from "../../../utils/secureStorage";
 import emblogo from "../../assets/emblogo.svg";
+import { HeaderLanterns, HolidayGarland, HolidayLogo, HolidaySiderLayer } from "../../components/Holiday/HolidayDecor";
+import { useHolidayOn } from "../../components/Holiday/useHolidayOn";
 import AppVersionBadge from "../../components/common/AppVersionBadge";
 import { suspensionLabel } from "../../utils/suspensionLabel";
 import axiosInstance from "../../api/axiosInstance";
@@ -124,6 +126,8 @@ const HomePage = () => {
   const navigate = useNavigate();
   const { hasAccess } = useAuth();
   const { user, logout, hasPermission } = useAuth();
+  // Christmas decorations, Dec 1 – Jan 6, unless switched off in Settings.
+  const holidayOn = useHolidayOn();
   const [collapsed, setCollapsed] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
@@ -2408,16 +2412,23 @@ const HomePage = () => {
           if (broken) setCollapsed(true);
         }}
         className="sider"
-        style={{ background: "var(--app-sider-bg, #001529)" }}
+        // `isolation` keeps the holiday snow layer behind the logo and menu.
+        style={{ background: "var(--app-sider-bg, #001529)", isolation: "isolate" }}
       >
-        <div className={`logo-container ${collapsed ? "collapsed" : ""}`}>
+        {holidayOn && <HolidaySiderLayer />}
+        <div className={`logo-container ${collapsed ? "collapsed" : ""}${holidayOn ? " holiday" : ""}`}>
           <Tooltip title="EMBR3 DTR Management System" placement="right">
-            <img src={emblogo} alt="EMB Logo" className="logo-img" />
+            <span style={{ display: "inline-flex" }}>
+              <HolidayLogo on={holidayOn}>
+                <img src={emblogo} alt="EMB Logo" className="logo-img" />
+              </HolidayLogo>
+            </span>
           </Tooltip>
           {!collapsed && (
             <span className="logo-text">EMBR3 DTR Management System</span>
           )}
         </div>
+        {holidayOn && <HolidayGarland />}
         {/* Import Biometrics button visibility now also considers demo exposed menus when in demo */}
         {hasPermission(["canManipulateBiometrics"]) &&
           (!isDemoActive ||
@@ -2480,6 +2491,7 @@ const HomePage = () => {
           style={{ background: "var(--app-header-bg, #ffffff)" }}
         >
           <HeaderToday />
+          {holidayOn && <HeaderLanterns height={64} />}
           <div
             className="header-actions"
             style={{
