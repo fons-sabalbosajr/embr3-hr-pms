@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.6.6] - 2026-12-09
+
 ### Changed
 - VERA's System Monitoring reads DTRMS's health numbers with VERA's signature, made with the
   `VERA_SIGNING_SECRET` DTRMS already has for VERA Chat, so no extra key has to be set
@@ -565,7 +567,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.5...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.6...HEAD
+[1.6.6]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.5...v1.6.6
 [1.6.5]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.4...v1.6.5
 [1.6.4]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.3...v1.6.4
 [1.6.3]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.2...v1.6.3
