@@ -7,8 +7,8 @@
  *   <DtrmsVera variant="public" />   public pages (sign-in, requests, payslip…): guest, library answers only
  * The central VERA (embr3-onlinesystems.cloud) answers; DTRMS keeps no AI keys.
  *
- * DTRMS's look: the "Ask VERA" launcher with the animated flame (components/Vera/VeraMark) opens
- * VERA's panel, which takes DTRMS's live colours, header colour, font and light/dark mode. Answers
+ * DTRMS's look: the "Ask VERA" launcher with VERA's bot avatar (VeraBot.jsx: her face shows moods,
+ * her eyes follow the pointer, she smiles on hover and dozes when the page is idle) opens VERA's panel, which takes DTRMS's live colours, header colour, font and light/dark mode. Answers
  * show no sources.
  *
  * front-end/.env.production:
@@ -16,12 +16,13 @@
  * front-end/.env (local development only, a VERA running on your PC):
  *   VITE_VERA_WIDGET_SRC=http://localhost:5000/api/chat/widget.js
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { theme as antdTheme } from "antd";
 import VeraPlugin from "../../vera-plugin/VeraPlugin.jsx";
 import { onVeraOpenChange } from "../../vera-plugin/veraPlugin.js";
-import { VeraFlame, VeraEdgeBeam } from "../Vera/VeraMark";
+import { VeraEdgeBeam } from "../Vera/VeraMark";
+import VeraBot from "./VeraBot";
 import "../Vera/vera.css";
 import useAuth from "../../hooks/useAuth";
 import { useTheme } from "../../context/ThemeContext";
@@ -81,11 +82,21 @@ function openWhenReady(tries = 0) {
   else if (tries < 30) setTimeout(() => openWhenReady(tries + 1), 100);
 }
 
-/** The "Ask VERA" pill: the animated flame inside a border beam, hidden while the panel is open. */
+/** The "Ask VERA" pill: VERA's bot avatar inside a border beam, hidden while the panel is open. */
 function Launcher({ look, sub }) {
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState(false);
+  const [greet, setGreet] = useState("wink"); // she winks when the button appears, then settles
+  const seen = useRef(false);
   useEffect(() => onVeraOpenChange(setOpen), []);
+  useEffect(() => {
+    if (open) return undefined;
+    // First appearance: a wink. After the panel closes: glad to have helped.
+    setGreet(seen.current ? "happy" : "wink");
+    seen.current = true;
+    const t = setTimeout(() => setGreet("neutral"), 2200);
+    return () => clearTimeout(t);
+  }, [open]);
   if (open) return null;
   const { token, dark } = look;
   const mode = dark ? "dark" : "light";
@@ -106,8 +117,8 @@ function Launcher({ look, sub }) {
       }}
     >
       <VeraEdgeBeam radius="pill" pad={6} theme={mode} />
-      <span style={{ position: "relative", zIndex: 1, display: "inline-flex" }}>
-        <VeraFlame size={36} state="burning" theme={mode} glow={false} label="" />
+      <span aria-hidden="true" style={{ position: "relative", zIndex: 1, display: "inline-flex" }}>
+        <VeraBot size={40} mood={hover ? "happy" : greet} theme={mode} />
       </span>
       <span style={{ position: "relative", zIndex: 1, display: "flex", flexDirection: "column", lineHeight: 1.15 }}>
         <span style={{ fontSize: 15, fontWeight: 700, letterSpacing: "-0.01em" }}>Ask VERA</span>

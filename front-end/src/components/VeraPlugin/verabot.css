@@ -1,0 +1,21 @@
+/* VeraBot extras (tear, Zzz, sparkles, thinking dots). Plain CSS so it works on every surface. */
+.verabot { position: relative; display: inline-block; flex: none; line-height: 0; -webkit-tap-highlight-color: transparent; }
+.verabot svg { display: block; overflow: visible; }
+.verabot[data-cursor="pointer"] { cursor: pointer; }
+.verabot-tear { animation: vbTear 1.8s ease-in infinite; transform-box: fill-box; }
+@keyframes vbTear { 0% { transform: translateY(-2px); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(16px); opacity: 0; } }
+.verabot-zzz text { animation: vbZ 2.4s ease-in-out infinite; opacity: 0; transform-box: fill-box; }
+.verabot-zzz text:nth-child(2) { animation-delay: 0.5s; }
+.verabot-zzz text:nth-child(3) { animation-delay: 1s; }
+@keyframes vbZ { 0% { opacity: 0; transform: translate(0, 4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(4px, -6px); } }
+.verabot-sparkle path { animation: vbSpark 1.1s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.verabot-sparkle path:nth-child(2) { animation-delay: 0.3s; }
+.verabot-sparkle path:nth-child(3) { animation-delay: 0.6s; }
+@keyframes vbSpark { 0%, 100% { transform: scale(0.4); opacity: 0.3; } 50% { transform: scale(1.15); opacity: 1; } }
+.verabot-dots circle { animation: vbDot 1.2s ease-in-out infinite; }
+.verabot-dots circle:nth-of-type(2) { animation-delay: 0.2s; }
+.verabot-dots circle:nth-of-type(3) { animation-delay: 0.4s; }
+@keyframes vbDot { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .verabot-tear, .verabot-zzz text, .verabot-sparkle path, .verabot-dots circle { animation: none; opacity: 1; }
+}

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+- The "Ask VERA" button shows VERA's bot avatar (the VERA flame with a face) instead
+  of the plain flame, matching her avatar in the chat window. She winks when the
+  button appears, smiles on hover and after the chat closes, follows the pointer
+  with her eyes and dozes when the page is idle.
+
 ## [1.6.2] - 2026-12-09
 
 ### Fixed
