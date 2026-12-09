@@ -1,6 +1,6 @@
 # DTRMS HR user guide
 
-How-to help for DTRMS (Daily Time Record Management System, EMB Region III HR), for signed-in DTRMS HR staff and operators. Each section answers one question and names the page, tab and buttons to use. Exported from DTRMS server/utils/veraKnowledge.js.
+How-to help for DTRMS (Daily Time Record Management System, EMB Region III HR), for signed-in DTRMS HR staff and operators. Each section answers one question and names the page, tab and buttons to use. Originally exported from the retired built-in VERA (server/utils/veraKnowledge.js); this file is now the source.
 
 ## Navigation
 

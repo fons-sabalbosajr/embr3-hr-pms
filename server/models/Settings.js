@@ -362,65 +362,6 @@ const settingsSchema = new mongoose.Schema({
     updatedAt: { type: Date },
   },
 
-  // ── VERA assistant configuration ──
-  // NON-SECRET settings only. The model API key is read exclusively from the
-  // server environment (ANTHROPIC_API_KEY / GEMINI_API_KEY) and is never stored
-  // here, never returned by the API, and never sent to the browser.
-  // A model call additionally requires the VERA_ENABLED environment switch, so
-  // enabling the toggle below can never start spending on its own.
-  vera: {
-    // ON by default. This only makes the assistant AVAILABLE — with no API key
-    // and no VERA_ENABLED environment switch it answers purely from the built-in
-    // help library, which costs nothing and sends nothing to any third party.
-    // Spending requires BOTH the environment switch and a key, so defaulting
-    // this to true cannot incur cost; it just means HR gets the help library
-    // without an administrator having to find a toggle first.
-    enabled: { type: Boolean, default: true },
-    // The provider VERA prefers. When the server has no key for it, VERA uses the
-    // first provider that does (groq → gemini → anthropic) — see veraProvider.
-    provider: { type: String, enum: ["groq", "gemini", "anthropic"], default: "groq" },
-    // Blank falls back to the provider's env model (GROQ_MODEL / GEMINI_MODEL / ANTHROPIC_MODEL).
-    model: { type: String, default: "" },
-    maxTokens: { type: Number, default: 1024, min: 64, max: 8192 },
-    temperature: { type: Number, default: 0.2, min: 0, max: 1 },
-    requestTimeoutMs: { type: Number, default: 45000, min: 5000, max: 120000 },
-    // Per-user daily message cap. 0 = unlimited.
-    perUserDailyLimit: { type: Number, default: 100, min: 0, max: 10000 },
-    // Office-wide daily message cap across both chats. 0 = none.
-    dailyLimit: { type: Number, default: 0, min: 0, max: 100000 },
-    // Model router (ported from embr3-ucds): short questions to the light
-    // model, and over to another provider's models when the selected ones are
-    // resting (quota used up, overloaded, slow).
-    modelRouting: { type: Boolean, default: true },
-    crossProviderFallback: { type: Boolean, default: true },
-    // The developer may pick which model answers in the chat.
-    chatModelChoice: { type: Boolean, default: true },
-    // Repeated standalone questions answered from memory (no model call).
-    semanticCache: { type: Boolean, default: true },
-    // Show the floating assistant launcher to HR users.
-    showLauncher: { type: Boolean, default: true },
-    // ── Public employee request portal ──
-    // OFF by default and deliberately opt-in: this is the only unauthenticated
-    // VERA surface, so enabling it is a conscious decision. The portal realm
-    // uses its own tiny knowledge base (how to request a payslip / DTR), refuses
-    // every record lookup and every internal-system topic, and is rate limited
-    // by IP rather than by user.
-    publicEnabled: { type: Boolean, default: false },
-    publicWelcomeMessage: { type: String, default: "" },
-    // Let VERA see the NAME of the page the user is on (never its data), so it
-    // can tailor navigation guidance.
-    sendPageContext: { type: Boolean, default: true },
-    // Answer verified developer accounts with the developer knowledge base.
-    developerMode: { type: Boolean, default: true },
-    // Optional greeting shown when the chat is opened. Blank uses the default.
-    welcomeMessage: { type: String, default: "" },
-    // Diagnostics written by the connection test / chat path.
-    lastSuccessfulConnectionAt: { type: Date },
-    lastError: { type: String, default: "" },
-    lastErrorAt: { type: Date },
-    updatedAt: { type: Date },
-  },
-
   // ── Payslip self-service (instant download from the public portal) ──
   // OFF by default. When on, VERA checks each payslip request: if the
   // employee's record is complete (salary rate, encoded deductions, the month's

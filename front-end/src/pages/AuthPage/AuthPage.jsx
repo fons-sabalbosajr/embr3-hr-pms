@@ -398,13 +398,9 @@ const AuthPage = () => {
         </div>
       </AuthShell>
 
-      {/* VERA — the same PUBLIC surface as the request portal, so every guard
-          already written for anonymous visitors applies here unchanged: no data
-          access, no record lookups, no internal-system topics, and a pasted
-          password is refused with a warning rather than processed. She helps
-          with registering, email verification, pending approval and password
-          resets — never with obtaining access, and she is never told whether
-          any given account exists. Hidden in demo mode, matching HomePage. */}
+      {/* VERA as a guest assistant (central VERA platform): public library
+          answers only, no DTRMS data, even if someone is signed in in another
+          tab. Hidden in demo mode, matching HomePage. */}
       {!demoInfo?.enabled && <DtrmsVera variant="public" />}
     </>
   );

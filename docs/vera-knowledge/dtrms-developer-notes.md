@@ -1,6 +1,6 @@
 # DTRMS developer notes
 
-How-to help for DTRMS (Daily Time Record Management System, EMB Region III HR), for DTRMS developers. Each section answers one question and names the page, tab and buttons to use. Exported from DTRMS server/utils/veraKnowledge.js.
+How-to help for DTRMS (Daily Time Record Management System, EMB Region III HR), for DTRMS developers. Each section answers one question and names the page, tab and buttons to use. Originally exported from the retired built-in VERA (server/utils/veraKnowledge.js); this file is now the source.
 
 ## Developer
 

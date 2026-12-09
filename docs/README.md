@@ -27,7 +27,7 @@ system — so start here.
 | Guide | Covers |
 |---|---|
 | [GOOGLE-DRIVE-SETUP.md](GOOGLE-DRIVE-SETUP.md) | Storing uploads in Google Drive: OAuth client, consent, refresh token, folder routing, troubleshooting |
-| [VERA-SETUP.md](VERA-SETUP.md) | The VERA assistant: model configuration and knowledge base |
+| [VERA-SETUP.md](VERA-SETUP.md) | The VERA assistant: how DTRMS connects to the central VERA platform, its keys and troubleshooting |
 
 ## Elsewhere in the repo
 

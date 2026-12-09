@@ -88,8 +88,7 @@ const PublicRequests = () => {
           </div>
         </div>
 
-        {/* VERA on the portal — a narrow, lookup-free assistant that explains
-            how to submit a request. See RequestDTRClient for the full posture. */}
+        {/* VERA on the portal as a guest assistant. See RequestDTRClient. */}
         <DtrmsVera variant="public" />
       </div>
     </ConfigProvider>

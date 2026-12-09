@@ -78,7 +78,6 @@ import Holidays from "../Holidays/Holidays";
 import RecordConfigSettings from "../../components/Settings/RecordConfigSettings/RecordConfigSettings";
 import OrgChartSettings from "../../components/Settings/OrgChartSettings/OrgChartSettings";
 import TimekeepingSettings from "../../components/Settings/TimekeepingSettings/TimekeepingSettings";
-import VeraSettings from "../../components/Settings/VeraSettings/VeraSettings";
 import PayslipSelfServiceSettings from "../../components/Settings/PayslipSelfService/PayslipSelfServiceSettings";
 import DeductionCheckModal from "../../components/Requests/DeductionCheckModal";
 import { buildRequestDtrPdf } from "../../../utils/dtrRequestPdf";
@@ -810,7 +809,7 @@ const HomePage = () => {
           },
         ],
       },
-      // ── Administrator group (system notices, accounts, VERA, developer tools) ──
+      // ── Administrator group (system notices, accounts, developer tools) ──
       // Developer account only — no isAdmin / permission-flag bypass. The routes
       // below carry the same developerOnly gate, so typing the URL is refused too.
       {
@@ -829,9 +828,6 @@ const HomePage = () => {
             label: "User Accounts",
             developerOnly: true,
           },
-          // The built-in VERA's settings are hidden: chat now comes from the central VERA
-          // (embr3-onlinesystems.cloud, see components/VeraPlugin/DtrmsVera). The route
-          // /settings/vera stays for one release, then goes with the old VERA.
           {
             key: "/settings/developer-settings",
             label: "Developer Settings",
@@ -2817,14 +2813,6 @@ const HomePage = () => {
                   }
                 />
                 <Route
-                  path="/settings/vera"
-                  element={
-                    <ProtectedRoute developerOnly>
-                      <VeraSettings />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
                   path="/settings/developer-settings"
                   element={
                     <ProtectedRoute developerOnly>
@@ -2901,9 +2889,9 @@ const HomePage = () => {
         </div>
       </Layout>
 
-      {/* VERA — the in-app assistant. It renders nothing unless the server
-          reports it as available, so this is inert on a deployment that has not
-          configured it. In demo mode the bug-report button already occupies the
+      {/* VERA — served by the central VERA platform (embr3-onlinesystems.cloud);
+          see components/VeraPlugin/DtrmsVera. Hidden when VITE_VERA_CHAT_KEY is
+          unset. In demo mode the bug-report button already occupies the
           bottom-right corner, so the launcher is suppressed there. */}
       {!isDemoActive && <DtrmsVera />}
 

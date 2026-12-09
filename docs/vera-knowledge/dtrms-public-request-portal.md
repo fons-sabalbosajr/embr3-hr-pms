@@ -1,6 +1,6 @@
 # DTRMS public help: Request Portal and signing in
 
-How-to help for DTRMS (Daily Time Record Management System, EMB Region III HR), for anyone on the DTRMS sign-in page or the public request pages (payslip and DTR requests), no account needed. Each section answers one question and names the page, tab and buttons to use. Exported from DTRMS server/utils/veraKnowledge.js.
+How-to help for DTRMS (Daily Time Record Management System, EMB Region III HR), for anyone on the DTRMS sign-in page or the public request pages (payslip and DTR requests), no account needed. Each section answers one question and names the page, tab and buttons to use. Originally exported from the retired built-in VERA (server/utils/veraKnowledge.js); this file is now the source.
 
 ## Request Portal
 
