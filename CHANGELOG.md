@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-09
+
 ### Fixed
 - VERA recognizes signed-in users again. The VERA plugin (v1.1.0) removed its
   own sign-in token source while loading the chat, so VERA answered every
@@ -534,7 +536,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.2...HEAD
+[1.6.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/6130b02...v1.6.0
 [1.5.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.5.0...6130b02
