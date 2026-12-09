@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-09
+
 ### Fixed
 - VERA recognizes a developer whose account is flagged as a demo user. The
   VERA token route sent any demo account as role `demo`, which is in no VERA
@@ -525,7 +527,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/6130b02...v1.6.0
 [1.5.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.5.0...6130b02
 [1.5.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.4.1...v1.5.0
