@@ -6,6 +6,38 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+- VERA now comes from the central VERA platform (`embr3-onlinesystems.cloud`)
+  through the VERA plugin (v1.1.0 from `embr3-vera_ai`). The AI models and
+  keys, knowledge library, guardrails, access to DTRMS data and monitoring live
+  in VERA's admin; DTRMS keeps a token route and a loader. Signed-in pages
+  (HomePage) tell VERA who the user is with a 10-minute signed token
+  (`GET /api/vera-plugin/token`, needs `VERA_SIGNING_SECRET` in `server/.env`);
+  the sign-in, request and payslip pages show VERA as a guest assistant.
+- VERA's look follows DTRMS: the "Ask VERA" launcher with the animated flame
+  and border beam, and a chat panel in DTRMS's primary colour, header colour,
+  font and light/dark mode, restyled when the theme changes. The header shows
+  "Signed in as <name>" when VERA knows the user.
+- VERA's answers show no sources, render Markdown tables for records and
+  breakdowns, and show computations step by step. HR starter questions for
+  staff and for the public pages.
+
+### Added
+- `docs/vera-knowledge/`: DTRMS's HR help (public portal, HR guide, admin
+  guide, developer notes) and the payroll computation rules with worked
+  examples, as Markdown for VERA's RAG Knowledge page.
+- `VITE_VERA_CHAT_KEY` (front-end, public) and `VERA_SIGNING_SECRET` (server)
+  in the `.env.example` files.
+
+### Removed
+- The built-in VERA: the `/api/vera` routes, controller and assistant engine
+  (providers, guardrails, model usage, semantic cache, in-chat calculator,
+  knowledge base), the chat component, the Settings › VERA Assistant page and
+  the `Settings.vera` configuration. `GROQ_API_KEY`, `GEMINI_API_KEY`,
+  `ANTHROPIC_API_KEY` and `VERA_ENABLED` are no longer read and can be removed
+  from `server/.env`. The email-ownership check and the payslip self-service
+  readiness check stay: they are DTRMS features, not chat.
+
 ## [1.5.1] - 2026-11-30
 
 ### Added
