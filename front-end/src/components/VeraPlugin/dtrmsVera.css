@@ -1,0 +1,85 @@
+/*!
+ * DTRMS ↔ VERA plugin · the "Ask VERA" launcher · plugin v1.1.1
+ * Copied into embr3-hr-pms by integrations/vera-plugin/install.mjs (VERA repo). Edit it there.
+ *
+ * The launcher's shape follows ESWMP's VERA launcher (embr3-eswmp, SLFPortal/Vera/VeraChat.css):
+ * a pill with a thin accent-tinted border and a soft accent shadow, lifting on hover; on phones the
+ * avatar alone in a round button. No border beam. DtrmsVera.jsx sets the colours from DTRMS's
+ * live antd tokens (--dv-accent, --dv-surface, --dv-ink, --dv-muted, --dv-font).
+ */
+.dtrms-vera-launcher {
+  position: fixed;
+  right: 32px;
+  bottom: 32px;
+  z-index: 1000;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 20px 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--dv-accent) 22%, #d9e1e8);
+  border-radius: 999px;
+  background: var(--dv-surface);
+  color: var(--dv-ink);
+  font-family: var(--dv-font);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 18px 48px color-mix(in srgb, var(--dv-accent) 18%, rgba(13, 43, 49, 0.12)), 0 2px 6px rgba(13, 43, 49, 0.06);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.dtrms-vera-launcher.is-dark {
+  border-color: color-mix(in srgb, var(--dv-accent) 28%, #202632);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5), 0 0 0 1px color-mix(in srgb, var(--dv-accent) 18%, transparent);
+}
+.dtrms-vera-launcher:hover {
+  border-color: var(--dv-accent);
+  transform: translateY(-2px);
+}
+.dtrms-vera-launcher:focus-visible {
+  outline: 2px solid var(--dv-accent);
+  outline-offset: 3px;
+}
+.dtrms-vera-launcher__bot {
+  display: inline-flex;
+}
+.dtrms-vera-launcher__text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.dtrms-vera-launcher__label {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.dtrms-vera-launcher__sub {
+  font-size: 11.5px;
+  color: var(--dv-muted);
+}
+
+/* Phone: VERA alone in a round button. */
+@media (max-width: 576px) {
+  .dtrms-vera-launcher {
+    right: 20px;
+    bottom: 20px;
+    padding: 6px;
+    border-radius: 50%;
+  }
+  .dtrms-vera-launcher__text {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dtrms-vera-launcher {
+    transition: none;
+  }
+  .dtrms-vera-launcher:hover {
+    transform: none;
+  }
+}
+
+@media print {
+  .dtrms-vera-launcher {
+    display: none !important;
+  }
+}

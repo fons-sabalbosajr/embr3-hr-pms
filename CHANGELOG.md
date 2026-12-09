@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+- The "Ask VERA" button drops its moving border light and takes the same shape as
+  ESWMP's VERA button: a pill with a thin border and soft shadow that lifts on
+  hover. On phones it is a round button with VERA alone.
+
 ## [1.6.3] - 2026-12-09
 
 ### Changed

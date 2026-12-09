@@ -8,7 +8,9 @@
  * The central VERA (embr3-onlinesystems.cloud) answers; DTRMS keeps no AI keys.
  *
  * DTRMS's look: the "Ask VERA" launcher with VERA's bot avatar (VeraBot.jsx: her face shows moods,
- * her eyes follow the pointer, she smiles on hover and dozes when the page is idle) opens VERA's panel, which takes DTRMS's live colours, header colour, font and light/dark mode. Answers
+ * her eyes follow the pointer, she smiles on hover and dozes when the page is idle) opens VERA's panel.
+ * The button's shape follows ESWMP's VERA launcher (dtrmsVera.css): a pill, no border beam; round on phones.
+ * The panel takes DTRMS's live colours, header colour, font and light/dark mode. Answers
  * show no sources.
  *
  * front-end/.env.production:
@@ -21,9 +23,8 @@ import PropTypes from "prop-types";
 import { theme as antdTheme } from "antd";
 import VeraPlugin from "../../vera-plugin/VeraPlugin.jsx";
 import { onVeraOpenChange } from "../../vera-plugin/veraPlugin.js";
-import { VeraEdgeBeam } from "../Vera/VeraMark";
 import VeraBot from "./VeraBot";
-import "../Vera/vera.css";
+import "./dtrmsVera.css";
 import useAuth from "../../hooks/useAuth";
 import { useTheme } from "../../context/ThemeContext";
 import axiosInstance from "../../api/axiosInstance";
@@ -82,7 +83,7 @@ function openWhenReady(tries = 0) {
   else if (tries < 30) setTimeout(() => openWhenReady(tries + 1), 100);
 }
 
-/** The "Ask VERA" pill: VERA's bot avatar inside a border beam, hidden while the panel is open. */
+/** The "Ask VERA" pill with VERA's bot avatar (ESWMP's launcher shape), hidden while the panel is open. */
 function Launcher({ look, sub }) {
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState(false);
@@ -99,30 +100,30 @@ function Launcher({ look, sub }) {
   }, [open]);
   if (open) return null;
   const { token, dark } = look;
-  const mode = dark ? "dark" : "light";
   return (
     <button
       type="button"
+      className={"dtrms-vera-launcher" + (dark ? " is-dark" : "")}
       aria-label="Chat with VERA"
       onClick={() => openWhenReady()}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={() => setHover(false)}
       style={{
-        position: "fixed", right: 28, bottom: 28, zIndex: 1000,
-        display: "inline-flex", alignItems: "center", gap: 10, padding: "6px 20px 6px 10px",
-        border: `1px solid ${hover ? token.colorPrimary : token.colorBorderSecondary}`, borderRadius: 999,
-        background: token.colorBgContainer, color: token.colorText, fontFamily: token.fontFamily,
-        boxShadow: token.boxShadowSecondary, cursor: "pointer", textAlign: "left",
-        transform: hover ? "translateY(-2px)" : "none", transition: "transform .18s ease, border-color .18s ease",
+        "--dv-accent": token.colorPrimary,
+        "--dv-surface": token.colorBgContainer,
+        "--dv-ink": token.colorText,
+        "--dv-muted": token.colorTextSecondary,
+        "--dv-font": token.fontFamily,
       }}
     >
-      <VeraEdgeBeam radius="pill" pad={6} theme={mode} />
-      <span aria-hidden="true" style={{ position: "relative", zIndex: 1, display: "inline-flex" }}>
-        <VeraBot size={40} mood={hover ? "happy" : greet} theme={mode} />
+      <span className="dtrms-vera-launcher__bot" aria-hidden="true">
+        <VeraBot size={40} mood={hover ? "happy" : greet} theme={dark ? "dark" : "light"} />
       </span>
-      <span style={{ position: "relative", zIndex: 1, display: "flex", flexDirection: "column", lineHeight: 1.15 }}>
-        <span style={{ fontSize: 15, fontWeight: 700, letterSpacing: "-0.01em" }}>Ask VERA</span>
-        <span style={{ fontSize: 11.5, color: token.colorTextSecondary }}>{sub}</span>
+      <span className="dtrms-vera-launcher__text">
+        <span className="dtrms-vera-launcher__label">Ask VERA</span>
+        <span className="dtrms-vera-launcher__sub">{sub}</span>
       </span>
     </button>
   );
