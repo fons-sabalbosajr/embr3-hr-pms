@@ -38,8 +38,9 @@ router.get(
         email: u.email || "",
         // VERA decides what a user may see from this role (VERA → Account User Management → role lists):
         // developer → record-level answers · administrator → counts and totals · others → library only.
-        // Demo accounts are "demo", which is in no list.
-        role: u.isDemo ? "demo" : String(u.userType || "").toLowerCase(),
+        // Demo accounts are "demo", which is in no list. A developer stays "developer" even when
+        // flagged demo, as DTRMS itself does (middleware/demoEnforcement.js: developers bypass demo).
+        role: u.isDemo && !dev ? "demo" : String(u.userType || "").toLowerCase(),
       };
     },
   }),
