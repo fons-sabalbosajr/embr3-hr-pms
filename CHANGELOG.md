@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.6.5] - 2026-12-09
+
 ### Added
 - VERA System Monitoring can now show DTRMS's traffic, server errors, CPU, memory,
   disk, database ping and busiest routes. The VERA plugin (1.2.0) adds
@@ -558,7 +560,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.4...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.5...HEAD
+[1.6.5]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.4...v1.6.5
 [1.6.4]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.3...v1.6.4
 [1.6.3]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.1...v1.6.2
