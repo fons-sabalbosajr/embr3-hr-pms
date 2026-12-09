@@ -6,6 +6,13 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+- VERA recognizes signed-in users again. The VERA plugin (v1.1.0) removed its
+  own sign-in token source while loading the chat, so VERA answered every
+  signed-in user, developers included, as a guest and refused data questions
+  ("this chat reached me without your sign-in"). Plugin v1.1.1 from
+  `embr3-vera_ai` keeps it; the chat header now reads "Signed in as <name>".
+
 ## [1.6.1] - 2026-12-09
 
 ### Fixed
