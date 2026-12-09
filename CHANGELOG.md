@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-09
+
 ### Changed
 - VERA now comes from the central VERA platform (`embr3-onlinesystems.cloud`)
   through the VERA plugin (v1.1.0 from `embr3-vera_ai`). The AI models and
@@ -516,7 +518,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.4.0...v1.4.1
