@@ -1,5 +1,5 @@
 /*!
- * VERA plugin, health part · v1.0.0
+ * VERA plugin, health part · v1.1.0
  * Copy this file unchanged from the VERA repo (integrations/vera-plugin/server/). Don't edit it in the
  * system: the system-specific lines go where you mount it (see README.md).
  *
@@ -13,14 +13,17 @@
  *
  *   app.use(veraHealthCollector());            // early in app.js, before the routes
  *   app.get("/api/vera-plugin/health", veraHealthHandler({
+ *     system: "dtrms",                                    // the system's id in VERA
  *     version: process.env.npm_package_version,
  *     db: () => mongoose.connection.db.admin().ping(),   // or: () => pool.query("SELECT 1")
  *   }));
  *
- * Private by design: the numbers are sent only when the request carries the header X-VERA-Health-Key
- * with the same value as VERA_HEALTH_KEY in the system server's .env (VERA sends its own
- * VERA_HEALTH_KEY). Without it the route answers only { "status": "ok" }, so a missing key never
- * makes the system look down. It never returns personal data, query text, ids or stack traces: routes
+ * Private by design: the numbers are sent only to VERA. VERA signs each health check with the system's
+ * signing secret, the one the system already has as VERA_SIGNING_SECRET for VERA Chat (header
+ * X-VERA-Health-Sig: t=<unix seconds>,v1=<hex HMAC-SHA256 of "vera-health.<system>.<t>">, valid for
+ * 5 minutes), so nothing new has to be set up. A shared VERA_HEALTH_KEY (header X-VERA-Health-Key)
+ * also works. Anyone else gets only { "status": "ok" }, so a missing secret never makes the system
+ * look down. It never returns personal data, query text, ids or stack traces: routes
  * are reported by their pattern (/api/employees/:id), not the address that was called.
  * No dependencies; the collector keeps about 5 minutes of timings in memory (capped).
  */
@@ -30,7 +33,7 @@ const os = require("os");
 const fs = require("fs");
 const crypto = require("crypto");
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const WINDOW = 5 * 60000; // endpoint statistics cover the last 5 minutes
 const MAX_ROUTES = 200;
 const MAX_PER_ROUTE = 5000;
@@ -168,20 +171,32 @@ function safeEqual(a, b) {
   return x.length === y.length && x.length > 0 && crypto.timingSafeEqual(x, y);
 }
 
+/** VERA's signature: X-VERA-Health-Sig "t=<unix s>,v1=<hex HMAC-SHA256(secret, 'vera-health.<system>.<t>')>". */
+function signedByVera(header, secret, system) {
+  if (!header || !secret || !system) return false;
+  const parts = Object.fromEntries(String(header).split(",").map((p) => p.trim().split("=")).filter((p) => p.length === 2));
+  const t = Number(parts.t);
+  if (!Number.isFinite(t) || Math.abs(Date.now() / 1000 - t) > 300) return false;
+  const want = crypto.createHmac("sha256", secret).update(`vera-health.${system}.${t}`).digest("hex");
+  return safeEqual(parts.v1, want);
+}
+
 const withTimeout = (p, ms) =>
   Promise.race([Promise.resolve(p), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms).unref?.())]);
 
 /**
  * Route handler for VERA's health checks.
- * { version?: string | () => string, db?: () => Promise<any> (resolve = up; { ok:false } or reject = down;
+ * { system?: VERA's id for the system (needed for VERA's signature), signingSecret? = process.env.VERA_SIGNING_SECRET,
+ *   version?: string | () => string, db?: () => Promise<any> (resolve = up; { ok:false } or reject = down;
  *   may resolve { pool } in %), diskPath? = process.cwd(), top? = 10, key? = process.env.VERA_HEALTH_KEY }
  */
 function veraHealthHandler(opts = {}) {
   return async function veraHealth(req, res) {
     res.setHeader("Cache-Control", "no-store");
     const key = opts.key != null ? opts.key : process.env.VERA_HEALTH_KEY;
-    const sent = req.headers["x-vera-health-key"];
-    if (!key || !safeEqual(sent, key)) {
+    const secret = opts.signingSecret != null ? opts.signingSecret : process.env.VERA_SIGNING_SECRET;
+    const byKey = !!key && safeEqual(req.headers["x-vera-health-key"], key);
+    if (!byKey && !signedByVera(req.headers["x-vera-health-sig"], secret, opts.system)) {
       res.statusCode = 200;
       res.setHeader("Content-Type", "application/json");
       return res.end(JSON.stringify({ status: "ok" }));

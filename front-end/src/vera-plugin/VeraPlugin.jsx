@@ -1,5 +1,5 @@
 /*!
- * VERA plugin, React wrapper · v1.2.0
+ * VERA plugin, React wrapper · v1.3.0
  * Copy this file unchanged from the VERA repo (integrations/vera-plugin/client/), next to veraPlugin.js.
  *
  *   <VeraPlugin

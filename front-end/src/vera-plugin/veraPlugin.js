@@ -1,5 +1,5 @@
 /*!
- * VERA plugin, browser part · v1.2.0
+ * VERA plugin, browser part · v1.3.0
  * Copy this file unchanged from the VERA repo (integrations/vera-plugin/client/). Works in any
  * front-end; React apps use VeraPlugin.jsx next to it.
  *
@@ -13,7 +13,7 @@
  * (fetchToken), clears the conversation when another user signs in, applies the system's look,
  * and removes the widget on unmountVera(). Nothing is stored in the page's localStorage or cookies.
  */
-export const VERA_PLUGIN_VERSION = "1.2.0";
+export const VERA_PLUGIN_VERSION = "1.3.0";
 
 // The widget is served by VERA on the same domain as the systems (embr3-onlinesystems.cloud).
 export const VERA_WIDGET_SRC = "/vera-api/chat/widget.js";

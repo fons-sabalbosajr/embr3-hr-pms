@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+- VERA's System Monitoring reads DTRMS's health numbers with VERA's signature, made with the
+  `VERA_SIGNING_SECRET` DTRMS already has for VERA Chat, so no extra key has to be set
+  (VERA plugin 1.3.0). `VERA_HEALTH_KEY` is optional.
+
 ## [1.6.5] - 2026-12-09
 
 ### Added

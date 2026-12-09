@@ -4,8 +4,9 @@
  *
  * GET /api/vera-plugin/token → { token, expiresIn }
  * GET /api/vera-plugin/health → VERA's health JSON (System Monitoring): traffic, errors, CPU, memory,
- *   disk, database ping, busiest endpoints. Numbers only with the X-VERA-Health-Key header matching
- *   VERA_HEALTH_KEY in server/.env; otherwise just { status: "ok" }. Needs, in app.js before the routes:
+ *   disk, database ping, busiest endpoints. Numbers only for VERA: its health checks are signed with
+ *   DTRMS's VERA_SIGNING_SECRET (already set for VERA Chat), or carry VERA_HEALTH_KEY; otherwise just
+ *   { status: "ok" }. Needs, in app.js before the routes:
  *     import veraHealth from "./vera-plugin/veraHealth.cjs";
  *     app.use(veraHealth.veraHealthCollector());
  * Tells the central VERA (embr3-onlinesystems.cloud) who the signed-in DTRMS user is, so VERA can
@@ -38,6 +39,7 @@ const serverVersion = (() => {
 router.get(
   "/health",
   veraHealthHandler({
+    system: "dtrms",
     version: serverVersion,
     db: async () => {
       if (mongoose.connection.readyState !== 1) return { ok: false };
