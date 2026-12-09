@@ -38,6 +38,7 @@ import messageRoutes from "./routes/messageRoutes.js";
 import dtrResolutionRoutes from "./routes/dtrResolutionRoutes.js";
 import payrollRoutes from "./routes/payrollRoutes.js";
 import veraPluginRoutes from "./routes/veraPluginRoutes.js";
+import veraHealth from "./vera-plugin/veraHealth.cjs";
 import attendanceSummaryRoutes from "./routes/attendanceSummaryRoutes.js";
 import leaveOffsetRoutes from "./routes/leaveOffsetRoutes.js";
 import demoEnforcement from "./middleware/demoEnforcement.js";
@@ -47,6 +48,8 @@ import portalRoutes from "./routes/portalRoutes.js";
 
 dotenv.config();
 const app = express();
+// Counts requests, 5xx errors and route timings for VERA's System Monitoring (GET /api/vera-plugin/health).
+app.use(veraHealth.veraHealthCollector());
 
 // Allow multiple client origins via comma-separated CLIENT_ORIGIN (+ FRONTEND_URL)
 const allowedOrigins = getAllowedOrigins();

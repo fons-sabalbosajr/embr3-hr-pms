@@ -6,6 +6,13 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+- VERA System Monitoring can now show DTRMS's traffic, server errors, CPU, memory,
+  disk, database ping and busiest routes. The VERA plugin (1.2.0) adds
+  `GET /api/vera-plugin/health`; the numbers are returned only to VERA, with the
+  `VERA_HEALTH_KEY` set in `server/.env` (without it the route answers `{"status":"ok"}`).
+  Routes are reported by pattern, never with ids or personal data.
+
 ## [1.6.4] - 2026-12-09
 
 ### Changed

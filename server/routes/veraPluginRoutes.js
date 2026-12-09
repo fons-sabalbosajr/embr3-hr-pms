@@ -3,19 +3,49 @@
  * Copied into embr3-hr-pms by integrations/vera-plugin/install.mjs (VERA repo). Edit it there.
  *
  * GET /api/vera-plugin/token → { token, expiresIn }
+ * GET /api/vera-plugin/health → VERA's health JSON (System Monitoring): traffic, errors, CPU, memory,
+ *   disk, database ping, busiest endpoints. Numbers only with the X-VERA-Health-Key header matching
+ *   VERA_HEALTH_KEY in server/.env; otherwise just { status: "ok" }. Needs, in app.js before the routes:
+ *     import veraHealth from "./vera-plugin/veraHealth.cjs";
+ *     app.use(veraHealth.veraHealthCollector());
  * Tells the central VERA (embr3-onlinesystems.cloud) who the signed-in DTRMS user is, so VERA can
  * answer from DTRMS's data at the right level. Mounted in app.js:
  *   import veraPluginRoutes from "./routes/veraPluginRoutes.js";
  *   app.use("/api/vera-plugin", veraPluginRoutes);
  * Needs VERA_SIGNING_SECRET in server/.env (VERA → VERA Chat Gateway → DTRMS → Issue key).
  */
+import fs from "fs";
 import express from "express";
+import mongoose from "mongoose";
 import veraPlugin from "../vera-plugin/veraToken.cjs";
+import veraHealth from "../vera-plugin/veraHealth.cjs";
 import verifyToken from "../middleware/authMiddleware.js";
 import User from "../models/User.js";
 
 const { veraTokenHandler } = veraPlugin;
+const { veraHealthHandler } = veraHealth;
 const router = express.Router();
+
+// DTRMS's version as VERA shows it (pm2 starts node directly, so npm_package_version isn't set).
+const serverVersion = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+  } catch {
+    return undefined;
+  }
+})();
+
+router.get(
+  "/health",
+  veraHealthHandler({
+    version: serverVersion,
+    db: async () => {
+      if (mongoose.connection.readyState !== 1) return { ok: false };
+      await mongoose.connection.db.admin().ping();
+      return true;
+    },
+  }),
+);
 
 router.get(
   "/token",
