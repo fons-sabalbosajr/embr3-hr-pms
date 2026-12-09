@@ -1,5 +1,5 @@
 /*!
- * DTRMS ↔ VERA plugin mount · plugin v1.1.0
+ * DTRMS ↔ VERA plugin mount · plugin v1.1.1
  * Copied into embr3-hr-pms by integrations/vera-plugin/install.mjs (VERA repo). Edit it there.
  *
  * Drop-in replacement for the old built-in VeraChat component: put it exactly where VeraChat was rendered.

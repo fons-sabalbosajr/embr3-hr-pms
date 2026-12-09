@@ -1,5 +1,5 @@
 /*!
- * VERA plugin, browser part · v1.1.0
+ * VERA plugin, browser part · v1.1.1
  * Copy this file unchanged from the VERA repo (integrations/vera-plugin/client/). Works in any
  * front-end; React apps use VeraPlugin.jsx next to it.
  *
@@ -13,7 +13,7 @@
  * (fetchToken), clears the conversation when another user signs in, applies the system's look,
  * and removes the widget on unmountVera(). Nothing is stored in the page's localStorage or cookies.
  */
-export const VERA_PLUGIN_VERSION = "1.1.0";
+export const VERA_PLUGIN_VERSION = "1.1.1";
 
 // The widget is served by VERA on the same domain as the systems (embr3-onlinesystems.cloud).
 export const VERA_WIDGET_SRC = "/vera-api/chat/widget.js";
@@ -43,7 +43,7 @@ export function mountVera({ system, key, fetchToken, user = "", src = VERA_WIDGE
 
   // A signed-in page that can't get its token would quietly chat as a guest, so say why in the
   // console and try once more before giving up.
-  window.veraGetUserToken = typeof fetchToken === "function"
+  const getToken = typeof fetchToken === "function"
     ? async () => {
         for (let attempt = 1; attempt <= 2; attempt++) {
           try {
@@ -59,11 +59,18 @@ export function mountVera({ system, key, fetchToken, user = "", src = VERA_WIDGE
         return "";
       }
     : undefined;
+  // Set (or clear, on public pages) the widget's token source. It must be set AFTER unmountVera()
+  // below, which removes it: before 1.1.1 a fresh mount lost it and every signed-in user chatted as a guest.
+  const setTokenSource = () => {
+    if (getToken) window.veraGetUserToken = getToken;
+    else delete window.veraGetUserToken;
+  };
 
   const userId = String(user || "");
   // launcher, sources and starters are read when the widget loads: a change reloads it.
   const ui = JSON.stringify({ launcher: launcher || "", sources: sources !== false, starters: (starters || []).slice(0, 4), position: position || "" });
   if (current && current.system === system && current.key === key && current.src === src && current.ui === ui) {
+    setTokenSource();
     if (current.user !== userId) {
       current.user = userId;
       if (window.VERA && typeof window.VERA.reset === "function") window.VERA.reset();
@@ -76,6 +83,7 @@ export function mountVera({ system, key, fetchToken, user = "", src = VERA_WIDGE
   }
 
   unmountVera();
+  setTokenSource();
   const id = ++seq;
   const s = document.createElement("script");
   s.id = SCRIPT_ID;
