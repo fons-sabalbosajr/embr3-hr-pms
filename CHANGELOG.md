@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.6.4] - 2026-12-09
+
 ### Changed
 - The "Ask VERA" button drops its moving border light and takes the same shape as
   ESWMP's VERA button: a pill with a thin border and soft shadow that lifts on
@@ -549,7 +551,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.3...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.4...HEAD
+[1.6.4]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.3...v1.6.4
 [1.6.3]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.0...v1.6.1

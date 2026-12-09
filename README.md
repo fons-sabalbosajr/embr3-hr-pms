@@ -2,7 +2,7 @@
 
 > Daily Time Record Management System with Payroll, Employee Management, and Messaging
 
-**Version 1.6.3** — see [CHANGELOG.md](CHANGELOG.md) for release history.
+**Version 1.6.4** — see [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## Overview
 
