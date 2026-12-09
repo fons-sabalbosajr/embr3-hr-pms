@@ -82,7 +82,7 @@ import VeraSettings from "../../components/Settings/VeraSettings/VeraSettings";
 import PayslipSelfServiceSettings from "../../components/Settings/PayslipSelfService/PayslipSelfServiceSettings";
 import DeductionCheckModal from "../../components/Requests/DeductionCheckModal";
 import { buildRequestDtrPdf } from "../../../utils/dtrRequestPdf";
-import VeraChat from "../../components/Vera/VeraChat";
+import DtrmsVera from "../../components/VeraPlugin/DtrmsVera";
 import PayrollPage from "../../components/Payroll/PayrollPage";import DeveloperSettings from "../../components/Settings/DevSettings/DevSettings";
 import AnnouncementManager from "../../components/Settings/AnnouncementManager/AnnouncementManager";
 import Notifications from "../Notifications/Notifications";
@@ -829,11 +829,9 @@ const HomePage = () => {
             label: "User Accounts",
             developerOnly: true,
           },
-          {
-            key: "/settings/vera",
-            label: "VERA Assistant",
-            developerOnly: true,
-          },
+          // The built-in VERA's settings are hidden: chat now comes from the central VERA
+          // (embr3-onlinesystems.cloud, see components/VeraPlugin/DtrmsVera). The route
+          // /settings/vera stays for one release, then goes with the old VERA.
           {
             key: "/settings/developer-settings",
             label: "Developer Settings",
@@ -2907,7 +2905,7 @@ const HomePage = () => {
           reports it as available, so this is inert on a deployment that has not
           configured it. In demo mode the bug-report button already occupies the
           bottom-right corner, so the launcher is suppressed there. */}
-      {!isDemoActive && <VeraChat />}
+      {!isDemoActive && <DtrmsVera />}
 
       {isDemoActive && (
         <>

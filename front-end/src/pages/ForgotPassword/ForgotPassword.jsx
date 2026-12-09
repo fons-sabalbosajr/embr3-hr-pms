@@ -12,7 +12,7 @@ import {
 } from "@ant-design/icons";
 import axios from "../../api/axiosInstance";
 import { swalError } from "../../utils/swalHelper";
-import VeraChat from "../../components/Vera/VeraChat";
+import DtrmsVera from "../../components/VeraPlugin/DtrmsVera";
 import AuthShell from "../../components/AuthShell/AuthShell";
 import { usePasswordRules, passwordFieldRules, confirmFieldRules } from "../../components/AuthShell/passwordPolicy";
 import PasswordChecklist from "../../components/AuthShell/PasswordChecklist";
@@ -283,7 +283,7 @@ const ForgotPassword = () => {
           </>
         )}
       </AuthShell>
-      <VeraChat variant="public" />
+      <DtrmsVera variant="public" />
     </>
   );
 };

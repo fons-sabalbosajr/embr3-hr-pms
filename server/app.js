@@ -38,6 +38,7 @@ import messageRoutes from "./routes/messageRoutes.js";
 import dtrResolutionRoutes from "./routes/dtrResolutionRoutes.js";
 import payrollRoutes from "./routes/payrollRoutes.js";
 import veraRoutes from "./routes/veraRoutes.js";
+import veraPluginRoutes from "./routes/veraPluginRoutes.js";
 import attendanceSummaryRoutes from "./routes/attendanceSummaryRoutes.js";
 import leaveOffsetRoutes from "./routes/leaveOffsetRoutes.js";
 import demoEnforcement from "./middleware/demoEnforcement.js";
@@ -141,6 +142,7 @@ app.use("/api/messages", messageRoutes);
 app.use("/api/dtr-resolutions", dtrResolutionRoutes);
 app.use("/api/payroll", payrollRoutes);
 app.use("/api/vera", veraRoutes);
+app.use("/api/vera-plugin", veraPluginRoutes);
 app.use("/api/leave-offsets", leaveOffsetRoutes);
 app.use("/api/attendance", attendanceSummaryRoutes);
 

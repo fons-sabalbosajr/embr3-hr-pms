@@ -4,7 +4,7 @@ import { useNavigate, useLocation, Link } from "react-router-dom";
 import useAuth from "../../hooks/useAuth";
 import axios from "../../api/axiosInstance";
 import Swal, { swalSuccess, swalError, swalWarning } from "../../utils/swalHelper";
-import VeraChat from "../../components/Vera/VeraChat";
+import DtrmsVera from "../../components/VeraPlugin/DtrmsVera";
 import AuthShell from "../../components/AuthShell/AuthShell";
 import { usePasswordRules, passwordFieldRules, confirmFieldRules } from "../../components/AuthShell/passwordPolicy";
 import PasswordChecklist from "../../components/AuthShell/PasswordChecklist";
@@ -405,7 +405,7 @@ const AuthPage = () => {
           with registering, email verification, pending approval and password
           resets — never with obtaining access, and she is never told whether
           any given account exists. Hidden in demo mode, matching HomePage. */}
-      {!demoInfo?.enabled && <VeraChat variant="public" />}
+      {!demoInfo?.enabled && <DtrmsVera variant="public" />}
     </>
   );
 };

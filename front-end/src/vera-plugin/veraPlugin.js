@@ -1,0 +1,85 @@
+/*!
+ * VERA plugin, browser part · v1.0.0
+ * Copy this file unchanged from the VERA repo (integrations/vera-plugin/client/). Works in any
+ * front-end; React apps use VeraPlugin.jsx next to it.
+ *
+ *   import { mountVera, unmountVera } from "./vera-plugin/veraPlugin.js";
+ *   mountVera({ system: "dtrms", key: "vk_dtrms_…", user: currentUser.id,
+ *               fetchToken: () => api.get("/vera/token").then((r) => r.data.token) });
+ *   unmountVera();   // on sign-out
+ *
+ * It loads VERA's widget script once, hands it a fresh signed-in token for each chat session
+ * (fetchToken), clears the conversation when another user signs in, and removes the widget on
+ * unmountVera(). Nothing is stored in the page's localStorage or cookies.
+ */
+export const VERA_PLUGIN_VERSION = "1.0.0";
+
+// The widget is served by VERA on the same domain as the systems (embr3-onlinesystems.cloud).
+export const VERA_WIDGET_SRC = "/vera-api/chat/widget.js";
+
+const SCRIPT_ID = "vera-plugin-widget";
+let current = null; // { id, system, key, src, user }
+let seq = 0;
+
+/**
+ * Show VERA in this system.
+ * { system, key, fetchToken?, user?, src?, position?, open? }
+ *   system      the system's id in VERA (e.g. "dtrms")
+ *   key         its public chat key from VERA → VERA Chat Gateway (not a secret; it is in the page)
+ *   fetchToken  async () => "<token from the system's /api/vera-plugin/token>" ("Signed" mode); omit for public pages
+ *   user        the signed-in user's id; a different id clears the previous user's conversation
+ *   src         widget address (default /vera-api/chat/widget.js on this domain)
+ *   position    "left" | "right" · open: true opens the chat on load
+ */
+export function mountVera({ system, key, fetchToken, user = "", src = VERA_WIDGET_SRC, position, open = false } = {}) {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  if (!system || !key) { console.warn("[vera-plugin] system and key are required"); return; }
+
+  window.veraGetUserToken = typeof fetchToken === "function"
+    ? async () => { try { return String((await fetchToken()) || ""); } catch { return ""; } }
+    : undefined;
+
+  const userId = String(user || "");
+  if (current && current.system === system && current.key === key && current.src === src) {
+    if (current.user !== userId) {
+      current.user = userId;
+      if (window.VERA && typeof window.VERA.reset === "function") window.VERA.reset();
+    }
+    return;
+  }
+
+  unmountVera();
+  const id = ++seq;
+  const s = document.createElement("script");
+  s.id = SCRIPT_ID;
+  s.src = src;
+  s.defer = true;
+  s.dataset.system = system;
+  s.dataset.key = key;
+  if (position) s.dataset.position = position;
+  if (open) s.dataset.open = "true";
+  // If unmountVera() ran while the script was still loading, take the widget down again.
+  s.onload = () => { if (!current || current.id !== id) destroyWidget(); };
+  s.onerror = () => console.warn("[vera-plugin] couldn't load VERA from", src);
+  current = { id, system, key, src, user: userId };
+  document.body.appendChild(s);
+}
+
+/** Remove VERA from the page (sign-out, or pages where it shouldn't show). */
+export function unmountVera() {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  current = null;
+  destroyWidget();
+  const s = document.getElementById(SCRIPT_ID);
+  if (s) s.remove();
+  delete window.veraGetUserToken;
+}
+
+/** Forget the conversation without removing the widget. */
+export function resetVera() {
+  if (typeof window !== "undefined" && window.VERA && typeof window.VERA.reset === "function") window.VERA.reset();
+}
+
+function destroyWidget() {
+  if (window.VERA && typeof window.VERA.destroy === "function") window.VERA.destroy();
+}

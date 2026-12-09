@@ -32,7 +32,7 @@ import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
 import "../requestPortal.css";
 import "./requestdtrclient.css";
-import VeraChat from "../../components/Vera/VeraChat";
+import DtrmsVera from "../../components/VeraPlugin/DtrmsVera";
 import EmployeeIdentityField from "../../components/RequestPortal/EmployeeIdentityField";
 import EmailCodeModal from "../../components/RequestPortal/EmailCodeModal";
 import usePortalVerification from "../../components/RequestPortal/usePortalVerification";
@@ -508,7 +508,7 @@ const RequestDTRClient = () => {
             narrow knowledge base and refuses every record lookup, so it cannot
             be used to probe for information about a member of staff. Renders
             nothing unless an administrator has enabled the portal assistant. */}
-        <VeraChat variant="public" />
+        <DtrmsVera variant="public" />
       </div>
     </ConfigProvider>
   );

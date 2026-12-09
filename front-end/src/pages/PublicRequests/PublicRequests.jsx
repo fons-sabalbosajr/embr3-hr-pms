@@ -8,7 +8,7 @@ import {
   SafetyCertificateOutlined,
 } from "@ant-design/icons";
 import emblogo from "../../assets/emblogo.svg";
-import VeraChat from "../../components/Vera/VeraChat";
+import DtrmsVera from "../../components/VeraPlugin/DtrmsVera";
 import "./publicrequests.css";
 
 const { Title, Text } = Typography;
@@ -90,7 +90,7 @@ const PublicRequests = () => {
 
         {/* VERA on the portal — a narrow, lookup-free assistant that explains
             how to submit a request. See RequestDTRClient for the full posture. */}
-        <VeraChat variant="public" />
+        <DtrmsVera variant="public" />
       </div>
     </ConfigProvider>
   );

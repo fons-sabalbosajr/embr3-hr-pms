@@ -16,7 +16,7 @@ import embLogo from "../../assets/emblogo.svg";
 import axiosInstance from "../../api/axiosInstance";
 import "../requestPortal.css";
 import "./paysliprequest.css";
-import VeraChat from "../../components/Vera/VeraChat";
+import DtrmsVera from "../../components/VeraPlugin/DtrmsVera";
 import InstantPayslipModal from "./InstantPayslipModal";
 import EmployeeIdentityField from "../../components/RequestPortal/EmployeeIdentityField";
 import EmailCodeModal from "../../components/RequestPortal/EmailCodeModal";
@@ -401,7 +401,7 @@ const PayslipRequest = () => {
         <InstantPayslipModal offer={instantOffer} onClose={() => setInstantOffer(null)} />
 
         {/* VERA on the portal — see RequestDTRClient for the security posture. */}
-        <VeraChat variant="public" />
+        <DtrmsVera variant="public" />
       </div>
     </ConfigProvider>
   );
