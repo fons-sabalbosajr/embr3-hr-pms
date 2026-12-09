@@ -400,7 +400,7 @@ const PayslipRequest = () => {
         <EmailCodeModal {...modalProps} />
         <InstantPayslipModal offer={instantOffer} onClose={() => setInstantOffer(null)} />
 
-        {/* VERA on the portal — see RequestDTRClient for the security posture. */}
+        {/* VERA on the portal as a guest assistant. See RequestDTRClient. */}
         <DtrmsVera variant="public" />
       </div>
     </ConfigProvider>

@@ -16,8 +16,7 @@ import emblogo from "../../assets/emblogo.svg";
 import bagongPilipinas from "../../assets/bagongpilipinas.webp";
 import heroBg from "../../assets/bgemb.webp";
 import { VeraFlame } from "../../components/Vera/VeraMark";
-// The flame mark's own styles live with the component; the landing page is the
-// only VERA surface that doesn't already pull them in via VeraChat.
+// The flame mark's own styles live with the component.
 import "../../components/Vera/vera.css";
 import "./landing.css";
 

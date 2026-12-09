@@ -1,6 +1,6 @@
 # DTRMS administrator guide: payroll and timekeeping settings
 
-How-to help for DTRMS (Daily Time Record Management System, EMB Region III HR), for DTRMS administrators and developers who change settings, permissions and payroll rules. Each section answers one question and names the page, tab and buttons to use. Exported from DTRMS server/utils/veraKnowledge.js.
+How-to help for DTRMS (Daily Time Record Management System, EMB Region III HR), for DTRMS administrators and developers who change settings, permissions and payroll rules. Each section answers one question and names the page, tab and buttons to use. Originally exported from the retired built-in VERA (server/utils/veraKnowledge.js); this file is now the source.
 
 ## Administration
 

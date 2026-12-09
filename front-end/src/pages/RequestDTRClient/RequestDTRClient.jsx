@@ -504,10 +504,9 @@ const RequestDTRClient = () => {
         <EmailCodeModal {...modalProps} />
 
         {/* VERA on the portal: explains how to submit a request and what to
-            expect. The server serves this surface a separate, deliberately
-            narrow knowledge base and refuses every record lookup, so it cannot
-            be used to probe for information about a member of staff. Renders
-            nothing unless an administrator has enabled the portal assistant. */}
+            expect. Served by the central VERA platform as a guest assistant:
+            library answers only, never DTRMS records, so it cannot be used to
+            probe for information about a member of staff. */}
         <DtrmsVera variant="public" />
       </div>
     </ConfigProvider>
