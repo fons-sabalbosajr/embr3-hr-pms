@@ -519,8 +519,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - VPS deployment via Nginx + PM2.
 
 [Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.0...HEAD
-[1.6.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.5.1...v1.6.0
-[1.5.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.5.0...v1.5.1
+[1.6.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/6130b02...v1.6.0
+[1.5.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.5.0...6130b02
 [1.5.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.3.1...v1.4.0
