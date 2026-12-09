@@ -6,6 +6,13 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+- VERA recognizes a developer whose account is flagged as a demo user. The
+  VERA token route sent any demo account as role `demo`, which is in no VERA
+  role list, so VERA asked a signed-in developer to sign in as an EMB employee.
+  Developers now stay `developer`, as they already bypass demo mode elsewhere
+  in DTRMS.
+
 ## [1.6.0] - 2026-12-09
 
 ### Changed
