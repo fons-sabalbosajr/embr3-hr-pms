@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.6.7] - 2026-12-10
+
 ### Added
 - VERA can answer from DTRMS's own figures (VERA plugin 1.4.0). New `POST /api/vera-plugin/lookup` lets
   the central VERA ask for four read-only lookups on behalf of the signed-in user who asked it:
@@ -580,7 +582,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.6...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.7...HEAD
+[1.6.7]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.6...v1.6.7
 [1.6.6]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.5...v1.6.6
 [1.6.5]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.4...v1.6.5
 [1.6.4]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.3...v1.6.4
