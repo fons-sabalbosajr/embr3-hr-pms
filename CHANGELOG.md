@@ -6,6 +6,19 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+- VERA can answer from DTRMS's own figures (VERA plugin 1.4.0). New `POST /api/vera-plugin/lookup` lets
+  the central VERA ask for four read-only lookups on behalf of the signed-in user who asked it:
+  - the attendance summary for a cut-off (the dashboard's own computation; numbers only);
+  - one employee's attendance;
+  - an employee's leave credits;
+  - an employee summary.
+
+  A lookup runs only if the user's DTRMS permissions allow it (checked with DTRMS's own rule) AND VERA's
+  clearance for them does. Requests are signed with the existing `VERA_SIGNING_SECRET`; nothing new to
+  set up. No email, contact detail, biometric number or pay figure is returned. Covered by
+  `server/tests/vera-lookup.test.js`.
+
 ## [1.6.6] - 2026-12-09
 
 ### Changed

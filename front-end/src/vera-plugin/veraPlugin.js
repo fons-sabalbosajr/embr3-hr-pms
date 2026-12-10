@@ -1,5 +1,5 @@
 /*!
- * VERA plugin, browser part · v1.3.0
+ * VERA plugin, browser part · v1.4.0
  * Copy this file unchanged from the VERA repo (integrations/vera-plugin/client/). Works in any
  * front-end; React apps use VeraPlugin.jsx next to it.
  *
