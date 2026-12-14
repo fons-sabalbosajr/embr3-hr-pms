@@ -117,9 +117,11 @@ const Dashboard = () => {
     fetchUsers();
 
     socket.on("user-status-changed", fetchUsers);
+    socket.on("user-deleted", fetchUsers);
 
     return () => {
       socket.off("user-status-changed", fetchUsers);
+      socket.off("user-deleted", fetchUsers);
     };
   }, []);
 

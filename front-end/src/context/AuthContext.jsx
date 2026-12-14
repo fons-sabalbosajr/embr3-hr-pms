@@ -10,6 +10,7 @@ import {
 } from "../../utils/secureStorage";
 import axiosInstance from "../api/axiosInstance";
 import { hasAdminBypass } from "../utils/permissions";
+import { swalWarning } from "../utils/swalHelper";
 import socket from "../../utils/socket";
 
 const AuthContext = createContext(null);
@@ -124,14 +125,29 @@ export const AuthProvider = ({ children }) => {
           }
         } catch (_) {}
       };
+      // A developer removed this account (resigned HR user): end the session
+      // in every open tab right away. Any later request would be refused
+      // anyway, since the server no longer knows the account.
+      const onAccountRemoved = (payload) => {
+        const current = userRef.current;
+        if (!current || String(payload?.userId) !== String(current._id)) return;
+        try { secureClearAll(); } catch (_) {}
+        swalWarning(
+          payload?.message ||
+            "Your account has been removed by the system administrator."
+        );
+        window.dispatchEvent(new CustomEvent("auth:session-expired"));
+      };
       socket.on("connect", onConnect);
       socket.on("user-avatar-updated", onAvatarUpdated);
       socket.on("user-access-updated", onUserAccessUpdated);
+      socket.on("account-removed", onAccountRemoved);
       // Clean listener on effect cleanup
       return () => {
         socket.off("connect", onConnect);
         socket.off("user-avatar-updated", onAvatarUpdated);
         socket.off("user-access-updated", onUserAccessUpdated);
+        socket.off("account-removed", onAccountRemoved);
         socket.disconnect(); // Disconnect on logout
       };
     } else {

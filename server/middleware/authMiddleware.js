@@ -55,6 +55,12 @@ const verifyToken = async (req, res, next) => {
           .lean();
         if (u) {
           req.user = { ...decoded, ...u };
+        } else if (/^[a-fA-F0-9]{24}$/.test(String(decoded.id))) {
+          // The account was removed (e.g. a resigned HR user): a token issued
+          // before that must not keep working until it expires.
+          return res
+            .status(401)
+            .json({ message: "Invalid token: this account no longer exists" });
         } else {
           req.user = decoded;
         }

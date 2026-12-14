@@ -24,6 +24,10 @@ import {
   deleteUser,
   refreshToken,
 } from '../controllers/authController.js';
+import {
+  getEmployeeMatchForUser,
+  removeUserAccount,
+} from '../controllers/userRemovalController.js';
 import verifyToken from '../middleware/authMiddleware.js';
 import multer from 'multer';
 const upload = multer({
@@ -73,6 +77,11 @@ router.post('/logout', logout);
 router.put('/:userId/access', verifyToken, updateUserAccess);
 router.put('/:userId/approve', verifyToken, approveSignup);
 router.put('/:userId/reject', verifyToken, rejectSignup);
+// Removing a resigned HR user (developer only): deletes the login, keeps the
+// logs, and moves the linked employee to Resigned Employees.
+router.get('/:userId/employee-match', verifyToken, getEmployeeMatchForUser);
+router.post('/:userId/remove', verifyToken, removeUserAccount);
+// Deletes a signup request (an account not yet verified and approved).
 router.delete('/:userId', verifyToken, deleteUser);
 
 export default router;

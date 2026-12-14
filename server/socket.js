@@ -153,3 +153,33 @@ export const emitToUser = (userId, event, payload) => {
     // ignore
   }
 };
+
+// End every live session of a user whose account was removed: tell each of
+// their tabs why (so the client can sign out), drop them from presence and
+// tell everyone else they are gone. Without this the removed user would stay
+// in every Online Users list until their browser happened to disconnect.
+export const endUserSessions = (userId, payload = {}) => {
+  try {
+    if (!io) return;
+    const id = String(userId || "");
+    if (!id) return;
+    const sockets = userSockets.get(id);
+    if (sockets) {
+      for (const socketId of sockets) {
+        try {
+          io.to(socketId).emit("account-removed", { userId: id, ...payload });
+          // Let the message flush before the socket is closed.
+          const s = io.sockets.sockets.get(socketId);
+          if (s) setTimeout(() => s.disconnect(true), 250);
+        } catch (_) {
+          // ignore per-socket failures
+        }
+      }
+      userSockets.delete(id);
+    }
+    io.emit("user-status-changed", { userId: id, status: "offline", lastSeenAt: new Date() });
+    io.emit("user-deleted", { userId: id });
+  } catch (_) {
+    // ignore
+  }
+};

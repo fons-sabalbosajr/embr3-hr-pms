@@ -97,9 +97,16 @@ const OnlineUsers = () => {
     };
 
     socket.on("user-status-changed", handleStatusChange);
+
+    // A developer removed the account: take it off the list at once.
+    const handleUserDeleted = ({ userId }) => {
+      setUsers((prev) => prev.filter((u) => u._id !== userId));
+    };
+    socket.on("user-deleted", handleUserDeleted);
     return () => {
       socket.off("presence-snapshot", onPresenceSnapshot);
       socket.off("user-status-changed", handleStatusChange);
+      socket.off("user-deleted", handleUserDeleted);
     };
   }, [fetchUsers]);
 

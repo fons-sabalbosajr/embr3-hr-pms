@@ -15,6 +15,7 @@ import PayslipRequest from "../models/PayslipRequest.js";
 import DTRGenerationLog from "../models/DTRGenerationLog.js";
 import Training from "../models/Training.js";
 import { hasAdminBypass } from "../utils/permissions.js";
+import { markEmployeeResigned } from "../utils/employeeResignation.js";
 import { nameTokens } from "../utils/portalGuard.js";
 
 dayjs.extend(utc);
@@ -838,44 +839,12 @@ export const resignEmployee = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Forbidden' });
     }
 
-    const update = {
-      isResigned: true,
-      resignedAt: resignedAt ? new Date(resignedAt) : new Date(),
-      resignedReason: reason || undefined,
-    };
-  const employee = await Employee.findByIdAndUpdate(id, { $set: update }, { new: true });
+    const employee = await markEmployeeResigned(
+      id,
+      { resignedAt, reason },
+      caller
+    );
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found' });
-
-    // Graylist trainings: mark participant as resigned
-    try {
-      const empId = employee.empId;
-      if (empId) {
-        const Training = (await import('../models/Training.js')).default;
-        await Training.updateMany(
-          { 'participants.empId': empId },
-          { $set: { 'participants.$[elem].resigned': true } },
-          { arrayFilters: [{ 'elem.empId': empId }] }
-        );
-      }
-    } catch (e) {
-      console.error('Failed to graylist trainings for resigned employee', e);
-    }
-
-    // Audit log
-    try {
-      await AuditLog.create({
-        action: 'employee:resign',
-        performedBy: caller?._id,
-        performedByName: caller?.name || caller?.email,
-        details: {
-          employeeId: employee._id,
-          empId: employee.empId,
-          name: employee.name,
-          resignedAt: employee.resignedAt,
-          reason: employee.resignedReason,
-        },
-      });
-    } catch (e) { /* non-fatal */ }
 
     res.json({ success: true, data: employee });
   } catch (err) {

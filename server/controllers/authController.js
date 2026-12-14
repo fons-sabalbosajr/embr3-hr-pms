@@ -1564,12 +1564,37 @@ export const rejectSignup = async (req, res) => {
   }
 };
 
+// Deletes a signup request. Active accounts (verified AND approved) are not
+// deleted here: they go through POST /users/:userId/remove, which keeps the
+// person's logs and moves their employee record to Resigned Employees.
 export const deleteUser = async (req, res) => {
   try {
+    const caller = req.user;
+    const allowed = Boolean(
+      caller &&
+        (hasAdminBypass(caller) ||
+          caller.canManageUsers ||
+          caller.userType === "developer" ||
+          caller.canAccessDeveloper ||
+          caller.canSeeDev)
+    );
+    if (!allowed) {
+      return res.status(403).json({ success: false, message: "Forbidden: insufficient permissions" });
+    }
+
     const { userId } = req.params;
+    if (!/^[a-fA-F0-9]{24}$/.test(String(userId || ""))) {
+      return res.status(400).json({ success: false, message: "Invalid user id" });
+    }
     const user = await User.findById(userId);
     if (!user) {
       return res.status(404).json({ success: false, message: "User not found" });
+    }
+    if (user.isVerified && user.approvalStatus === "approved") {
+      return res.status(409).json({
+        success: false,
+        message: "This is an active account. Use Remove Account in User Access instead.",
+      });
     }
     await User.deleteOne({ _id: userId });
 

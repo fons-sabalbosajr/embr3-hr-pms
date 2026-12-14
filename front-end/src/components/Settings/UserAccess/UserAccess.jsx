@@ -19,6 +19,9 @@ import {
   Tabs,
   Input,
   Select,
+  DatePicker,
+  Checkbox,
+  Alert,
 } from "antd";
 import {
   CheckCircleOutlined,
@@ -44,6 +47,7 @@ import {
   DeleteOutlined,
   ReloadOutlined,
   UserAddOutlined,
+  UserDeleteOutlined,
 } from "@ant-design/icons";
 import axiosInstance from "../../../api/axiosInstance";
 import useAuth from "../../../hooks/useAuth";
@@ -258,6 +262,10 @@ const UserAccess = () => {
   const [activeTab, setActiveTab] = useState("accounts");
 
   const isDeveloper = currentUser?.userType === "developer";
+  // Same rule the server applies to POST /users/:userId/remove.
+  const canRemoveAccounts = Boolean(
+    isDeveloper || currentUser?.canAccessDeveloper || currentUser?.canSeeDev
+  );
 
   // ── Current accounts state ───────────────────────────────────────
   const [users, setUsers] = useState([]);
@@ -274,6 +282,19 @@ const UserAccess = () => {
   const [rejectModalVisible, setRejectModalVisible] = useState(false);
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
+
+  // ── Remove account (resigned HR user) state ─────────────────────
+  const [removeTarget, setRemoveTarget] = useState(null);
+  const [removeCandidates, setRemoveCandidates] = useState([]);
+  const [removeMatchLoading, setRemoveMatchLoading] = useState(false);
+  const [removeEmployeeId, setRemoveEmployeeId] = useState(null);
+  const [removeNoEmployee, setRemoveNoEmployee] = useState(false);
+  const [removeDate, setRemoveDate] = useState(dayjs());
+  const [removeReason, setRemoveReason] = useState("Resigned");
+  const [removeConfirm, setRemoveConfirm] = useState("");
+  const [removing, setRemoving] = useState(false);
+  const [employeeSearchResults, setEmployeeSearchResults] = useState([]);
+  const [employeeSearching, setEmployeeSearching] = useState(false);
 
   // ── Fetch current accounts ──────────────────────────────────────
   const fetchUsers = useCallback(async () => {
@@ -402,6 +423,112 @@ const UserAccess = () => {
     }
   };
 
+  // ── Remove account handlers ─────────────────────────────────────
+  const openRemoveModal = async (u) => {
+    setRemoveTarget(u);
+    setRemoveCandidates([]);
+    setRemoveEmployeeId(null);
+    setRemoveNoEmployee(false);
+    setRemoveDate(dayjs());
+    setRemoveReason("Resigned");
+    setRemoveConfirm("");
+    setEmployeeSearchResults([]);
+    setRemoveMatchLoading(true);
+    try {
+      const res = await axiosInstance.get(`/users/${u._id}/employee-match`);
+      const rows = Array.isArray(res.data?.data) ? res.data.data : [];
+      setRemoveCandidates(rows);
+      if (rows.length > 0) setRemoveEmployeeId(rows[0]._id);
+    } catch (_) {
+      // The developer can still search for the record by hand.
+    } finally {
+      setRemoveMatchLoading(false);
+    }
+  };
+
+  const closeRemoveModal = () => {
+    if (removing) return;
+    setRemoveTarget(null);
+  };
+
+  const searchEmployees = useMemo(() => {
+    let timer;
+    return (q) => {
+      clearTimeout(timer);
+      const query = String(q || "").trim();
+      if (query.length < 2) {
+        setEmployeeSearchResults([]);
+        return;
+      }
+      timer = setTimeout(async () => {
+        setEmployeeSearching(true);
+        try {
+          const res = await axiosInstance.get("/employees/lookup", {
+            params: { q: query, limit: 20 },
+          });
+          setEmployeeSearchResults(Array.isArray(res.data?.data) ? res.data.data : []);
+        } catch (_) {
+          setEmployeeSearchResults([]);
+        } finally {
+          setEmployeeSearching(false);
+        }
+      }, 300);
+    };
+  }, []);
+
+  const employeeOptions = useMemo(() => {
+    const seen = new Set();
+    const opts = [];
+    [...removeCandidates, ...employeeSearchResults].forEach((e) => {
+      const id = String(e._id);
+      if (seen.has(id)) return;
+      seen.add(id);
+      const hint = e.matchedBy ? ` · suggested (matched by ${e.matchedBy})` : "";
+      const resigned = e.isResigned ? " · already resigned" : "";
+      opts.push({
+        value: id,
+        label: `${e.name || "-"} (${e.empId || "no Emp ID"})${hint}${resigned}`,
+      });
+    });
+    return opts;
+  }, [removeCandidates, employeeSearchResults]);
+
+  const canSubmitRemove = Boolean(
+    removeTarget &&
+      removeConfirm.trim() === String(removeTarget.username || "") &&
+      (removeEmployeeId || removeNoEmployee) &&
+      !removing
+  );
+
+  const handleRemoveAccount = async () => {
+    if (!canSubmitRemove) return;
+    setRemoving(true);
+    try {
+      const res = await axiosInstance.post(`/users/${removeTarget._id}/remove`, {
+        confirm: removeConfirm.trim(),
+        employeeId: removeNoEmployee ? undefined : removeEmployeeId,
+        noEmployeeRecord: removeNoEmployee || undefined,
+        resignedAt: removeDate ? removeDate.format("YYYY-MM-DD") : undefined,
+        reason: removeReason,
+      });
+      if (res.data?.success) {
+        setUsers((prev) => prev.filter((u) => u._id !== removeTarget._id));
+        if (selectedUser?._id === removeTarget._id) {
+          setIsModalVisible(false);
+          setSelectedUser(null);
+        }
+        setRemoveTarget(null);
+        swalSuccess(res.data.message || "Account removed");
+      } else {
+        swalError(res.data?.message || "Failed to remove the account");
+      }
+    } catch (error) {
+      swalError(error?.response?.data?.message || "Failed to remove the account");
+    } finally {
+      setRemoving(false);
+    }
+  };
+
   // ── Table helpers ───────────────────────────────────────────────
   const tableAccessIcons = useMemo(
     () => [
@@ -520,11 +647,25 @@ const UserAccess = () => {
     {
       title: "Actions",
       key: "actions",
-      width: 160,
+      width: canRemoveAccounts ? 250 : 160,
       render: (_, record) => (
-        <Button type="primary" icon={<SafetyOutlined />} onClick={() => showModal(record)} size="small">
-          Manage Access
-        </Button>
+        <Space size={4}>
+          <Button type="primary" icon={<SafetyOutlined />} onClick={() => showModal(record)} size="small">
+            Manage Access
+          </Button>
+          {canRemoveAccounts && record._id !== currentUser?._id && (
+            <Tooltip title="Remove this account (resigned HR user). Logs are kept; the employee record moves to Resigned Employees.">
+              <Button
+                size="small"
+                danger
+                icon={<UserDeleteOutlined />}
+                onClick={() => openRemoveModal(record)}
+              >
+                Remove
+              </Button>
+            </Tooltip>
+          )}
+        </Space>
       ),
     },
   ];
@@ -601,6 +742,132 @@ const UserAccess = () => {
         loading={loadingUsers}
         pagination={{ pageSize: 10, showSizeChanger: true, pageSizeOptions: [10, 25, 50] }}
       />
+
+      <Modal
+        open={Boolean(removeTarget)}
+        title={
+          <Space>
+            <UserDeleteOutlined style={{ color: themeToken.colorError }} />
+            <span>Remove account{removeTarget ? `: ${removeTarget.name || removeTarget.username}` : ""}</span>
+          </Space>
+        }
+        onCancel={closeRemoveModal}
+        maskClosable={!removing}
+        width={560}
+        destroyOnHidden
+        footer={[
+          <Button key="cancel" onClick={closeRemoveModal} disabled={removing}>
+            Cancel
+          </Button>,
+          <Button
+            key="remove"
+            type="primary"
+            danger
+            icon={<DeleteOutlined />}
+            loading={removing}
+            disabled={!canSubmitRemove}
+            onClick={handleRemoveAccount}
+          >
+            Remove account
+          </Button>,
+        ]}
+      >
+        {removeTarget && (
+          <Space direction="vertical" size={12} style={{ width: "100%" }}>
+            <Alert
+              type="warning"
+              showIcon
+              message="For HR users who have resigned"
+              description={
+                <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12 }}>
+                  <li>The login is deleted: the user is signed out everywhere and drops off the Online Users list.</li>
+                  <li>Their activity logs are kept, still under their name.</li>
+                  <li>Their employee record moves to Resigned Employees.</li>
+                </ul>
+              }
+            />
+
+            <Descriptions size="small" column={1} bordered>
+              <Descriptions.Item label="Name">{removeTarget.name || "-"}</Descriptions.Item>
+              <Descriptions.Item label="Username">@{removeTarget.username}</Descriptions.Item>
+              <Descriptions.Item label="Email">{removeTarget.email || "-"}</Descriptions.Item>
+              <Descriptions.Item label="Role">
+                <span style={{ textTransform: "capitalize" }}>{removeTarget.userType || "guest"}</span>
+              </Descriptions.Item>
+            </Descriptions>
+
+            <div>
+              <Text strong>Employee record</Text>
+              <Select
+                showSearch
+                allowClear
+                style={{ width: "100%", marginTop: 4 }}
+                placeholder={removeMatchLoading ? "Looking for the employee record..." : "Search employee by name or Emp ID"}
+                value={removeNoEmployee ? undefined : removeEmployeeId || undefined}
+                onChange={(v) => setRemoveEmployeeId(v || null)}
+                onSearch={searchEmployees}
+                filterOption={false}
+                options={employeeOptions}
+                loading={removeMatchLoading || employeeSearching}
+                disabled={removeNoEmployee}
+                notFoundContent={employeeSearching ? "Searching..." : "Type at least 2 characters"}
+              />
+              {!removeMatchLoading && removeCandidates.length === 0 && !removeNoEmployee && (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  No matching employee record was found automatically. Search for it above.
+                </Text>
+              )}
+              <div style={{ marginTop: 6 }}>
+                <Checkbox
+                  checked={removeNoEmployee}
+                  onChange={(e) => setRemoveNoEmployee(e.target.checked)}
+                >
+                  This account has no employee record
+                </Checkbox>
+              </div>
+            </div>
+
+            {!removeNoEmployee && (
+              <Space size={12} wrap style={{ width: "100%" }}>
+                <div>
+                  <Text strong>Resignation date</Text>
+                  <br />
+                  <DatePicker
+                    value={removeDate}
+                    onChange={setRemoveDate}
+                    format="MMM DD, YYYY"
+                    allowClear={false}
+                    style={{ width: 180, marginTop: 4 }}
+                  />
+                </div>
+                <div style={{ flex: 1, minWidth: 220 }}>
+                  <Text strong>Reason</Text>
+                  <Input
+                    value={removeReason}
+                    onChange={(e) => setRemoveReason(e.target.value)}
+                    maxLength={200}
+                    style={{ marginTop: 4 }}
+                  />
+                </div>
+              </Space>
+            )}
+
+            <div>
+              <Text>
+                Type <Text code>{removeTarget.username}</Text> to confirm
+              </Text>
+              <Input
+                value={removeConfirm}
+                onChange={(e) => setRemoveConfirm(e.target.value)}
+                placeholder={removeTarget.username}
+                autoComplete="off"
+                style={{ marginTop: 4 }}
+                onPressEnter={handleRemoveAccount}
+              />
+            </div>
+          </Space>
+        )}
+      </Modal>
     </>
   );
 
