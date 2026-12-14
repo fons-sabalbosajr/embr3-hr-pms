@@ -19,3 +19,20 @@
  */
 export const hasAdminBypass = (user) =>
   Boolean(user?.isAdmin) && user?.userType !== "co-admin";
+
+/**
+ * May this account manage other user accounts: approve, reject or delete
+ * signup requests, list them, and change user access?
+ *
+ * An administrator (admin bypass), anyone granted canManageUsers, or a
+ * developer. A co-admin needs canManageUsers itself (see hasAdminBypass).
+ */
+export const canManageAccounts = (user) =>
+  Boolean(
+    user &&
+      (hasAdminBypass(user) ||
+        user.canManageUsers ||
+        user.userType === "developer" ||
+        user.canAccessDeveloper ||
+        user.canSeeDev)
+  );

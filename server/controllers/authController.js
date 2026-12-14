@@ -18,7 +18,7 @@ import Settings from "../models/Settings.js";
 import fs from 'fs';
 import path from 'path';
 import { recordAudit } from '../utils/auditHelper.js';
-import { hasAdminBypass } from '../utils/permissions.js';
+import { hasAdminBypass, canManageAccounts } from '../utils/permissions.js';
 // Optional image processor; dynamically imported when needed
 // If unavailable, code falls back to saving original image bytes.
 
@@ -1320,10 +1320,7 @@ export const updateUserAccess = async (req, res) => {
         : null;
       // A co-admin needs canManageUsers here: without this, its isAdmin flag
       // would let it grant itself back every permission the switches deny.
-      const allowed = Boolean(
-        caller &&
-          (hasAdminBypass(caller) || caller.canManageUsers || caller.userType === 'developer' || caller.canAccessDeveloper || caller.canSeeDev)
-      );
+      const allowed = canManageAccounts(caller);
       if (!allowed) {
         return res.status(403).json({ success: false, message: 'Forbidden: insufficient permissions' });
       }
@@ -1434,6 +1431,9 @@ export const logout = async (req, res) => {
 
 export const getPendingSignups = async (req, res) => {
   try {
+    if (!canManageAccounts(req.user)) {
+      return res.status(403).json({ success: false, message: "Forbidden: insufficient permissions" });
+    }
     const status = req.query.status || "pending";
     // Show users who are not yet verified OR not yet approved.
     // Users created before the approval system have no approvalStatus field — treat them as "pending".
@@ -1477,7 +1477,13 @@ export const getPendingSignups = async (req, res) => {
 
 export const approveSignup = async (req, res) => {
   try {
+    if (!canManageAccounts(req.user)) {
+      return res.status(403).json({ success: false, message: "Forbidden: insufficient permissions" });
+    }
     const { userId } = req.params;
+    if (!/^[a-fA-F0-9]{24}$/.test(String(userId || ""))) {
+      return res.status(400).json({ success: false, message: "Invalid user id" });
+    }
     const callerId = req.user?.id || req.user?._id;
 
     const user = await User.findById(userId);
@@ -1526,8 +1532,14 @@ export const approveSignup = async (req, res) => {
 
 export const rejectSignup = async (req, res) => {
   try {
+    if (!canManageAccounts(req.user)) {
+      return res.status(403).json({ success: false, message: "Forbidden: insufficient permissions" });
+    }
     const { userId } = req.params;
-    const { reason } = req.body;
+    if (!/^[a-fA-F0-9]{24}$/.test(String(userId || ""))) {
+      return res.status(400).json({ success: false, message: "Invalid user id" });
+    }
+    const { reason } = req.body || {};
     const callerId = req.user?.id || req.user?._id;
 
     const user = await User.findById(userId);
@@ -1569,16 +1581,7 @@ export const rejectSignup = async (req, res) => {
 // person's logs and moves their employee record to Resigned Employees.
 export const deleteUser = async (req, res) => {
   try {
-    const caller = req.user;
-    const allowed = Boolean(
-      caller &&
-        (hasAdminBypass(caller) ||
-          caller.canManageUsers ||
-          caller.userType === "developer" ||
-          caller.canAccessDeveloper ||
-          caller.canSeeDev)
-    );
-    if (!allowed) {
+    if (!canManageAccounts(req.user)) {
       return res.status(403).json({ success: false, message: "Forbidden: insufficient permissions" });
     }
 

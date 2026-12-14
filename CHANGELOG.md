@@ -6,6 +6,15 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Security
+- Signup requests now need user-management rights. Before, any signed-in user could approve a stranger's
+  signup (letting them sign in), reject one, or list every pending applicant's name and email. Now
+  `GET /api/users/signups`, `PUT /api/users/:userId/approve` and `PUT /api/users/:userId/reject` require an
+  administrator, `canManageUsers` or a developer, the same rule as editing user access. A co-admin with only
+  the leftover `isAdmin` flag is refused. The rule lives in one place (`canManageAccounts` in
+  `server/utils/permissions.js`) and is shared by those routes, `DELETE /api/users/:userId` and the
+  user-access update. Covered by `server/tests/signup-approval-permissions.test.js`.
+
 ## [1.7.0] - 2026-12-14
 
 ### Added
