@@ -6,6 +6,29 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-14
+
+### Added
+- Developers can remove the account of an HR user who has resigned: **Administration → User Access →
+  Current Accounts → Remove**. In one step it:
+  - deletes the login. The user is signed out of every open tab, drops off the Online Users list and the
+    dashboard counts, and any token they still hold is refused;
+  - keeps their activity logs, still under their name (log entries recorded without a name get it filled
+    in first), and records a `user:account-removed` entry with a snapshot of the account (never the
+    password);
+  - moves their employee record to **Resigned Employees**, with the resignation date and reason entered in
+    the dialog. The record is suggested from the account's email or name and can be searched by hand;
+    accounts with no employee record can be removed if the developer ticks the box saying so.
+
+  The developer must type the username to confirm and cannot remove their own account. The new routes are
+  `GET /api/users/:userId/employee-match` and `POST /api/users/:userId/remove`, and both are developer-only.
+  Covered by `server/tests/user-account-removal.test.js`.
+
+### Security
+- `DELETE /api/users/:userId` used to accept any signed-in user. It now requires user-management rights and
+  only deletes signup requests. An active account cannot be deleted there; it goes through Remove instead.
+- A token whose account no longer exists is now rejected. Before, it kept working until it expired.
+
 ## [1.6.7] - 2026-12-10
 
 ### Added
@@ -582,7 +605,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.7...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.7...v1.7.0
 [1.6.7]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.6...v1.6.7
 [1.6.6]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.5...v1.6.6
 [1.6.5]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.4...v1.6.5
