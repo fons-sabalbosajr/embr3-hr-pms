@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-14
+
 ### Security
 - Signup requests now need user-management rights. Before, any signed-in user could approve a stranger's
   signup (letting them sign in), reject one, or list every pending applicant's name and email. Now
@@ -614,7 +616,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.7...v1.7.0
 [1.6.7]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.6...v1.6.7
 [1.6.6]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.5...v1.6.6
