@@ -34,18 +34,18 @@ const dtrLogSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-dtrLogSchema.pre("save", function (next) {
+dtrLogSchema.pre("save", function () {
   if (this.Name) {
     this.normalizedName = normalizeName(this.Name);
   }
   if (this["AC-No"]) {
     this.normalizedAcNo = this["AC-No"].replace(/\D/g, "").replace(/^0+/, "");
   }
-  next();
 });
 
 // Ensure normalization also happens on bulk insert
-dtrLogSchema.pre('insertMany', function(next, docs) {
+// Mongoose 9 passes the documents as the first argument (no next callback).
+dtrLogSchema.pre('insertMany', function(docs) {
   try {
     (docs || []).forEach(doc => {
       if (doc.Name && !doc.normalizedName) {
@@ -60,7 +60,6 @@ dtrLogSchema.pre('insertMany', function(next, docs) {
   } catch (e) {
     // continue regardless
   }
-  next();
 });
 
 // Indexes
