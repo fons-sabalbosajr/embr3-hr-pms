@@ -93,11 +93,10 @@ const employeeSchema = new mongoose.Schema(
 );
 
 // Auto-populate normalizedName
-employeeSchema.pre("save", function (next) {
+employeeSchema.pre("save", function () {
   if (this.name) {
     this.normalizedName = normalizeName(this.name);
   }
-  next();
 });
 
 // Helpful indexes (define before model compilation)

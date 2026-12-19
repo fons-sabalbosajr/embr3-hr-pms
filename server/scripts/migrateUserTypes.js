@@ -13,10 +13,7 @@ const runMigration = async () => {
       throw new Error("MONGO_URI not found in .env");
     }
 
-    await mongoose.connect(MONGO_URI, {
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
-    });
+    await mongoose.connect(MONGO_URI);
 
     console.log("✅ Connected to MongoDB...");
 

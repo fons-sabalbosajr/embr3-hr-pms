@@ -6,6 +6,14 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Security
+- The server moves from Mongoose 8.24 to 9.13.6, which brings MongoDB driver 7.9.1. Driver 6.20.0, which
+  Mongoose 8 pins, can follow `mongodb+srv://` SRV records outside the expected domain (GHSA-qmhq-mh7j-xr7c,
+  critical) and is also hit by GHSA-77w5-j825-v4qm and GHSA-c5cf-gf4q-92vj. Mongoose 9 no longer passes
+  `next` to pre hooks, so the `Employee` and `DTRLog` hooks return instead of calling it, and
+  `useNewUrlParser`/`useUnifiedTopology` are dropped from `mongoose.connect` (the new driver rejects them).
+  Needs Node 20.19 or later.
+
 ## [1.7.1] - 2026-12-14
 
 ### Security

@@ -22,7 +22,7 @@
     "googleapis": "^159.0.0",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.17.0",
+    "mongoose": "^9.13.6",
     "multer": "^2.5.0",
     "nodemailer": "^10.3.1",
     "open": "^10.2.0",
