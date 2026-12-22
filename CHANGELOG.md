@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-22
+
 ### Security
 - The server moves from Mongoose 8.24 to 9.13.6, which brings MongoDB driver 7.9.1. Driver 6.20.0, which
   Mongoose 8 pins, can follow `mongodb+srv://` SRV records outside the expected domain (GHSA-qmhq-mh7j-xr7c,
@@ -624,7 +626,8 @@ but the accumulated feature set of the HR-PMS system to date, including:
 - Role/permission-based access control and a developer/demo mode.
 - VPS deployment via Nginx + PM2.
 
-[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.7.2...HEAD
+[1.7.2]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.7.1...v1.7.2
 [1.7.1]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.7...v1.7.0
 [1.6.7]: https://github.com/fons-sabalbosajr/embr3-hr-pms/compare/v1.6.6...v1.6.7
